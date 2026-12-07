@@ -64,8 +64,10 @@
 .open-question-answer-footer[data-saving] .ui-button { transition: none; }
 .open-question-answer-buttons .ui-button[aria-busy="true"] { opacity: 1; }
 @media (hover: hover) {
-  .open-question-answer-buttons .button-default:hover:not(:disabled) { border-color: var(--focus); opacity: 1; }
-  .dark .open-question-answer-buttons .button-default:hover:not(:disabled) { background: var(--violet-fill); color: var(--violet-fill-ink); }
+  .open-question-answer-buttons .button-default:hover:not(:disabled) { border-color: var(--focus); }
+  /* 2026-12-07: a write that starts under the pointer keeps the face and edge the button was pressed with; falling
+     back to the resting face at that moment read as a blink. */
+  .open-question-answer-buttons .button-default[aria-busy="true"]:hover { border-color: var(--focus); background: var(--violet-fill-hover); }
 }
 .open-question-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--danger); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .open-question-error svg { flex: none; margin-top: 1px; }

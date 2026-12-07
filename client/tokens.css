@@ -102,8 +102,11 @@
 :root.dark { --link-ink: var(--edit-link); }
 :root { --motion-control: 100ms; }
 :root { --button-line: #795e8c; --button-ink: var(--ink); --violet-fill: #68428b; --violet-fill-ink: #fdfaff; --danger-fill: #983c56; --danger-fill-ink: #ffffff; }
+/* 2026-12-07: under the pointer the primary button keeps its violet face and light label and only lightens; pressed, it
+   darkens. 86% keeps the label at 4.5:1 on the lightened face in both themes. */
+:root { --violet-fill-hover: color-mix(in srgb, var(--violet-fill) 86%, white); --violet-fill-press: color-mix(in srgb, var(--violet-fill) 86%, black); }
 :root {
-  --control-radius: 2px; --control-hairline: .67px; --control-field: var(--surface); --control-field-line: #85718f;
+  --control-radius: 4px; --control-hairline: .67px; --control-field: var(--surface); --control-field-line: #85718f;
   --control-target-touch: 44px;
   /* 2026-11-18: adjacent presets and tools over the page light need a visible edge even at rest.
      Hover gets the full violet line; panel seams keep the quieter --line. */

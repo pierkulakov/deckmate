@@ -3,7 +3,7 @@ import { openHeadlessBrowser } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { waitForLayout } from './browser-layout.ts';
-import { motionMetrics, replayPathError, sampleMotion, untilMotionReady, type MotionSample } from './helpers/motion-sampling.ts';
+import { lateRevealError, lateReveals, motionMetrics, replayPathError, sampleMotion, untilMotionReady, withoutClocks, type MotionSample } from './helpers/motion-sampling.ts';
 import { handSlotDrag } from './helpers/cold-motion-actions.ts';
 
 const browserPath = requireBrowser();
@@ -40,7 +40,9 @@ function expectDeckPath(sample: MotionSample) {
     const expected = from[axis] + (to[axis] - from[axis]) * frame.progress!;
     expect(Math.abs(frame.box![axis] - expected), `axis ${axis} at ${frame.time}ms`).toBeLessThanOrEqual(2);
   }
-  expect(motionMetrics(sample).clockErrorMs).toBeLessThanOrEqual(.01);
+  const late = lateReveals(sample);
+  expect(motionMetrics(withoutClocks(sample, late)).clockErrorMs).toBeLessThanOrEqual(.01);
+  for (const id of late) expect(lateRevealError(sample, id)).toBeLessThanOrEqual(.01);
   // 2026-11-26: the frozen, already painted row doesn't depend on any document-wide font or decode barrier.
   expect(sample.frames.some(frame => frame.clocks.some(clock => clock.playState === 'paused'))).toBe(false);
   for (const frame of moving) {

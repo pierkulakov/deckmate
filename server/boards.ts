@@ -139,7 +139,10 @@ export class Boards {
       const id = input.id ?? randomUUID();
       if (!identifier.test(id)) throw new CatalogError(400, serverText(messages).invalidBoardId);
       const directory = await this.directory(source, true);
-      const filename = path.join(directory, `${id}.excalidraw`);
+      const filename = path.resolve(directory, `${id}.excalidraw`);
+      // 2026-12-07: the identifier check above already excludes separators; the board file and its temporary sibling
+      // are written here, so containment in the boards directory is checked on the final path as well.
+      if (!filename.startsWith(path.join(directory, path.sep))) throw new CatalogError(400, serverText(messages).invalidBoardId);
       let current: Buffer | null = null;
       try {
         if ((await lstat(filename)).isSymbolicLink()) throw new CatalogError(422, serverText(messages).boardFileLink);

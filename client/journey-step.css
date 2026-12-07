@@ -45,8 +45,10 @@
 .journey-step-edit-row { display: flex; justify-content: flex-end; padding: 0 10px 7px; }
 /* 2026-11-07: --card-ink is dark in light theme and reached ~2.2:1 on the violet fill; the shared button ink restores ≥4.5:1. */
 .journey-step-edit { height: 32px; min-width: 45px; padding: 0 9px; border: 0; border-radius: var(--control-radius); background: var(--violet-fill, var(--accent)); color: var(--violet-fill-ink, var(--surface)); font-size: 14px; font-weight: 600; line-height: 16px; }
-/* 2026-11-26: hover lifts the fill color itself instead of filtering the whole button. */
-.journey-step-edit:hover:not(:disabled) { background: color-mix(in srgb, var(--violet-fill, var(--accent)) 88%, #fff); }
+/* 2026-11-26: hover lifts the fill color itself instead of filtering the whole button; 2026-12-07: with the primary
+   button's own faces, lighter under the pointer and darker while pressed. */
+.journey-step-edit:hover:not(:disabled) { background: var(--violet-fill-hover); }
+.journey-step-edit:active:not(:disabled) { background: var(--violet-fill-press); }
 .journey-step-properties { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 46px; flex-shrink: 0; padding: 0 18px; background: var(--journey-band, color-mix(in srgb, var(--accent) 38%, var(--card-face))); color: var(--card-ink); }
 .journey-step-properties label { display: inline-flex; align-items: center; gap: 8px; color: var(--card-muted); }
 .journey-step-properties label > span:first-child { font-size: 12px; font-weight: 500; letter-spacing: .4px; text-transform: uppercase; }

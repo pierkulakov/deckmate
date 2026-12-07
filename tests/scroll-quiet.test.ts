@@ -165,7 +165,9 @@ describe.skipIf(!browserPath)('open-deck scroll input (browser)', () => {
   it('leaves a wheel step inside the reader with the reader', async () => {
     await page.send('Page.navigate', { url: browserFixtureUrl('card-scale') + '?view=deck&deck=audio&catalogSource=sandbox&card=card:scale-1&many=1&long=1' });
     const reader = `document.querySelector('.card-preview-panels')`;
-    await untilMotionReady(page, `${reader}?.scrollHeight > ${reader}?.clientHeight`);
+    // 2026-12-07: the reader is laid out, and already scrolls, behind the opening scene, which keeps the board inert; a
+    // wheel sent before the scene lifts reaches no scroller and is gone. A person wheels the reader once it is shown.
+    await untilMotionReady(page, `document.querySelector('.first-screen[data-state="ready"]') && ${reader}?.scrollHeight > ${reader}?.clientHeight`);
     await waitForLayout(page.evaluate, '.card-preview-panels');
     const point = await page.evaluate(`(() => { const b = ${reader}.getBoundingClientRect(); return { x:b.x + b.width / 2, y:b.y + b.height / 2 }; })()`);
     const top = await page.evaluate(`${port}.scrollTop`);

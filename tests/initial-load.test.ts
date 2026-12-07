@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
@@ -117,6 +117,17 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     proxy = undefined;
   });
 
+  // 2026-12-07: only the path and query come from the request; the origin stays the fixture's, so a request line
+  // with an absolute URL cannot send a test proxy to another host.
+  async function forward(fixture: URL, url: URL, response: ServerResponse) {
+    const target = new URL(fixture.origin);
+    target.pathname = url.pathname;
+    target.search = url.search;
+    const upstream = await fetch(target);
+    response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'text/plain' });
+    response.end(Buffer.from(await upstream.arrayBuffer()));
+  }
+
   async function openBeforeDeck(empty = true) {
     const fixture = new URL(browserFixtureUrl('initial-load'));
     const deckGate = new Promise<void>(resolve => { releaseDeck = resolve; });
@@ -124,9 +135,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     proxy = createServer(async (request, response) => {
       const url = new URL(request.url!, fixture);
       if (/\/Deck-[^/]+\.js$/u.test(url.pathname)) { deckRequested = true; await deckGate; }
-      const upstream = await fetch(url);
-      response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'text/plain' });
-      response.end(Buffer.from(await upstream.arrayBuffer()));
+      await forward(fixture, url, response);
     });
     await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;
@@ -203,7 +212,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   // in ten even with three fresh pages.
   it('opens the 216-card deck and a card on it at CPU ×4 with real input and no layout shift', async () => {
     const press = async (selector: string) => {
-      const point = await evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+      const point = await page!.callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }`, selector);
       const startedAt: number = await evaluate('performance.now()');
       await page!.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       for (const type of ['mousePressed', 'mouseReleased']) await page!.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
@@ -247,9 +256,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
         response.end('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="indigo"/></svg>');
         return;
       }
-      const upstream = await fetch(url);
-      response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'text/plain' });
-      response.end(Buffer.from(await upstream.arrayBuffer()));
+      await forward(fixture, url, response);
     });
     await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;

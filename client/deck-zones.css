@@ -16,7 +16,7 @@
 .catalog-zone-tools .confirm-strip { min-height: 0; padding: 2px 6px; }
 .catalog-zone-tools .confirm-strip .ui-button { width: auto; height: 24px; padding: 0 9px; font-size: var(--text-help-size); }
 .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep { border-color: transparent; background: var(--violet-fill, var(--accent)); color: var(--violet-fill-ink, var(--surface)); }
-@media (hover: hover) { .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep:hover:not(:disabled) { border-color: transparent; background: var(--violet-fill, var(--accent)); opacity: .9; } }
+@media (hover: hover) { .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep:hover:not(:disabled) { border-color: transparent; background: var(--violet-fill-hover, var(--accent)); } }
 .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-confirm.is-danger { border-color: var(--danger); color: var(--danger); }
 .catalog-zone-handle { border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
 .catalog-zone-handle:disabled { cursor: default; opacity: .4; }

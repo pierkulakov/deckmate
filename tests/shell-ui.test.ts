@@ -267,7 +267,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     expect(await evaluate(`!document.querySelector('select:open') && document.activeElement.matches('${selector} select')`)).toBe(true);
     await key('Escape');
     await until(`!document.querySelector('${selector}')`);
-    expect(await evaluate(`document.activeElement.matches('${trigger}')`)).toBe(true);
+    // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+    await until(`document.activeElement.matches('${trigger}')`);
     if (panel === 'csv') {
       await openDialog();
       expect(await evaluate(`document.querySelector('.csv-import-preview').textContent.includes('Retained import')`)).toBe(true);
@@ -303,7 +304,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         if (method === 'close') await click('.notifications-close');
         else await key('Escape');
         await until(`!document.querySelector('.notifications-panel')`);
-        expect(await evaluate(`document.activeElement.matches('.notifications-trigger')`)).toBe(true);
+        await until(`document.activeElement.matches('.notifications-trigger')`);
         if (method === 'Escape') { await click('.level-badge'); await until(`Boolean(document.querySelector('.level-panel'))`); }
       }
     }
@@ -857,8 +858,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             controlRadius, glassRadius,
             fits: box.left >= 0 && box.right <= innerWidth, noOverflow: document.documentElement.scrollWidth <= innerWidth };
         })()`);
-        // 2026-11-10: the Foil Rule — the recessed field is a 2px --control-radius rectangle and the popover takes the
-        // 4px --glass-radius (was 4px/12px); radii are compared against the computed tokens.
+        // 2026-11-10: the Foil Rule — the recessed field is a --control-radius rectangle and the popover takes the
+        // --glass-radius (both 4px since 2026-12-07); radii are compared against the computed tokens.
         expect(state).toEqual({ fieldClass: true, panelClass: true, fieldRadius: `${state.controlRadius} ${state.controlRadius} 0px 0px`,
           panelRadius: state.glassRadius, controlRadius: state.controlRadius, glassRadius: state.glassRadius, fits: true, noOverflow: true });
         await key('Escape');
@@ -2144,8 +2145,38 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     };
     const copies = `document.querySelectorAll('[data-card-motion-root] [inert][aria-hidden="true"]').length`;
     try {
+      await evaluate(`window.paintedCards = [...document.querySelectorAll('[data-card-motion-root] [data-card-id]')].map(card => {
+        const box = card.getBoundingClientRect();
+        return { id: card.dataset.cardId, text: card.textContent, left: box.left, top: box.top, shown: box.bottom > 0 && box.top < innerHeight };
+      })`);
       await filter('Task 1');
       await until(`${copies} > 0`);
+      // 2026-12-07: scroll anchoring moves the workspace in the filter's own layout; its scroll event, a frame later,
+      // must not take the copies away as if the workspace had been scrolled.
+      await expectPageStateDuring(evaluate, `${copies} > 0`, 100);
+      // The same anchoring must not displace the motion: a copy stands, a slide starts and a card that stays put remains
+      // exactly where the card was painted before the filter.
+      const places = await evaluate(`(() => {
+        const off = (box, painted) => painted ? Math.max(Math.abs(box.left - painted.left), Math.abs(box.top - painted.top)) : 1e6;
+        const live = [...document.querySelectorAll('[data-card-motion-root] [data-card-id]')].map(card => {
+          const box = card.getBoundingClientRect();
+          return { card, box, painted: window.paintedCards.find(painted => painted.id === card.dataset.cardId), moving: card.hasAttribute('data-card-layout-moving') };
+        });
+        return {
+          copies: [...document.querySelectorAll('[data-card-motion-root] [inert][aria-hidden="true"]')].map(copy =>
+            off(copy.getBoundingClientRect(), window.paintedCards.find(painted => painted.text === copy.textContent))),
+          slides: live.filter(entry => entry.moving).map(({ card, box, painted }) => {
+            const now = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+            const first = new DOMMatrixReadOnly(card.getAnimations().map(animation => animation.effect.getKeyframes()[0]?.transform).find(Boolean));
+            return off({ left: box.left - now.m41 + first.m41, top: box.top - now.m42 + first.m42 }, painted);
+          }),
+          still: live.filter(entry => !entry.moving && entry.painted?.shown && entry.box.bottom > 0 && entry.box.top < innerHeight)
+            .map(entry => off(entry.box, entry.painted)),
+        };
+      })()`);
+      expect(places.copies.length).toBeGreaterThan(0);
+      expect(places.slides.length).toBeGreaterThan(0);
+      expect(Math.max(...places.copies, ...places.slides, ...places.still), JSON.stringify(places)).toBeLessThanOrEqual(1);
       await filter('');
       await until(`document.querySelectorAll('[data-card-motion-root] [data-card-id]').length === 40`);
       expect(await evaluate(copies)).toBe(0);

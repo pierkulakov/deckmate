@@ -358,7 +358,8 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(`!document.querySelector('.planning-popover')`);
-    expect(await page.evaluate(`document.activeElement.closest('[data-date]')?.dataset.date`)).toBe('2026-11-23');
+    // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+    await until(`document.activeElement.closest('[data-date]')?.dataset.date === '2026-11-23'`);
   });
 
   it('planning: calendar colors retain 4.5:1 contrast in both themes and touch targets fit a phone', async () => {
@@ -433,7 +434,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await until(`!document.querySelector('.planning-popover')`);
     await page.evaluate(`document.querySelector('.planning-calendar-close').click()`);
     await until(`!document.querySelector('.planning-calendar-panel')`);
-    expect(await page.evaluate(`document.activeElement===document.querySelector('.timeline-create')`)).toBe(true);
+    await until(`document.activeElement===document.querySelector('.timeline-create')`);
   });
 
   it('planning: switches observed burndown units, including fractions, zero and gaps, without substituting live cards', async () => {
@@ -796,7 +797,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     expect(await page.evaluate(`document.activeElement.classList.contains('notifications-body')`)).toBe(true);
     await page.evaluate(`document.querySelector('.notifications-close').click()`);
     await until(`!document.querySelector('.notifications-panel')`);
-    expect(await page.evaluate(`document.activeElement.classList.contains('notifications-trigger')`)).toBe(true);
+    await until(`document.activeElement.classList.contains('notifications-trigger')`);
   });
 
   it('never reports successful card creation as failure when recent-deck storage is unavailable', async () => {

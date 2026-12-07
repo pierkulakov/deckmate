@@ -28,11 +28,12 @@ button { font: inherit; color: inherit; }
 .button:disabled { cursor: default; opacity: .55; transform: none; }
 .button-primary { background: var(--violet-fill); color: var(--violet-fill-ink); }
 .button-secondary { background: transparent; border-color: var(--control-line); color: var(--button-ink); font-weight: 500; }
+/* 2026-12-07: the primary button answers the pointer as in the app: it keeps its face and label, lightens under the pointer and darkens while pressed. */
 @media (hover: hover) {
-  .button-primary:hover:not(:disabled) { opacity: .9; }
-  :root.dark .button-primary:hover:not(:disabled) { background: var(--focus); color: var(--sidebar); opacity: 1; }
+  .button-primary:hover:not(:disabled) { background: var(--violet-fill-hover); }
   .button-secondary:hover:not(:disabled) { background: var(--hover); border-color: var(--button-line); color: var(--ink); }
 }
+.button-primary:active:not(:disabled) { background: var(--violet-fill-press); }
 .icon { width: 18px; height: 18px; flex: none; }
 .shortcut { margin-left: 6px; padding: 1px 6px; border-radius: 3px; background: color-mix(in srgb, #000000 18%, transparent); font: 500 11px var(--font-mono); letter-spacing: .02em; }
 .table { position: relative; flex: 1 1 auto; min-height: 190px; margin: 24px calc(-1 * var(--intro-pad)) 0; overflow: hidden; }

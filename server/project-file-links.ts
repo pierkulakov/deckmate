@@ -53,7 +53,10 @@ export async function checkedProjectFile(root: string, relative: string) {
       pathChanged: serverText(text).unsafePath, directoryLink: serverText(text).unsafePath }),
   });
   if (!guard) throw new Error(serverText(text).invalidFile);
-  const filename = path.join(guard.root, relative);
+  const filename = path.resolve(guard.root, relative);
+  // 2026-12-07: the segment check above keeps the path inside the root; every file system call below receives this
+  // name, so the same containment is checked on the final path before the first of them.
+  if (!filename.startsWith(path.join(guard.root, path.sep))) throw new Error(serverText(text).invalidPath);
   let stat: BigIntStats;
   let canonical: string;
   try {

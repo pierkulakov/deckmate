@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import type { ExcalidrawProps } from '@excalidraw/excalidraw/types';
-import { visibleText } from './helpers/visible-text.ts';
+import { markupText, visibleText } from './helpers/visible-text.ts';
 import type { WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 import Vision from '../client/components/Vision.tsx';
 import { EmptyState } from '../client/components/EmptyState.tsx';
@@ -67,8 +67,8 @@ const byClassStart = (name: string) => findAll(element => typeof element.props.c
 // 2026-11-29: a grouped label (ReservedGroup) renders a shown copy and a hidden copy in the other language.
 const groupText = (element: Element) => {
   const html = renderToStaticMarkup(element);
-  const copy = (name: string) => new RegExp(`<span class="reserved-group-${name}"[^>]*>(.*?)</span>(?=<span class="reserved-group-|</span>)`, 'su').exec(html)?.[1].replace(/<[^>]*>/gu, '') ?? '';
-  return { shown: copy('shown'), reserve: copy('reserve') };
+  const copy = (name: string) => new RegExp(`<span class="reserved-group-${name}"[^>]*>(.*?)</span>(?=<span class="reserved-group-|</span>)`, 'su').exec(html)?.[1];
+  return { shown: markupText(copy('shown') ?? ''), reserve: markupText(copy('reserve') ?? '') };
 };
 
 beforeEach(() => {

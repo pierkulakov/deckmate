@@ -72,7 +72,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     })()`);
     expect(controls[0]).toBeGreaterThan(0);
     // 2026-11-10: the Foil Rule — the resting line is the quiet --control-line, the chosen shelf/option is --mark on
-    // --mark-tint (not --violet-fill), and the radius follows --control-radius (2px, was 4px).
+    // --mark-tint (not --violet-fill), and the radius follows --control-radius (4px since 2026-12-07).
     expect(controls.slice(1, 5)).toEqual([controls[5], true, true, true]);
   });
 

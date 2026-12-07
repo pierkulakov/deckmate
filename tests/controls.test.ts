@@ -90,12 +90,12 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }, 60000);
   afterAll(async () => { await page?.close(); }, 20000);
 
-  it('draws every control as a 2px hairline rectangle with a flat face, in both themes (the Foil Rule)', async () => {
+  it('draws every control as a hairline rectangle with a 4px corner and a flat face, in both themes (the Foil Rule)', async () => {
     for (const theme of ['dark', 'light'] as const) {
       await open(theme);
       for (const selector of ['#outline', '#button-outline']) {
         const style = await styleOf(selector);
-        expect(style.radius).toBe('2px');
+        expect(style.radius).toBe('4px');
         expect(style.borderStyle).toBe('solid');
         expect(style.borderWidth).toBeGreaterThan(0);
         expect(style.borderWidth).toBeLessThanOrEqual(1);
@@ -106,32 +106,32 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
       }
       const pressed = await styleOf('#pressed');
       // Chosen is the mark — its hairline and label over its tint — never a filled pill.
-      expect([pressed.face, pressed.ink, pressed.borderColor, pressed.radius]).toEqual([pressed.markTint, pressed.mark, pressed.mark, '2px']);
+      expect([pressed.face, pressed.ink, pressed.borderColor, pressed.radius]).toEqual([pressed.markTint, pressed.mark, pressed.mark, '4px']);
       const ghost = await styleOf('#ghost');
-      expect([ghost.borderColor, ghost.face, ghost.radius]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', '2px']);
+      expect([ghost.borderColor, ghost.face, ghost.radius]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', '4px']);
       const danger = await styleOf('#danger');
       expect(danger.ink).toBe(danger.danger);
       await delay(200);
       const field = await styleOf('#search');
-      expect([field.radius, field.borderColor, field.face, field.image]).toEqual(['2px', field.fieldLine, field.field, 'none']);
+      expect([field.radius, field.borderColor, field.face, field.image]).toEqual(['4px', field.fieldLine, field.field, 'none']);
       const select = await styleOf('#select');
-      expect([select.radius, select.borderColor]).toEqual(['2px', select.fieldLine]);
+      expect([select.radius, select.borderColor]).toEqual(['4px', select.fieldLine]);
       const segmented = await styleOf('#segmented');
-      expect([segmented.radius, segmented.borderColor]).toEqual(['2px', segmented.line]);
+      expect([segmented.radius, segmented.borderColor]).toEqual(['4px', segmented.line]);
       const chosen = await styleOf('#segmented [aria-checked="true"]');
       expect([chosen.face, chosen.ink]).toEqual([chosen.markTint, chosen.mark]);
       const tab = await styleOf('#tab-due');
       expect([tab.radius, tab.face, tab.weight]).toEqual(['0px', 'rgba(0, 0, 0, 0)', '600']);
       expect(tab.shadow).toContain('inset');
       expect(tab.shadow).toContain('-2px');
-      for (const selector of ['#mint', '#button-default']) expect((await styleOf(selector)).radius).toBe('2px');
+      for (const selector of ['#mint', '#button-default']) expect((await styleOf(selector)).radius).toBe('4px');
       // Creating is a mint line round a mint label, with no face.
       expect((await styleOf('#mint')).face).toBe('rgba(0, 0, 0, 0)');
       // No capsule and no glass face anywhere in the gallery.
       const shapes = await page.evaluate(`[...document.querySelectorAll('button, input, select, label')].map(el => {
         const s = getComputedStyle(el); return [el.id || el.tagName, parseFloat(s.borderTopLeftRadius), s.backgroundImage]; })`) as [string, number, string][];
       for (const [id, radius, image] of shapes) {
-        expect(radius, id).toBeLessThanOrEqual(2);
+        expect(radius, id).toBeLessThanOrEqual(4);
         expect(image, id).toBe('none');
       }
     }
@@ -227,6 +227,34 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
     expect((await styleOf('#button-disabled')).face).toBe('rgba(0, 0, 0, 0)');
   });
 
+  // 2026-12-07: under the pointer the primary button keeps its violet face and light label and only lightens; while it
+  // is pressed it darkens. It used to turn into the pale focus colour with dark ink in the dark theme.
+  it('lightens the primary button on hover and darkens it while pressed, keeping its label', async () => {
+    for (const theme of ['dark', 'light'] as const) {
+      await open(theme);
+      await hover('#first');
+      const tokens = await page.evaluate(`(() => { const probe = document.createElement('div'); document.body.append(probe);
+        const token = name => { probe.style.color = name; return getComputedStyle(probe).color; };
+        const result = [token('var(--violet-fill)'), token('var(--violet-fill-hover)'), token('var(--violet-fill-press)'), token('var(--violet-fill-ink)')]; probe.remove(); return result; })()`) as string[];
+      expect(new Set(tokens.slice(0, 3)).size, theme).toBe(3);
+      const face = `getComputedStyle(document.querySelector('#button-default')).backgroundColor`;
+      expect(await page.evaluate(face), theme).toBe(tokens[0]);
+      await hover('#button-default');
+      await until(`${face} === ${JSON.stringify(tokens[1])}`);
+      const hovered = await styleOf('#button-default');
+      expect([hovered.ink, hovered.image, await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`)], theme).toEqual([tokens[3], 'none', '1']);
+      const point = await center('#button-default');
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+      await until(`${face} === ${JSON.stringify(tokens[2])}`);
+      expect((await styleOf('#button-default')).ink, theme).toBe(tokens[3]);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+      // The label stays readable on the lightened face: 4.5:1 or more.
+      const luminance = (color: string) => { const [r, g, b] = color.match(/[\d.]+/g)!.slice(0, 3).map(value => { const channel = Number(value) / 255; return channel <= .03928 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+      const contrast = (luminance(tokens[3]) + .05) / (luminance(tokens[1]) + .05);
+      expect(contrast, theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('clears the previous highlight immediately when moving between controls, segments and menu items', async () => {
     for (const theme of ['dark', 'light'] as const) {
       await open(theme);
@@ -250,14 +278,14 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         expect(parseFloat(result.oldDuration)).toBe(0);
         expect(result.geometry).toEqual(geometry);
       }
-      if (theme === 'light') {
-        await hover('#button-default');
-        await delay(150);
-        expect(Number(await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`))).toBeLessThan(1);
-        await hover('#button-ghost');
-        await delay(45);
-        expect(Number(await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`))).toBe(1);
-      }
+      // 2026-12-07: the primary button lightens its face instead of fading; the rest face is back at once when the pointer leaves.
+      const fill = (await styleOf('#button-default')).fill;
+      await hover('#button-default');
+      await delay(150);
+      expect((await styleOf('#button-default')).face, theme).not.toBe(fill);
+      await hover('#button-ghost');
+      await delay(45);
+      expect((await styleOf('#button-default')).face, theme).toBe(fill);
     }
   });
 

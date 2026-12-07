@@ -10,7 +10,7 @@ import VisionSmartNode from '../client/components/VisionSmartNode.tsx';
 import VisionCardNode from '../client/components/VisionCardNode.tsx';
 import { buildCatalogLookups } from '../client/catalog-lookups.ts';
 import { setLang } from '../client/i18n.ts';
-import { visibleText } from './helpers/visible-text.ts';
+import { markupText, visibleText } from './helpers/visible-text.ts';
 
 // 2026-11-10: Vision renders without Excalidraw (mocked below) and without a browser; the shared runtime from
 // ./react-hook-harness.ts lets a static render re-run after a state change. vi.hoisted runs before imports
@@ -222,7 +222,7 @@ it.each(['en', 'ru'] as const)('%s: an empty smart query is a fact, a populated 
   expect(filled).toContain('role="progressbar" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1"');
   const accepted = language === 'en' ? 'Done' : 'Принято';
   expect(filled).toContain(`aria-label="Deck · ${accepted} 1/1"`);
-  expect(filled.replace(/<[^>]+>/gu, '')).toBe(`Deck${accepted} 1/1`);
+  expect(markupText(filled)).toBe(`Deck${accepted} 1/1`);
   for (const view of ['lane', 'mini', 'full'] as const) {
     const node = renderToStaticMarkup(<VisionCardNode card={card} cardId={card.id} view={view} catalog={catalog} lookups={buildCatalogLookups([card])} interactive={false} onOpen={() => {}} />);
     expect(node).toContain(`<span class="deckmate-card-state-word">${accepted}</span>`);

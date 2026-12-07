@@ -176,7 +176,8 @@ export function editorCaretMirror(textarea: HTMLTextAreaElement) {
     for (const property of properties) mirror.style.setProperty(property, computed.getPropertyValue(property));
     mirror.style.width = `${width}px`;
     const prefix = value.slice(0, selectionStart), suffix = value.slice(selectionStart) || '\u200b';
-    if (before.data !== prefix) before.data = prefix;
+    // 2026-12-07: textContent, like on the marker, states at the write that the typed text stays text and is never parsed.
+    if (before.textContent !== prefix) before.textContent = prefix;
     if (marker.textContent !== suffix) marker.textContent = suffix;
     const caret = marker.getClientRects()[0];
     return { left: box.left + caret.left - scrollLeft, top: box.top + caret.top - scrollTop, height };

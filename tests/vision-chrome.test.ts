@@ -49,7 +49,7 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
         caption: document.querySelector('.page-caption').textContent.trim(), access: Boolean(document.querySelector('.vision-access')),
         controlRadius, glassRadius };
     })()`);
-    // 2026-11-10: the Foil Rule — page title 26/600 (was 26/700), controls 2px --control-radius, glass 4px --glass-radius.
+    // 2026-11-10: the Foil Rule — page title 26/600 (was 26/700), controls --control-radius (4px since 2026-12-07), glass 4px --glass-radius.
     expect(measured.name).toBe('26px/600');
     expect(measured.picker).toBe(`${measured.controlRadius}/30px`);
     expect(measured.panel).toBe(measured.glassRadius);
@@ -76,7 +76,7 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
       const expectedPressed = getComputedStyle(probe).backgroundColor; probe.remove(); button.removeAttribute('aria-pressed');
       return { ...before, pressed, expectedPressed };
     })()`);
-    // 2026-11-10: the Foil Rule — the control is a 2px --control-radius rectangle (was 4px), compared against the token.
+    // 2026-11-10: the Foil Rule — the control is a --control-radius rectangle (4px since 2026-12-07), compared against the token.
     expect(control.radius).toBe(control.expectedRadius);
     expect(control.width).toBeGreaterThan(0);
     expect(control.edge).toBe(control.expectedEdge);

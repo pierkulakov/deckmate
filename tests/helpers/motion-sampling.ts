@@ -136,6 +136,63 @@ export function motionClockError(sample: MotionSample): number {
   return error;
 }
 
+/**
+ * 2026-12-07: a deck grid drawn after its nominal reveal moment (a slow or busy processor fills it in more frames than
+ * fit before that moment) fades in whole from the first frame that draws it, on a clock of its own; on the travel's
+ * clock it would appear mid-fade. These are the reveals first sampled after that moment and never on the travel's clock;
+ * travel, clip and a reveal drawn in time stay on one clock.
+ */
+export function lateReveals(sample: MotionSample): Set<number> {
+  const late = new Set<number>(), seen = new Set<number>();
+  const travelStart = sample.frames.flatMap(frame => frame.clocks).find(clock => clock.role === 'target' && !clock.pending)?.startTime;
+  if (travelStart === undefined || travelStart === null) return late;
+  for (const frame of sample.frames) for (const clock of frame.clocks) {
+    if (clock.role !== 'reveal' || seen.has(clock.id)) continue;
+    seen.add(clock.id);
+    if (frame.timelineTime - travelStart > clock.delay) late.add(clock.id);
+  }
+  for (const frame of sample.frames) for (const clock of frame.clocks) {
+    if (!clock.pending && clock.startTime !== null && Math.abs(clock.startTime - travelStart) <= .01) late.delete(clock.id);
+  }
+  return late;
+}
+
+export function withoutClocks(sample: MotionSample, ids: Set<number>): MotionSample {
+  return { ...sample, frames: sample.frames.map(frame => ({ ...frame, clocks: frame.clocks.filter(clock => !ids.has(clock.id)) })) };
+}
+
+/**
+ * A late reveal is held at its delay until it starts, then runs on one unbroken document clock that begins no earlier
+ * than the last frame in which it was not yet drawn and no later than the first frame in which it runs: any skipped
+ * part of the fade, hold of the drawn grid at nothing, seek or restart counts as error.
+ */
+export function lateRevealError(sample: MotionSample, id: number): number {
+  let start: number | null = null, delay = 0, drawable = -Infinity, previous = -Infinity, running = Infinity, error = 0;
+  for (const frame of sample.frames) {
+    const clock = frame.clocks.find(candidate => candidate.id === id);
+    if (!clock) {
+      if (start === null) previous = frame.timelineTime;
+      continue;
+    }
+    if (!clock.documentTimeline || clock.playbackRate !== 1 || clock.currentTime === null || clock.playState === 'paused') return Infinity;
+    delay = clock.delay;
+    drawable = Math.max(drawable, previous);
+    if (clock.pending) {
+      if (start !== null) return Infinity;
+      error = Math.max(error, Math.abs(clock.currentTime - clock.delay));
+      previous = frame.timelineTime;
+      continue;
+    }
+    if (clock.startTime === null) return Infinity;
+    if (start === null) running = frame.timelineTime;
+    start ??= clock.startTime;
+    error = Math.max(error, Math.abs(clock.startTime - start),
+      Math.abs(clock.currentTime - Math.min(clock.endTime, Math.max(0, frame.timelineTime - start))));
+  }
+  if (start === null) return Infinity;
+  return Math.max(error, drawable - (start + delay), start + delay - running);
+}
+
 // 2026-11-13: compare equivalent animation progress, not frame indices; CPU throttling changes the sampling cadence.
 export function replayPathError(first: MotionSample, repeat: MotionSample): number {
   const reference = repeat.frames.filter(frame => frame.box && frame.progress !== null);

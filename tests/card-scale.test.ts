@@ -338,7 +338,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
         expect(column.dividerTop).toBe(column.top);
         expect(column.dividerBottom).toBe(column.bottom);
         expect(column.width).toBe(379);
-        expect(column.radius).toBe('2px');
+        expect(column.radius).toBe('4px');
         const opened = await measure();
         expect(opened.preview).toEqual(initial.preview);
         expect(opened.rail).toEqual(initial.rail);

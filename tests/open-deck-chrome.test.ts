@@ -638,7 +638,7 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
   it('draws outlined rail and panel controls with violet pressed states', async () => {
     await navigate();
     // 2026-11-10: the Foil Rule — a resting control shows the quiet --control-line hairline (full --button-line only on
-    // hover), a 2px --control-radius rectangle, and the chosen state is --mark over --mark-tint, never --violet-fill.
+    // hover), a --control-radius rectangle (4px since 2026-12-07), and the chosen state is --mark over --mark-tint, never --violet-fill.
     const idle = await page.evaluate(`(() => { const b = document.querySelector('.deck-action-rail button'); const s = getComputedStyle(b); const probe = document.createElement('i'); probe.style.color = 'var(--control-line)'; document.body.append(probe); const line = getComputedStyle(probe).color; probe.style.borderRadius = 'var(--control-radius)'; const controlRadius = getComputedStyle(probe).borderRadius; probe.remove(); return { width: s.borderTopWidth, color: s.borderTopColor, line, radius: s.borderRadius, controlRadius, background: s.backgroundColor }; })()`) as { width: string; color: string; line: string; radius: string; controlRadius: string; background: string };
     expect(parseFloat(idle.width)).toBeGreaterThan(0);
     expect(idle.color).toBe(idle.line);

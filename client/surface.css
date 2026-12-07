@@ -29,8 +29,9 @@
 .page-number.count-badge { display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; font-size: 10px; font-weight: 600; line-height: 1; }
 
 /* 2026-11-10, the Foil Rule (DESIGN.md «Controls»): one language for every button, toggle, chip, rail button and field.
-   The Foil shape is a 2px rectangle drawn by one quiet .67px hairline (one device pixel at 150%), with a 500 label; the
-   chosen state is marked by the violet mark — its hairline and its label over a faint tint — never by a filled pill.
+   The Foil shape is a rectangle with the control corner (--control-radius, 4px since 2026-12-07) drawn by one quiet
+   .67px hairline (one device pixel at 150%), with a 500 label; the chosen state is marked by the violet mark — its
+   hairline and its label over a faint tint — never by a filled pill.
    Primary actions keep the violet fill, creating actions are a mint hairline and label. Every state changes flat colours
    only, so a hover can ease and never blinks (the «5 Sub Cards» flicker). Sizes stay with each component: 24px compact,
    30px tools, 32px rail and reading actions. The Button variants in styles.css (.button-outline/-ghost/-default) are the

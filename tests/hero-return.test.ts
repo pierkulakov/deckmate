@@ -308,7 +308,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
           return box.left >= 0 && box.right <= innerWidth; })()`)).toBe(true);
         await click('.card-family-order-menu [role="menuitemradio"][data-state="checked"]');
         await until(`!document.querySelector('[role="menu"]')`);
-        expect(await evaluate(`document.activeElement === document.querySelector('.card-family-overflow')`)).toBe(true);
+        // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+        await until(`document.activeElement === document.querySelector('.card-family-overflow')`);
       }
     } finally {
       await send('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -411,15 +412,15 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
       summary: 'Started', cards: [{ id: cardId, title: 'Build Hero' }], deckIds: ['mixed'], changes: [{ field: 'state', from: 'not-started', to: 'started' }], headline: false };
     const pager = '.card-history-more button';
     await render({ card: cardId, historyPage: { events: [event], warnings: [], nextCursor: 'older' } });
-    await evaluate(`(() => {
+    await callFunction(`older => {
       const original = window.fetch;
       window.fetch = (input, ...args) => {
         const url = new URL(String(input), location.href);
         if (url.pathname !== '/api/card-activity' || url.searchParams.get('cursor') !== 'older') return original(input, ...args);
         window.fetch = original;
-        return new Promise(resolve => { window.finishHistoryPage = () => resolve(Response.json({ events: [${JSON.stringify({ ...event, id: 'older', at: '2026-11-18T09:29:00.000Z', changes: [{ field: 'created' }] })}], warnings: [], nextCursor: null })); });
+        return new Promise(resolve => { window.finishHistoryPage = () => resolve(Response.json({ events: [older], warnings: [], nextCursor: null })); });
       };
-    })()`);
+    }`, { ...event, id: 'older', at: '2026-11-18T09:29:00.000Z', changes: [{ field: 'created' }] });
     await click('.card-preview-action-rail [aria-controls$="-history"]:not(:disabled)');
     await until(`document.querySelector('${pager}')`);
     await evaluate(`document.querySelector('.card-history-heading button').focus()`);
@@ -626,7 +627,7 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await until(`Boolean(document.querySelector('.card-journey-dialog'))`);
     await key('Escape');
     await until(`!document.querySelector('.card-journey-dialog') && document.body.style.pointerEvents !== 'none'`);
-    expect(await evaluate(`document.activeElement === document.querySelector('.journey-track-title-button')`)).toBe(true);
+    await until(`document.activeElement === document.querySelector('.journey-track-title-button')`);
   });
 
   it('opens Journey creation from the dock for a Hero without a run and restores focus', async () => {
@@ -637,7 +638,7 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await until(`Boolean(document.querySelector('.card-journey-dialog'))`);
     await key('Escape');
     await until(`!document.querySelector('.card-journey-dialog') && document.body.style.pointerEvents !== 'none'`);
-    expect(await evaluate(`document.activeElement === document.querySelector('.card-preview-journey')`)).toBe(true);
+    await until(`document.activeElement === document.querySelector('.card-preview-journey')`);
     await click('.card-preview-action-rail button');
     await until(`document.querySelector('.card-properties-slot')?.hidden === false`);
     await key('Escape');

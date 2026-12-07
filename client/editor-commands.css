@@ -20,7 +20,7 @@
 .editor-command-emoji { font-size: 20px; line-height: 24px; }
 .editor-member-mention { display: inline-flex; vertical-align: middle; align-items: center; gap: 4px; max-width: 100%; padding: 1px 5px 1px 2px; border-radius: var(--control-radius); background: var(--accent-soft); color: var(--ink); font-size: inherit; overflow-wrap: anywhere; }
 .editor-member-mention .card-owner-avatar { width: 22px; height: 22px; }
-/* 2026-11-10: card reference chips keep their gold material, with the Foil 2px corner and 500 label.
+/* 2026-11-10: card reference chips keep their gold material, with the control corner and 500 label.
    Both themes define the colours in styles.css. clone preserves padding on wrapped lines. */
 .markdown .card-reference-chip { padding: 0 4px; border-radius: var(--control-radius); background: var(--gold-chip); color: var(--gold-chip-ink); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .markdown a.card-reference-chip:hover { background: color-mix(in srgb, var(--gold-chip) 84%, var(--gold-chip-ink)); }

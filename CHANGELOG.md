@@ -61,6 +61,10 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 - **Quick Settings and search on touch.** Quick Settings opens with focus on the current value rather than its search field, so the on-screen keyboard does not cover the list, and the Syntax button of a narrow search field keeps a full-size touch target.
 - **One vocabulary.** The Russian interface uses one word for each thing — «пространство» for a space, «рабочее пространство» for the Workspace, and Hand, Hero and Sub Card as product names — and both languages count correctly after “of” (1 of 1 task, «из 21 задачи»). Messages that sent the reader to a “catalog message” now name the place where the error is shown.
 - **Templates and first steps.** Applying a template no longer flashes “The project changed” at its own write, the Apply button keeps its width while it works, and focus moves to the space the template created. In a project without members, Hand quests first point to adding one, and your own changes read “In Deckmate” instead of “Author unknown”.
+- **Refreshed buttons.** Buttons, fields, selects and the other controls take a 4px corner, the corner of the panels and dialogs they stand in, and a little more room beside the label. Under the pointer the primary button keeps its violet face and light label and only lightens; it darkens while pressed.
+- **Filtered cards fade where they stood.** When the row of active filters appears above the cards, the cards that leave fade in their own places and the rest slide from where they were; before, the fade was cut short after a frame.
+- **A steady button in question forms.** Pressing Save or Ask no longer moves the button: its label keeps one width while it reads Saving…, so the row under the pointer does not re-wrap, and the button keeps the face it was pressed with until the write ends.
+- **Server status keeps its place on a language switch.** The capsule beside the logo has one width in both languages, so its right end glides to the new label instead of jumping there.
 
 ### Planning and Hand
 

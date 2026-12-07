@@ -82,6 +82,8 @@ export function ServerStatus({ connection, snapshot, updatedAt }: { connection: 
   const pinged = usePing(state);
   const labelsRef = useHuggedFace(state, lang);
   const chip: Record<ShownState, string> = { live: t.chipLive, saving: t.chipSaving, saved: t.chipSaved, reconnecting: t.chipReconnecting, offline: t.chipOffline };
+  const other = text[lang === 'en' ? 'ru' : 'en'];
+  const otherChips = [other.chipLive, other.chipSaving, other.chipSaved, other.chipReconnecting, other.chipOffline];
   const title: Record<ShownState, string> = { live: t.live, saving: t.saving, saved: t.saved, reconnecting: t.reconnecting, offline: t.offline };
   const detail: Record<ShownState, string> = { live: t.liveDetail, saving: t.savingDetail, saved: t.savedDetail, reconnecting: t.reconnectingDetail, offline: t.offlineDetail };
   const sourceLabels = currentSourceLabels();
@@ -102,6 +104,9 @@ export function ServerStatus({ connection, snapshot, updatedAt }: { connection: 
           <span className="server-status-dot" aria-hidden="true" />
           <span ref={labelsRef} className="server-status-labels" aria-hidden="true">
             {shownStates.map(option => <span key={option} className={option === state ? 'is-active' : undefined}>{chip[option]}</span>)}
+            {/* 2026-12-07: the other language sizes the chip as well. Its right edge is where the cap is laid out, and a
+                chip that changed width with the language moved the cap in layout before the transform could carry it. */}
+            {otherChips.map((label, index) => <span key={'other-' + index}>{label}</span>)}
           </span>
         </button>
       </Dialog.Trigger>

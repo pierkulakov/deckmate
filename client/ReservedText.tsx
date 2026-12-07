@@ -17,6 +17,13 @@ export function ReservedText({ values, lang, className = '' }: ReservedTextProps
   </span>;
 }
 
+/** 2026-12-07: a label and its other state (Save and Saving…) size one cell the same way, so a control keeps its width,
+ *  and its row its wrapping, when the state changes; the shown text stays centred in the cell and is the accessible
+ *  name alone. */
+export function ReservedState({ shown, other }: { shown: string; other: string }) {
+  return <span className="reserved-text" data-align="center" data-reserve={other}><span>{shown}</span></span>;
+}
+
 export interface ReservedGroupProps {
   /** The group in one language: called for the shown language and, hidden, for the other one. No ids inside. */
   children: (lang: Lang) => ReactNode;

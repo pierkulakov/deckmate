@@ -162,7 +162,7 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
     expect(details.counter[1]).toBe('tabular-nums');
     expect(details.counter[2]).toBe(true);
     expect(details.fields[0]).toBeGreaterThan(0);
-    // 2026-11-10: the Foil Rule — recessed fields are 2px (--control-radius) rectangles (was 4px), probed as a token.
+    // 2026-11-10: the Foil Rule — recessed fields are --control-radius rectangles (4px since 2026-12-07), probed as a token.
     expect(details.fields.slice(1)).toEqual([details.fields[4], 'none', true, details.fields[4]]);
     expect(details.focusInside).toBe(true);
   });

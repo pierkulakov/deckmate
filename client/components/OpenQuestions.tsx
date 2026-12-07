@@ -15,6 +15,7 @@ import { copyText } from '../clipboard.ts';
 import { formatShortcut, primaryModifierPressed, shortcutAria } from '../shortcut-format.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { decisionsOf, questionsOf, targetDetails, type Decision, type Question } from '../question-model.ts';
+import { ReservedState } from '../ReservedText.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { Button } from './ui/button.tsx';
 import { CardOwnerAvatar } from './CardOwnerAvatar.tsx';
@@ -51,7 +52,7 @@ const text = defineText({
   sectionHint: 'Укажите идентификатор раздела, например working-notes для «Working notes». Без него цель — вся карточка.',
   pendingHint: 'После изменения цели подтвердите внесение отдельно через CLI или с помощью агента. Агент автоматически не запускается.',
   appliedOn: (date: string) => `Внесено: ${date}`,
-  cancel: 'Отмена', save: 'Записать', send: 'Спросить', saving: 'Записываю…',
+  cancel: 'Отмена', save: 'Записать', send: 'Спросить', saving: 'Запись…',
   answerRequired: 'Введите ответ.', questionRequired: 'Введите вопрос.',
   notSaved: 'Не сохранено. Прочитайте сообщение об ошибке в Decks и повторите; текст сохранён.',
   stale: 'Карточка изменилась. Проверьте черновик перед использованием актуальной версии.', useCurrent: 'Использовать актуальную версию',
@@ -275,7 +276,7 @@ export function OpenQuestions({ id, card, catalog, writable, disabled, onEdit, o
           setAskDraft(value => value && { ...value, sourceHash: card.sourceHash }); setError('');
         }}>{t.useCurrent}</Button> : <Button type="submit" size="sm" disabled={locked || (answerDraft ? !answerDraft.answer.trim() || !answerAuthor : !askDraft?.text.trim())}
           aria-busy={saving || undefined} aria-keyshortcuts={shortcutAria(shortcut)} title={t.shortcut(formatShortcut(shortcut).display, formatShortcut({ key: 'Escape' }).display)}>
-          {saving ? t.saving : submitLabel}</Button>}
+          <ReservedState shown={saving ? t.saving : submitLabel} other={saving ? submitLabel : t.saving} /></Button>}
       </span>
     </div>
     <span className="visually-hidden" role="status">{saving ? t.saving : ''}</span>

@@ -408,18 +408,18 @@ describe.skipIf(!browserPath)('card preview loading (real browser)', () => {
       expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
     });
 
-    const setEditorValue = (value: string) => `(() => {
+    const setEditorValue = (value: string) => page.callFunction(`value => {
       const editor = document.querySelector('.card-edit-text');
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      set.call(editor, ${JSON.stringify(value)});
+      set.call(editor, value);
       editor.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`;
+    }`, value);
 
     it('clears the resumed copy when the confirmed save keeps the file revision', async () => {
       await stash();
       await resume();
       // Reverting to the exact file text makes the write a confirmed no-op: the server keeps the old revision.
-      await page.evaluate(setEditorValue('Review the work\n\nCard text remains visible.'));
+      await setEditorValue('Review the work\n\nCard text remains visible.');
       await page.evaluate('window.firstBatch.keepHashOnEqualSave(true)');
       await click('.card-edit-save');
       await until('window.firstBatch.requests.length === 1');
@@ -431,7 +431,7 @@ describe.skipIf(!browserPath)('card preview loading (real browser)', () => {
     it('removes the resumed copy when Cancel leaves the text at the file version', async () => {
       await stash();
       await resume();
-      await page.evaluate(setEditorValue('Review the work\n\nCard text remains visible.'));
+      await setEditorValue('Review the work\n\nCard text remains visible.');
       await click('.card-edit-link.is-cancel');
       await until(`!document.querySelector('.card-edit-text') && !document.querySelector('.card-draft-banner')`);
       expect(await stored()).toBeNull();

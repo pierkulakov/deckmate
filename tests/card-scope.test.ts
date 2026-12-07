@@ -329,7 +329,7 @@ describe.skipIf(!browserPath)('card scope views', () => {
     expect(await text('.card-filter-remove')).toBe('State: Started');
     expect(await page.evaluate(`document.querySelector('.card-filter-remove').getAttribute('aria-label')`)).toBe('Remove filter: State: Started');
     await waitForLayout(page.evaluate, '.card-filter-bar, .deck-action-rail');
-    // 2026-11-10: the Foil Rule — a control is a 2px rectangle (--control-radius), not the old 4px; compare against the
+    // 2026-11-10: the Foil Rule — a control is a --control-radius rectangle (4px since 2026-12-07); compare against the
     // computed token so the next radius change does not break the test.
     const alignment = await page.evaluate(`(() => {
       const button = document.querySelector('.card-filter-remove');

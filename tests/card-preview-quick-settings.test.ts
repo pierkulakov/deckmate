@@ -978,6 +978,10 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
   }
   async function moveOver(selector: string, fraction: number) {
     await send('Page.bringToFront');
+    // 2026-12-07: a person points at a painted target. The open card's sheet receives its fitted height from the
+    // ResizeObserver delivery of its first frame, before that frame is painted; a point taken between React's commit and
+    // that frame, and the instant scroll toward it, follow a taller layout that is never shown.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const point = await call(`function(selector, fraction) {
       const element = document.querySelector(selector);
       if (!element) throw new Error('Pointer target not found: ' + selector);

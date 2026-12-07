@@ -541,11 +541,11 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
           focusedShell: Boolean(reading.closest('.card-focus-mode')), contentTop: reading.getBoundingClientRect().top };
       })()`);
       expect(layout.rail).toBe(36);
-      expect(layout.railRadius).toBe('2px');
+      expect(layout.railRadius).toBe('4px');
       expect(layout.close).toBe('Закрыть карточку');
       expect(layout.title).toBeGreaterThanOrEqual(layout.reading - 33);
       expect(layout.editHeight).toBe(30);
-      expect(layout.editRadius).toBe('2px');
+      expect(layout.editRadius).toBe('4px');
       expect(layout.overflow).toBe(false);
       expect(layout.focusedShell).toBe(true);
       expect(layout.contentTop).toBeLessThanOrEqual(300);
@@ -1014,8 +1014,8 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     const markdown = 'Run the Check before release; nothing is Done yet.\n\n## Check\n\n- Done';
     await render({ markdown });
     for (const [selector, expected] of [['.card-preview-document h2', markdown.replace('## Check', '## Check +')], ['.card-preview-document li', markdown + ' +']] as const) {
-      const point = await page.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; })()`);
+      const point = await page.callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
+        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; }`, selector);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
       await until(`document.activeElement.matches('.card-edit-text')`);
@@ -1396,7 +1396,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       const before = await page.callFunction(`selector => {
         const button = document.querySelector(selector), style = getComputedStyle(button);
         window.questionSaveButton = button;
-        return { background: style.backgroundColor, color: style.color, opacity: style.opacity };
+        return { background: style.backgroundColor, color: style.color, opacity: style.opacity, box: button.getBoundingClientRect().toJSON() };
       }`, selector);
       await page.evaluate('window.firstBatch.holdEdit()');
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
@@ -1410,7 +1410,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
         const samples = [], start = performance.now();
         function sample() {
           const button = document.querySelector(selector), style = getComputedStyle(button);
-          samples.push({ background: style.backgroundColor, color: style.color, opacity: style.opacity, transition: style.transition,
+          samples.push({ background: style.backgroundColor, color: style.color, opacity: style.opacity, transition: style.transition, box: button.getBoundingClientRect().toJSON(),
             disabled: button.disabled, same: button === window.questionSaveButton, animation: Boolean(button.querySelector('.spin')) });
           if (performance.now() - start < 700) requestAnimationFrame(sample); else resolve(samples);
         }
@@ -1419,8 +1419,12 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       expect(before.opacity).toBe('1');
       expect(samples.length).toBeGreaterThan(2);
       expect(samples.every((sample: Record<string, unknown>) => sample.background === before.background && sample.color === before.color
-        && sample.opacity === '1' && sample.transition === 'none' && sample.disabled && sample.same && !sample.animation)).toBe(true);
-      expect(await page.evaluate(`document.querySelector('.open-question-${form} [role="status"]').textContent`)).toBe(lang === 'ru' ? 'Записываю…' : 'Saving…');
+        && sample.opacity === '1' && sample.transition === 'none' && sample.disabled && sample.same && !sample.animation),
+        JSON.stringify({ before, first: samples[0], last: samples.at(-1) })).toBe(true);
+      // 2026-12-07: the label and its saving state share one width, so the footer keeps its wrapping and the button stays
+      // under the pointer that pressed it.
+      for (const sample of samples) expect(sample.box).toEqual(before.box);
+      expect(await page.evaluate(`document.querySelector('.open-question-${form} [role="status"]').textContent`)).toBe(lang === 'ru' ? 'Запись…' : 'Saving…');
       expect(await page.evaluate('window.firstBatch.requests.length')).toBe(1);
       await page.evaluate('window.firstBatch.finishEdit()');
       await until(`!document.querySelector('.open-question-${form}')`);

@@ -173,11 +173,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
 .ui-button > svg { flex-shrink: 0; }
 .button-default { border-color: transparent; background: var(--violet-fill); color: var(--violet-fill-ink); font-weight: 600; }
 @media (hover: hover) {
-  .button-default:hover:not(:disabled, [aria-disabled="true"]) { opacity: .9; }
-  .dark .button-default:hover:not(:disabled, [aria-disabled="true"], .destructive, .action-mint) { background: var(--focus); color: var(--sidebar); opacity: 1; }
+  .button-default:hover:not(:disabled, [aria-disabled="true"], .destructive, .action-mint) { background: var(--violet-fill-hover); }
 }
-.button-size-default, .button-size-sm { padding: var(--space-1) var(--space-3); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
-.button-size-sm { padding-inline: var(--space-2); }
+.button-default:active:not(:disabled, [aria-disabled="true"], .destructive, .action-mint) { background: var(--violet-fill-press); }
+/* 2026-12-07: 14px and 10px at the sides, 2px more than the spacing step: a short label no longer crowds its corners. */
+.button-size-default, .button-size-sm { padding: var(--space-1) calc(var(--space-3) + 2px); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
+.button-size-sm { padding-inline: calc(var(--space-2) + 2px); }
 /* 2026-11-18: on touch, surface.css owns the shared minimum regardless of which stylesheet loads first. */
 @media not (pointer: coarse) {
   .button-size-default { min-height: 36px; }

@@ -1,6 +1,7 @@
 .reserved-text.reserved-text { display: inline-grid; min-width: 0; gap: 0; vertical-align: top; }
 .reserved-text::after, .reserved-text > span { grid-area: 1 / 1; min-width: 0; }
 .reserved-text::after { content: attr(data-reserve); visibility: hidden; pointer-events: none; }
+.reserved-text[data-align="center"] > span { justify-self: center; }
 /* 2026-11-29: ReservedGroup — both copies share one cell; the hidden one sizes it, the shown one keeps its parts together.
    The parts keep the gap their container gives its children. */
 .reserved-group { display: inline-grid; min-width: 0; max-width: 100%; gap: inherit; vertical-align: top; }

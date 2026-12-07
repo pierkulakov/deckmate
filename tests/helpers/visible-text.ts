@@ -9,9 +9,21 @@ const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>
  * reserves the width of its other translation (ReservedGroup in client/ReservedText.tsx) reads in the shown language only.
  */
 export function visibleText(element: ReactElement): string {
+  return textOfMarkup(renderToStaticMarkup(element), true);
+}
+
+/**
+ * 2026-12-07: all text of static markup, hidden subtrees included, read by walking its tags instead of deleting
+ * them with a pattern, so a fragment can never reassemble into a tag after a removal.
+ */
+export function markupText(markup: string): string {
+  return textOfMarkup(markup, false);
+}
+
+function textOfMarkup(markup: string, skipHidden: boolean): string {
   let hiddenDepth = 0;
   let text = '';
-  for (const [, closing, tag, attributes, content] of renderToStaticMarkup(element).matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/gu)) {
+  for (const [, closing, tag, attributes, content] of markup.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/gu)) {
     if (content !== undefined) {
       if (hiddenDepth === 0) text += content.replace(/&(?:amp|lt|gt|quot|#x27);/gu, entity => entities[entity]);
       continue;
@@ -21,7 +33,7 @@ export function visibleText(element: ReactElement): string {
       continue;
     }
     if (attributes.endsWith('/') || voidTags.has(tag.toLowerCase())) continue;
-    if (hiddenDepth > 0 || /\saria-hidden="true"/u.test(attributes)) hiddenDepth++;
+    if (hiddenDepth > 0 || (skipHidden && /\saria-hidden="true"/u.test(attributes))) hiddenDepth++;
   }
   return text;
 }

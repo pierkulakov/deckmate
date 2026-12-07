@@ -237,7 +237,8 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     expect(await evaluate(`document.querySelectorAll('.journey-track-menu-step').length`)).toBe(5);
     await key('Escape');
     await until(`!document.querySelector('[role="menu"]')`);
-    expect(await evaluate(`document.activeElement === document.querySelector('.journey-step-note-button')`)).toBe(true);
+    // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+    await until(`document.activeElement === document.querySelector('.journey-step-note-button')`);
     await evaluate(`document.querySelector('.journey-step-note-button').focus()`);
     await key('Enter');
     await until(`Boolean(document.querySelector('[role="menu"]'))`);

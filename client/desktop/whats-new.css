@@ -15,7 +15,7 @@ h1 { margin: 15px 0 0; font-size: 28px; font-weight: 600; line-height: 1.2; lett
 .content { flex: 1; padding: 8px 4px 24px; overflow-wrap: anywhere; }
 .release { padding: 24px 0 8px; border-bottom: 1px solid var(--line); }
 .release-header { cursor: pointer; }
-.content button { min-height: 36px; padding: var(--space-1) var(--space-3); font: inherit; color: var(--button-ink); background: transparent; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); cursor: pointer; }
+.content button { min-height: 36px; padding: var(--space-1) calc(var(--space-3) + 2px); font: inherit; color: var(--button-ink); background: transparent; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); cursor: pointer; }
 .content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (pointer: coarse) { .content button, .release-header, .content summary { min-height: var(--control-target-touch); } }
 .release h2 { display: inline; margin: 0; font: 500 16px/1.4 var(--font-mono); }

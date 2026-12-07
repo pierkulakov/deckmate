@@ -68,7 +68,8 @@ export function useCardLayoutMotion<ElementType extends HTMLElement = HTMLDivEle
 /**
  * Page layout position, blind to transforms and scrolling. 2026-11-05: container-relative offsets missed a row inserted
  * above the grid (a result count, a banner), and viewport offsets went stale when measured while an ancestor was moving
- * (the deck transition); the layout position is right in both cases. Any scroll rebases before the next update.
+ * (the deck transition); the layout position is right in both cases. A painted scroll rebases before the next update; a
+ * scroll made inside the layout being measured is carried into that update as drift.
  */
 function layoutOffset(element: HTMLElement) {
   let left = 0;
@@ -112,9 +113,22 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   // Cards that left the layout keep fading where they were while the others close the gap (2026-11-05).
   const leaving = new Map<HTMLElement, Animation>();
   let tokens: { move: ReturnType<typeof readMotionTokens>; feedback: ReturnType<typeof readMotionTokens> } | undefined;
+  let measuredScroll = { left: 0, top: 0 };
+
+  /** Total scroll of the container and every scroller around it: the distance between a layout position and its painted place. */
+  function scrolled() {
+    let left = 0;
+    let top = 0;
+    for (let node: Element | null = container; node; node = node.parentElement) {
+      left += node.scrollLeft;
+      top += node.scrollTop;
+    }
+    return { left, top };
+  }
 
   function measure(visual = false) {
     const bounds = container.getBoundingClientRect();
+    measuredScroll = scrolled();
     const origin = visual ? layoutOffset(container) : null;
     const next = new Map<string, CardPosition>();
     for (const element of container.querySelectorAll<HTMLElement>('[data-card-id], [data-layout-follow]')) {
@@ -274,6 +288,7 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       return;
     }
     const previous = new Map(positions);
+    const paintedScroll = measuredScroll;
     // Read every running offset before canceling: rapid sorts start where the
     // cards currently appear, not at the previous animation's destination.
     for (const [id, motion] of running) {
@@ -301,7 +316,11 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     // Layout to viewport for this frame, read once before the copies are written.
     const origin = layoutOffset(container);
     const { bounds } = next;
-    const shift = { left: bounds.left - origin.left, top: bounds.top - origin.top };
+    // 2026-12-07: a row that appears above the grid makes scroll anchoring move the workspace inside this very layout,
+    // before anything is painted. The previous positions were painted at the earlier offset; without the difference
+    // every copy and every slide started that far from where its card had just been shown.
+    const drift = { left: measuredScroll.left - paintedScroll.left, top: measuredScroll.top - paintedScroll.top };
+    const shift = { left: bounds.left - origin.left + drift.left, top: bounds.top - origin.top + drift.top };
     for (const [id, position] of previous) {
       if (!next.positions.has(id) && position.visible && !position.element.isConnected) {
         fadeOut(position, shift, id.startsWith('follow:') ? followerExit : move);
@@ -319,8 +338,8 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       }
       if (!previousPosition.visible && !nextPosition.visible) continue;
       if (Math.abs(previousPosition.width - nextPosition.width) > 1 || Math.abs(previousPosition.height - nextPosition.height) > 1) continue;
-      const horizontal = previousPosition.left - nextPosition.left;
-      const vertical = previousPosition.top - nextPosition.top;
+      const horizontal = previousPosition.left + drift.left - nextPosition.left;
+      const vertical = previousPosition.top + drift.top - nextPosition.top;
       if (Math.abs(horizontal) < .5 && Math.abs(vertical) < .5) continue;
       // Do not fly cards through multiple screens after a large filter change.
       if (Math.abs(horizontal) > window.innerWidth || Math.abs(vertical) > window.innerHeight) continue;
@@ -345,7 +364,12 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   // Page/ancestor scrolling must not replay a stale viewport position. Cancel
   // immediately and coalesce measurements; no per-frame animation polling.
   const onScroll = (event: Event) => {
-    if (event.target === document || (event.target instanceof Element && event.target.contains(container))) scheduleRebase();
+    if (event.target !== document && !(event.target instanceof Element && event.target.contains(container))) return;
+    // 2026-12-07: the scroll event arrives a frame after the scroll. Scroll anchoring moves the workspace inside the very
+    // layout a filter commit measures, and its late event canceled the fading copies and slides that measurement had just
+    // started. Only an offset the measured positions do not include makes them stale.
+    const now = scrolled();
+    if (now.left !== measuredScroll.left || now.top !== measuredScroll.top) scheduleRebase();
   };
   window.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', scheduleRebase);

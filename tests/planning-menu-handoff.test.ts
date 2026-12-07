@@ -138,7 +138,8 @@ describe.skipIf(!browserPath)('planning menu to form handoff (browser)', () => {
     await until(`Boolean(document.querySelector('.planning-popover .confirm-strip'))`);
     await page.evaluate(`[...document.querySelectorAll('.confirm-strip button')].find(b=>b.textContent==='Discard changes').click()`);
     await until(`!document.querySelector('.planning-popover')`);
-    expect(await page.evaluate(`document.activeElement.closest('[data-date]')?.dataset.date === planFixture.today`)).toBe(true);
+    // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+    await until(`document.activeElement.closest('[data-date]')?.dataset.date === planFixture.today`);
   });
 
   it('offers the existing schedule before creation and can enter either form by keyboard', async () => {

@@ -28,6 +28,9 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     await call(`function(kind, options) { window.previousPreview = document.querySelector('.card-preview'); window.previewTest.render(kind, options); }`, kind, options);
     await until(() => call(`function(kind) { return !window.previousPreview?.isConnected && document.querySelector('.card-preview-' + kind)
       && document.querySelector('[data-panel="content"]')?.textContent.includes('Card text remains visible.'); }`, kind));
+    // 2026-12-07: the sheet gets its fitted height in the first frame after the commit; a pointer target measured before
+    // that frame stands where the card is never shown, and the press lands beside it.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   }
   const button = (tab: string) => `.card-preview [data-quick-settings-tab="${tab}"]`;
   async function expectPopup(tab: string, anchor: string) {

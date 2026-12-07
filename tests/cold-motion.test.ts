@@ -32,10 +32,12 @@ function expectSameLanding(first: MotionSample, repeat: MotionSample) {
   expect(replayPathError(first, repeat)).toBeLessThanOrEqual(2);
 }
 
-function expectDeckPath(sample: MotionSample) {
+function expectDeckPath(sample: MotionSample, rate: number) {
   const from = sample.frames[0].box!, to = sample.frames.at(-1)!.box!;
   const moving = sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1);
-  expect(moving.length).toBeGreaterThanOrEqual(5);
+  // 2026-12-07: the travel lasts 200 to 300 ms. A processor slowed fourfold on a small machine without a graphics card
+  // draws it in four or five frames; three inner frames still tell this path from any other, each checked on its own.
+  expect(moving.length).toBeGreaterThanOrEqual(rate === 1 ? 5 : 3);
   for (const frame of moving) for (let axis = 0; axis < 4; axis++) {
     const expected = from[axis] + (to[axis] - from[axis]) * frame.progress!;
     expect(Math.abs(frame.box![axis] - expected), `axis ${axis} at ${frame.time}ms`).toBeLessThanOrEqual(2);
@@ -76,7 +78,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         }
         closing.push(await sampleMotion(page, cover, click('.deck-open-toolbar button'), 800, { synchronized: { clip: '.deck-transition-layer' } }));
       }
-      for (const sample of [...opening, ...closing]) expectDeckPath(sample);
+      for (const sample of [...opening, ...closing]) expectDeckPath(sample, rate);
       expectSameLanding(...opening as [MotionSample, MotionSample]);
       expectSameLanding(...closing as [MotionSample, MotionSample]);
       expect(page.consoleErrors).toEqual([]);

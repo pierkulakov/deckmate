@@ -150,8 +150,20 @@ describe.skipIf(!browserPath)('open-deck scroll input (browser)', () => {
     const drag = { x: start.x + 12, y: start.y };
     await mouse('mouseMoved', drag, { buttons: 1 });
     await untilMotionReady(page, `document.querySelector('.is-card-pointer-transfer')`);
+    // 2026-12-07: during a transfer the lanes panel and the dock lie over most of the list, and a wheel over them is
+    // theirs. A wheel sent while they arrive lands on the list or on a panel by chance; a person wheels over the cards,
+    // so the pointer first moves to the strip of the list that both settled panels leave clear.
+    const surfaces = `[...document.querySelectorAll('.card-group-drop-panel, .card-transfer-targets')]`;
+    await untilMotionReady(page, `${surfaces}.length === 2 && !${surfaces}.some(surface => surface.getAnimations().some(animation => animation.playState === 'running'))`);
+    const over = await page.evaluate(`(() => {
+      const list = document.querySelector('.catalog-results').getBoundingClientRect(), lanes = document.querySelector('.card-group-drop-panel').getBoundingClientRect();
+      return { x: (list.left + lanes.left) / 2, y: (lanes.top + lanes.bottom) / 2 };
+    })()`);
+    expect(await page.evaluate(`(() => { const under = document.elementFromPoint(${over.x}, ${over.y});
+      return Boolean(under?.closest('.catalog-results')) && !under.closest('.card-group-drop-panel, .card-transfer-targets'); })()`)).toBe(true);
+    await mouse('mouseMoved', over, { buttons: 1 });
     const top = await page.evaluate(`${port}.scrollTop`);
-    await mouse('mouseWheel', drag, { deltaX: 0, deltaY: 100, buttons: 1 });
+    await mouse('mouseWheel', over, { deltaX: 0, deltaY: 100, buttons: 1 });
     await untilMotionReady(page, `${port}.scrollTop > ${top}`);
     expect(await page.evaluate(`${port}.hasAttribute('data-scrolling')`)).toBe(false);
     await page.evaluate(`document.querySelector('${low}').scrollIntoView({ block: 'end', behavior: 'instant' })`);

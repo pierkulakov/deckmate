@@ -49,7 +49,7 @@ npm run skills -- install --project <project>                     # = npx deckma
 npm run agents -- run <workflow> <area> --project <project> --dry # = npx deckmate agents run … --dry
 ```
 
-`npm run` starts in the repository folder, so pass `--data` / `--project` (`project` also reads `DECKMATE_DATA` from `.env.local`; `skills` and `agents` take only `--project`); otherwise the commands read the repository itself. `deckmate --help` lists all subcommands and project commands.
+`npm run` starts in the repository folder, so pass `--data` / `--project` (`project` also reads `DECKMATE_DATA` from `.env.local`; `skills` and `agents` take only `--project`); otherwise the commands read the repository itself. `deckmate --help` lists top-level subcommands; `deckmate project --help` lists project commands.
 
 ### Checks explained
 
@@ -58,6 +58,7 @@ npm run agents -- run <workflow> <area> --project <project> --dry # = npx deckma
 - Fast-run logs, counts and per-file timings go to `.deckmate/test-fast/`; `--out <directory>` overrides it. For direct Vitest runs, set `DECKMATE_TEST_TIMINGS=<file>` and add `--reporter=./tests/helpers/test-timing-reporter.ts`. Refresh `tests/browser-durations.json` from measured file durations when workloads change.
 - CI runs unit tests on Ubuntu and Windows, and three timing-balanced browser shards on Windows Edge. `npx vitest run --project browser --shard=1/3` repeats one shard; file filters still work. Required `checks (ubuntu-latest)` and `checks (windows-latest)` pass only when every job passed and gate releases.
 - Fixtures use a private temporary build, separate from `dist/`, HMR and shared dependency caches. Each shard reuses browser processes per launch configuration; every page gets a disposable context isolating cookies, storage, permissions and emulation. Profiles, ports and temporary project data remain private to their invocation.
+- `DECKMATE_COORDINATION` is an internal override used by tests to isolate server discovery and write coordination files. Normally coordination uses `~/.cache/deckmate/coordination`, shared across launchers even when `DECKMATE_INDEX` differs. Do not set different coordination directories for processes writing the same project: that would split their coordination.
 - Install Chrome, Edge or Chromium, or set `DECKMATE_BROWSER` to an executable path (`BROWSER` is a fallback). An explicit missing path does not fall back to discovery. Without a browser, local runs print one final line counting skipped browser cases; `CI=true` or `DECKMATE_REQUIRE_BROWSER=1` makes absence an error. CI sets the preinstalled browser path explicitly.
 - `npm run check` is for the legacy section format (`features/**/*.md` with `### X.Y` slices): it compares the TypeScript parser with a project's own `Tools/board.py` on every file, verifies byte boundaries and write-back, and never modifies the project. It needs that project and Python, so it is not part of CI or the pull request checklist.
 

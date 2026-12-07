@@ -5,8 +5,10 @@ import { cardStateMarkWords, readCardState, type CardState } from './format-voca
 
 const messages = defineText({
   missingBlock: (relativePath: string, line: number) => `board.py heading has no mdast block: ${relativePath}:${line}`,
+  duplicateSlice: (relativePath: string, number: string) => `Duplicate slice number ${relativePath}#${number}`,
 }, {
   missingBlock: (relativePath: string, line: number) => `У заголовка board.py нет блока mdast: ${relativePath}:${line}`,
+  duplicateSlice: (relativePath: string, number: string) => `Повтор номера среза ${relativePath}#${number}`,
 });
 
 const sliceHeading = /^###\s+(?:✅\s+)?(\d+\.\d+[a-z]?)\s+(.+?)\s*$/u;
@@ -69,6 +71,7 @@ export function parseDocument(relativePath: string, bytes: Uint8Array, lang: Lan
   const headings = tree.children.filter(node => node.type === 'heading' && node.depth <= 3);
   const byteOffset = (offset: number) => bomBytes + Buffer.byteLength(text.slice(0, offset), 'utf8');
   const slices: SliceRecord[] = [];
+  const seen = isMechanicPath(relativePath) ? new Set<string>() : null;
   let insideFence = false;
   for (const [index, line] of lines.entries()) {
     // The legacy grammar toggles only on backtick fences, including four backticks (2026-11-03).
@@ -79,6 +82,8 @@ export function parseDocument(relativePath: string, bytes: Uint8Array, lang: Lan
     if (!match) continue;
     const node = headings.find(heading => heading.position?.start.offset === line.offset);
     if (!node) throw new Error(messages[lang].missingBlock(relativePath, index + 1));
+    if (seen?.has(match[1])) throw new Error(messages[lang].duplicateSlice(relativePath, match[1]));
+    seen?.add(match[1]);
     const following = headings.find(heading => heading.position!.start.offset! > line.offset);
     const mark = Array.from(match[2].matchAll(stateMark))[0];
     const state = mark ? readCardState(mark[1]) ?? 'not-started' : 'not-started';

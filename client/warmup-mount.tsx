@@ -9,7 +9,7 @@ function Commit({ children, ready }: { children: ReactNode; ready: () => void })
 
 // 2026-11-10: warm only standalone controls, never a page that writes URL/selection or loads project data.
 // Inert also blocks an editor's autofocus; abort tears the temporary root down before the input reaches the real UI.
-export function warmMount(content: ReactNode, signal: AbortSignal): Promise<void> {
+export function warmMount(content: ReactNode | ((host: HTMLElement) => ReactNode), signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   const container = document.createElement('div');
   container.setAttribute('aria-hidden', 'true');
@@ -35,15 +35,9 @@ export function warmMount(content: ReactNode, signal: AbortSignal): Promise<void
       else unmount();
     };
     // 2026-11-10: a suspended vendor control must not retain a hidden root indefinitely or block the rest of the queue.
-    const timeout = window.setTimeout(finish, 2000);
-    const ready = () => {
-      frame = requestAnimationFrame(() => {
-        void document.fonts.ready.then(() => {
-          if (!finished) frame = requestAnimationFrame(finish);
-        });
-      });
-    };
+    const timeout = window.setTimeout(finish, 250);
+    const ready = () => { frame = requestAnimationFrame(finish); };
     signal.addEventListener('abort', finish, { once: true });
-    startTransition(() => root.render(<Commit ready={ready}>{content}</Commit>));
+    startTransition(() => root.render(<Commit ready={ready}>{typeof content === 'function' ? content(container) : content}</Commit>));
   });
 }

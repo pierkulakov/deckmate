@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -33,13 +33,20 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
     throw new Error('Timed out: ' + expression + '\n' + page!.consoleErrors.join('\n'));
   }
 
-  async function open(width: number, query = '') {
+  async function open(width: number, query = '', member = 'maya') {
     await page!.send('Emulation.setDeviceMetricsOverride', { width, height: width === 375 ? 812 : 600, deviceScaleFactor: 1, mobile: false });
-    await page!.send('Page.navigate', { url: `${origin}/?view=hand&catalogSource=sandbox&handMember=maya${query}` });
-    await until(`Boolean(document.querySelector('#hand-tab-runs'))`);
+    const previousDocument = await page!.evaluate('performance.timeOrigin');
+    await page!.send('Page.navigate', { url: `${origin}/?view=hand&catalogSource=sandbox&handMember=${member}${query}` });
+    await vi.waitFor(async () => expect(await page!.evaluate(`performance.timeOrigin !== ${previousDocument} && Boolean(document.querySelector('.hand-panel-header'))`)).toBe(true), { timeout: 10000, interval: 25 });
     await page!.evaluate('document.fonts.ready');
     await waitForLayout(page!.evaluate, '.hand-view');
     await page!.evaluate(`history.scrollRestoration = 'manual'`);
+  }
+
+  async function reloadUntil(expression: string) {
+    await page!.send('Page.reload');
+    // 2026-11-26: Page.reload can acknowledge before the old execution context is detached.
+    await vi.waitFor(async () => expect(await page!.evaluate(expression)).toBeTruthy(), { timeout: 10000, interval: 25 });
   }
 
   beforeAll(async () => {
@@ -85,6 +92,21 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
     expect(result.top, JSON.stringify(result)).toBe(0);
   });
 
+  it('opens no writable Hand for a stale link until a member is chosen', async () => {
+    await open(375, '&handTab=runs&hands=all', 'former-owner');
+    expect(await page!.evaluate(`document.querySelector('.hand-member-picker select').value`)).toBe('');
+    expect(await page!.evaluate(`document.querySelector('#hand-invalid-member').getBoundingClientRect().bottom`)).toBeLessThanOrEqual(812);
+    expect(await page!.evaluate(`document.querySelectorAll('.hand-board, .hand-membership-action, .deck-card-settings').length`)).toBe(0);
+    const actor = await page!.evaluate(`localStorage.getItem('deckmate-current-member')`);
+    await page!.evaluate(`const picker = document.querySelector('.hand-member-picker select'); picker.focus(); picker.value = 'build-agent'; picker.dispatchEvent(new Event('change', {bubbles:true}))`);
+    await until(`Boolean(document.querySelector('.hand-queue-handle'))`);
+    expect(await page!.evaluate(`new URL(location.href).searchParams.get('handMember')`)).toBe('build-agent');
+    expect(await page!.evaluate(`new URL(location.href).searchParams.has('hands')`)).toBe(false);
+    expect(await page!.evaluate(`document.activeElement.matches('.hand-member-picker select')`)).toBe(true);
+    expect(await page!.evaluate(`document.querySelector('.hand-view h1').textContent`)).toBe('Hand: Build Agent');
+    expect(await page!.evaluate(`localStorage.getItem('deckmate-current-member')`)).toBe(actor);
+  });
+
   it.each([375, 1440])('Team Hands share the deck footprint, metric bands and slot numbers at %i px', async width => {
     await open(width, '&handTab=team');
     for (const dark of [true, false]) {
@@ -122,7 +144,6 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
     await page!.evaluate(`history.replaceState({ preserved: 'yes' }, '', location.href); document.querySelector('#hand-tab-runs').click()`);
     await until(`document.querySelector('#hand-tab-runs').getAttribute('aria-selected') === 'true'`);
     await delay(300);
-    if (width === 375) expect(await page!.evaluate(`document.querySelector('.workspace-main').scrollTop`)).toBeGreaterThan(0);
     expect(await page!.evaluate(`new URL(location.href).searchParams.get('handTab')`)).toBe('runs');
     expect(await page!.evaluate(`history.state.preserved`)).toBe('yes');
     const before = await page!.evaluate(`(() => {
@@ -134,8 +155,12 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
     await page!.evaluate(`document.querySelector('[aria-labelledby="hand-tab-runs"] .hand-section-row').click()`);
     await until(`Boolean(document.querySelector('.card-preview'))`);
     expect(await page!.evaluate(`new URL(location.href).searchParams.get('handTab')`)).toBe('runs');
-    await page!.evaluate('history.back()');
-    await until(`Boolean(document.querySelector('.hand-view [role="tabpanel"]'))`);
+    const firstTop = await page!.evaluate(`new Promise(resolve => {
+      const sample = () => document.querySelector('.hand-view [role="tabpanel"]')
+        ? resolve(document.querySelector('.workspace-main').scrollTop) : requestAnimationFrame(sample);
+      requestAnimationFrame(sample); history.back();
+    })`);
+    expect(Math.abs(firstTop - before)).toBeLessThanOrEqual(1);
     await waitForLayout(page!.evaluate, '.hand-view');
     await delay(200);
     expect(await page!.evaluate(`document.querySelector('#hand-tab-runs').getAttribute('aria-selected')`)).toBe('true');
@@ -170,8 +195,7 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
       };
     })()` });
     try {
-      await page!.send('Page.reload');
-      await until(`Boolean(window.releaseHandCatalog && document.querySelector('.hand-view') && !document.querySelector('#hand-tab-runs'))`);
+      await reloadUntil(`Boolean(window.releaseHandCatalog && document.querySelector('.hand-view') && !document.querySelector('#hand-tab-runs'))`);
       await page!.evaluate('window.releaseHandCatalog()');
       await until(`Boolean(document.querySelector('#hand-tab-runs[aria-selected="true"]'))`);
       await until(`Math.abs(document.querySelector('.workspace-main').scrollTop - ${before}) <= 1`);
@@ -224,8 +248,7 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
       Object.defineProperty(document.fonts, 'ready', { configurable: true, value: waiting });
     })()` });
     try {
-      await page!.send('Page.reload');
-      await until(`Boolean(window.releaseHandFonts && document.querySelector('#hand-tab-runs[aria-selected="true"]'))`);
+      await reloadUntil(`Boolean(window.releaseHandFonts && document.querySelector('#hand-tab-runs[aria-selected="true"]'))`);
       await page!.evaluate(`(() => {
         const picker = document.querySelector('.hand-member-picker select');
         picker.value = 'leo'; picker.dispatchEvent(new Event('change', { bubbles: true }));
@@ -259,8 +282,7 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
       };
     })()` });
     try {
-      await page!.send('Page.reload');
-      await until(`Boolean(document.querySelector('#hand-tab-runs[aria-selected="true"]'))`);
+      await reloadUntil(`Boolean(window.handScrollCalls && document.querySelector('#hand-tab-runs[aria-selected="true"]'))`);
       await waitForLayout(page!.evaluate, '.hand-view');
       await delay(200);
       expect(await page!.evaluate('window.handScrollCalls')).toEqual([]);
@@ -278,7 +300,8 @@ describe.skipIf(!browserPath)('Hand navigation history (browser)', () => {
       document.querySelector('#hand-tab-team').click();
       document.querySelector('.hand-all-toggle input').click();
     })()`);
-    await until(`document.querySelector('.hand-member-picker select').value === 'leo'`);
+    await until(`document.querySelector('.hand-all-toggle input').checked && document.querySelector('.hand-view h1').textContent === 'All Hands'`);
+    expect(await page!.evaluate(`document.querySelector('.hand-member-picker') === null && document.querySelector('.hand-all-list') === null`)).toBe(true);
     const state = await page!.evaluate(`({ url: location.href, preserved: history.state.preserved })`);
     const query = new URL(state.url).searchParams;
     expect(query.get('handMember')).toBe('leo');
@@ -599,7 +622,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     expect(Math.abs(frames.at(-1)!.x - target)).toBeLessThanOrEqual(1);
   }
 
-  async function dragBetween(start: { x: number; y: number }, end: { x: number; y: number }, touch = false) {
+  async function dragBetween(start: { x: number; y: number }, end: { x: number; y: number }, touch = false, beforeRelease?: () => Promise<void>) {
     const send = async (type: 'start' | 'move' | 'end', point: typeof start) => {
       if (touch) {
         const names = { start: 'touchStart', move: 'touchMove', end: 'touchEnd' };
@@ -615,6 +638,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
       await delay(20);
     }
     await delay(250);
+    await beforeRelease?.();
     await send('end', end);
     await delay(350);
   }
@@ -722,10 +746,13 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await key('ArrowLeft', 'ArrowLeft', 37);
     await key('Space', ' ', 32);
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 2, 1, 3, 4, 5, 6].map(index => `card:hand-${index}`));
-    await focusHero();
+    // 2026-12-07: the drop leaves focus on the moved card's grip, so the next Space lifts the same card.
+    const onHeroHandle = `document.activeElement === document.querySelector('[data-hand-card="card:hand-2"] .hand-slot-handle')`;
+    await waitFor(onHeroHandle);
     await key('Space', ' ', 32);
     await key('ArrowRight', 'ArrowRight', 39);
     await key('Escape', 'Escape', 27);
+    await waitFor(onHeroHandle);
     expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(1);
     expect(await page.evaluate(`Boolean(document.querySelector('.is-drag-source'))`)).toBe(false);
   }, 15000);
@@ -735,14 +762,59 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     await dragBetween(await pointOf('.hand-slots [data-card-id="card:hand-2"] .deck-card-open'), await pointOf('.hand-slots [data-card-id="card:hand-1"]'), true);
     expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(0);
-    await dragBetween(await pointOf('.hand-queue li:first-child .hand-queue-handle'), await pointOf('.hand-slots [data-card-id="card:hand-5"]'));
+    await dragBetween(await pointOf('.hand-queue li:first-child .hand-queue-handle'), await pointOf('.hand-slots [data-card-id="card:hand-5"]'), false, async () => {
+      expect(await page!.evaluate(`document.querySelector('[data-hand-insert="before"]')?.dataset.handCard`)).toBe('card:hand-5');
+      expect(await page!.evaluate(`getComputedStyle(document.querySelector('[data-hand-insert]'), '::before').borderInlineStartStyle`)).toBe('solid');
+    });
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 1, 2, 3, 4, 7, 5, 6, 8].map(index => `card:hand-${index}`));
-    await dragBetween(await pointOf('.hand-slots [data-card-id="card:hand-5"] .deck-card-open'), await pointOf('.hand-queue li:last-child .hand-queue-handle'));
+    await dragBetween(await pointOf('.hand-slots [data-card-id="card:hand-5"] .deck-card-open'), await pointOf('.hand-queue li:last-child .hand-queue-handle'), false, async () => {
+      expect(await page!.evaluate(`document.querySelector('[data-hand-insert="after"]')?.dataset.handCard`)).toBe('card:hand-8');
+    });
+    expect(await page.evaluate(`document.querySelector('[data-hand-insert], .deck-picker-popover') === null`)).toBe(true);
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 1, 2, 3, 4, 7, 6, 8, 5].map(index => `card:hand-${index}`));
     await dragBetween(await pointOf('.hand-queue li:first-child .hand-queue-handle'), await pointOf('.hand-queue li:last-child .hand-queue-handle'), true);
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 1, 2, 3, 4, 7, 6, 5, 8].map(index => `card:hand-${index}`));
     expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(3);
   }, 20000);
+
+  it.each([false, true])('moves between the queue and slots with single clicks or taps (touch: %s)', async touch => {
+    page = await openHand({ queue: true, reducedMotion: true, width: touch ? 375 : 1440 });
+    if (touch) await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    async function activate(selector: string) {
+      await page!.callFunction(`selector => document.querySelector(selector).scrollIntoView({block:'nearest', behavior:'instant'})`, selector);
+      const point = await pointOf(selector);
+      if (touch) {
+        await page!.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] });
+        await page!.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await page!.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+        await page!.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+      }
+    }
+    const card = '[data-hand-card="card:hand-7"]';
+    const positions = '.deck-picker-popover [role="option"]';
+    await activate(`${card} .hand-queue-handle`);
+    await waitFor(`document.querySelectorAll('${positions}').length === 9`);
+    await activate(`${positions}:first-child`);
+    await waitFor(`document.activeElement.matches('${card} .hand-slot-handle')`);
+    expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([7, 0, 1, 2, 3, 4, 5, 6, 8].map(i => `card:hand-${i}`));
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('[role="status"]')).some(el => el.textContent.includes('moved to position 1'))`)).toBe(true);
+    await activate(`${card} .hand-slot-handle`);
+    await waitFor(`document.querySelector('${positions}')`);
+    await activate(`${positions}:last-child`);
+    await waitFor(`document.activeElement.matches('${card} .hand-queue-handle')`);
+    expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 1, 2, 3, 4, 5, 6, 8, 7].map(i => `card:hand-${i}`));
+    expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(2);
+  });
+
+  it('restores the saved order and reports the conflict after a failed position choice', async () => {
+    page = await openHand({ queue: true });
+    await page.evaluate(`window.handDragTest.failWrites(409); document.querySelector('.hand-queue-handle').click()`);
+    await waitFor(`document.querySelector('.deck-picker-popover [role="option"]')`);
+    await page.evaluate(`document.querySelector('.deck-picker-popover [role="option"]').click()`);
+    await waitFor(`document.querySelector('.hand-error[role="alert"]') && document.querySelector('.hand-queue li').dataset.handCard === 'card:hand-7'`);
+    expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(0);
+  });
 
   it('reorders an occupied slot by its visible touch handle and cancels a touch drag', async () => {
     page = await openHand({ queue: true });
@@ -841,6 +913,9 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
 
   it('offers the same settings on bookmarks and All Hands, and no settings in read-only mode', async () => {
     page = await openHand();
+    // 2026-12-07: without a linked tab Hand opens its first filled planning tab, so Bookmarks is chosen here.
+    await page.evaluate(`document.querySelector('#hand-tab-bookmarks').click()`);
+    await waitFor(`document.querySelector('.hand-bookmarks .deck-card-settings')`);
     expect(await page.evaluate(`Boolean(document.querySelector('.hand-bookmarks .deck-card-settings'))`)).toBe(true);
     await page.evaluate(`document.querySelector('.hand-bookmarks .deck-card-settings').click()`);
     await waitFor(`document.querySelector('.card-quick-settings')`);
@@ -913,20 +988,32 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
 
   it('keeps the mobile planning tabs reachable and counts the displayed due cards', async () => {
     page = await openHand({ width: 375 });
-    const tabs = await page.evaluate(`Array.from(document.querySelectorAll('[role="tab"]')).map(tab => ({ id: tab.id, bottom: tab.getBoundingClientRect().bottom }))`);
-    for (const id of ['hand-tab-due', 'hand-tab-runs', 'hand-tab-team']) expect(tabs.find((tab: { id: string }) => tab.id === id)?.bottom).toBeLessThanOrEqual(900);
-    await page.evaluate(`document.querySelector('#hand-tab-due').click()`);
-    await delay(150);
+    expect(await page.evaluate(`document.querySelector('.hand-jump').getBoundingClientRect().bottom`)).toBeLessThanOrEqual(900);
+    await page.evaluate(`document.querySelector('.hand-jump').click()`);
+    // 2026-12-07: the jump lands on the open tab, which is the first filled planning tab without a linked one.
+    await waitFor(`document.activeElement.id === 'hand-tab-due'`);
+    const key = async (key: string, code: number) => {
+      for (const type of ['keyDown', 'keyUp']) await page!.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+    };
+    await key('ArrowLeft', 37);
+    await key('Home', 36);
+    await waitFor(`document.activeElement.matches('#hand-tab-due[aria-selected="true"]')`);
+    expect(await page.evaluate(`(() => {const r=document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight})()`)).toBe(true);
+    await key('Tab', 9);
+    expect(await page.evaluate('document.activeElement.id')).toBe('hand-tab-panel');
+    await key('Tab', 9);
+    expect(await page.evaluate(`document.activeElement.matches('#hand-tab-panel .hand-show-all')`)).toBe(true);
     expect(await page.evaluate(`document.querySelector('#hand-tab-due .hand-tab-count').textContent`)).toBe('6');
     expect(await page.evaluate(`document.querySelectorAll('.hand-section .hand-section-row').length`)).toBe(6);
     await page.evaluate(`document.querySelector('.hand-show-all').click()`);
     await delay(100);
     expect(await page.evaluate(`document.querySelector('#hand-tab-due .hand-tab-count').textContent`)).toBe('7');
     expect(await page.evaluate(`document.querySelectorAll('.hand-section .hand-section-row').length`)).toBe(7);
-    expect(await page.evaluate(`document.querySelector('#hand-tab-due').getAttribute('aria-label')`)).toContain('7 cards');
-    await page.evaluate(`document.querySelector('#hand-tab-team').click()`);
-    await delay(150);
-    expect(await page.evaluate(`document.querySelector('#hand-tab-panel').getBoundingClientRect().top < innerHeight`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('#hand-tab-due').getAttribute('aria-label')`)).toBe('Team due cards, 7 cards');
+    expect(await page.evaluate(`document.querySelector('#hand-due-title').textContent`)).toBe('Team due cards');
+    expect(await page.evaluate(`document.querySelector('.hand-show-all').textContent`)).toContain('Leo');
+    await page.evaluate(`document.querySelector('.hand-show-all').click()`);
+    await waitFor(`document.querySelector('#hand-tab-due').getAttribute('aria-label') === 'Your due cards, 6 cards'`);
   });
 
   it('shows a Done pile in All Hands even when the member has no open cards', async () => {

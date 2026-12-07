@@ -116,16 +116,16 @@ async function failWrite(failClose: boolean) {
   return close;
 }
 
-// 2026-11-10: these deliberately different failure policies must not change during extraction.
+// 2026-11-16: temporary Markdown cleanup must survive secondary close failures; asset policies stay separate.
 it.each(['attachment', 'cover', 'native'] as const)('pins %s secondary close failure and cleanup', async writer => {
   const root = await fixture();
   const close = await failWrite(true);
-  const expected = writer === 'attachment' ? writeFailure : closeFailure;
+  const expected = writer === 'cover' ? closeFailure : writeFailure;
   await expect(write(root, writer)).rejects.toBe(expected);
   expect(close).toHaveBeenCalledTimes(writer === 'attachment' ? 1 : 2);
   const files = await readdir(directory(root, writer));
-  expect(files).toHaveLength(writer === 'attachment' ? 0 : 1);
-  expect(filesystem.unlink).toHaveBeenCalledTimes(writer === 'attachment' ? 1 : 0);
+  expect(files).toHaveLength(writer === 'cover' ? 1 : 0);
+  expect(filesystem.unlink).toHaveBeenCalledTimes(writer === 'cover' ? 0 : 1);
 });
 
 it.each(['attachment', 'cover', 'native'] as const)('pins %s cleanup failure aggregation', async writer => {
@@ -137,6 +137,17 @@ it.each(['attachment', 'cover', 'native'] as const)('pins %s cleanup failure agg
   expect(failure.errors).toEqual([writeFailure, cleanupFailure]);
   expect(close).toHaveBeenCalledTimes(writer === 'native' ? 2 : 1);
   expect(await readdir(directory(root, writer))).toHaveLength(1);
+});
+
+it('keeps the native write and cleanup errors even when both close attempts fail', async () => {
+  const root = await fixture();
+  const close = await failWrite(true);
+  vi.mocked(filesystem.unlink).mockRejectedValue(cleanupFailure);
+  const failure = await write(root, 'native').catch(error => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.errors).toEqual([writeFailure, cleanupFailure]);
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(filesystem.unlink).toHaveBeenCalledOnce();
 });
 
 it.each(['attachment', 'cover', 'native'] as const)('removes only its new %s file after a write failure', async writer => {
@@ -164,8 +175,53 @@ it.each(['attachment', 'cover', 'native'] as const)('pins %s failure on the firs
   await expect(write(root, writer)).rejects.toBe(closeFailure);
   expect(close).toHaveBeenCalledTimes(writer === 'native' ? 1 : 2);
   const files = await readdir(directory(root, writer));
-  expect(files).toHaveLength(writer === 'native' ? 1 : 0);
-  if (writer === 'native') expect(await readFile(path.join(directory(root, writer), files[0]))).toEqual(png);
+  expect(files).toHaveLength(0);
+});
+
+it.each(['attachment', 'cover', 'native'] as const)('flushes every new %s file to disk before closing or publishing it', async writer => {
+  const root = await fixture();
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  const events: string[] = [];
+  vi.mocked(filesystem.open).mockImplementation(async (filename, flags, mode) => {
+    const handle = await actual.open(filename, flags, mode);
+    if (flags !== 'wx') return handle;
+    const name = path.basename(String(filename));
+    for (const method of ['writeFile', 'sync', 'close'] as const) {
+      const original = (handle[method] as (...args: unknown[]) => Promise<void>).bind(handle);
+      handle[method] = (async (...args: unknown[]) => { events.push(`${method} ${name}`); return original(...args); }) as never;
+    }
+    return handle;
+  });
+  vi.mocked(filesystem.rename).mockImplementation(async (from, to) => {
+    events.push(`rename ${path.basename(String(from))}`);
+    return actual.rename(from, to);
+  });
+  await write(root, writer);
+  const written = events.filter(event => event.startsWith('writeFile ')).map(event => event.slice('writeFile '.length));
+  expect(written.length).toBeGreaterThan(0);
+  for (const name of written) {
+    const own = events.filter(event => event.endsWith(' ' + name));
+    expect(own.slice(0, 3)).toEqual([`writeFile ${name}`, `sync ${name}`, `close ${name}`]);
+    expect(own.filter(event => event.startsWith('rename ')).every(event => own.indexOf(event) > own.indexOf(`sync ${name}`))).toBe(true);
+  }
+  // The attachment registry replaces its previous copy by rename.
+  if (writer === 'attachment') expect(events.some(event => event.startsWith('rename '))).toBe(true);
+});
+
+it('aggregates a native final-close failure with cleanup failure after a successful write', async () => {
+  const root = await fixture();
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  vi.mocked(filesystem.open).mockImplementation(async (...args) => {
+    const handle = await actual.open(...args);
+    const close = handle.close.bind(handle);
+    handle.close = async () => { await close(); throw closeFailure; };
+    return handle;
+  });
+  vi.mocked(filesystem.unlink).mockRejectedValue(cleanupFailure);
+  const failure = await write(root, 'native').catch(error => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.errors).toEqual([closeFailure, cleanupFailure]);
+  expect(await readdir(directory(root, 'native'))).toHaveLength(1);
 });
 
 const assetCases = [

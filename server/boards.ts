@@ -1,6 +1,6 @@
 import { defineText, serverText } from './i18n.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritable, containedFile, type ServerConfig } from './config.ts';
 import { CatalogError } from './catalog-service.ts';
@@ -9,6 +9,7 @@ import { projectLanguage } from './project-language.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
 import { boardAccessOf, boardCardIdOf, type BoardAccess, type BoardDocument, type BoardScene, type BoardSummary } from '../src/board-contracts.ts';
 import { assertCatalogCoverFile, decodeCatalogCover, storeCatalogCover } from './catalog-covers.ts';
+import { writeDurably } from './guarded-files.ts';
 import { BoardSceneSafetyError, boardImageMimeTypes, boardSafetyText, maximumBoardBytes, maximumBoardImageBytes, sanitizeBoardScene, type BoardSafetyIssue } from '../src/board-scene-safety.ts';
 
 const messages = defineText({
@@ -119,8 +120,13 @@ export class Boards {
       if (!entry.isFile() || !entry.name.endsWith('.excalidraw')) continue;
       const id = entry.name.slice(0, -'.excalidraw'.length);
       if (!identifier.test(id)) continue;
-      const { scene, ...summary } = await this.read(source, id);
-      result.push(summary);
+      try {
+        const { scene, ...summary } = await this.read(source, id);
+        result.push(summary);
+      } catch (error) {
+        // 2026-11-16: a board file deleted after readdir is gone for good; the surviving boards must still list.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }
     return result.sort((first, second) => first.title.localeCompare(second.title, 'ru'));
   }
@@ -176,13 +182,14 @@ export class Boards {
         }
         for (const fileId of usedFiles) if (typeof fileId === 'string' && !externalFiles[fileId]) throw new CatalogError(422, serverText(messages).boardImageMissing);
         const bytes = Buffer.from(JSON.stringify({ type: 'excalidraw', version: 2, name: input.title.trim(), elements: scene.elements, appState: scene.appState, files: {}, externalFiles }, null, 2) + '\n');
-        if (bytes.length > 20 * 1024 * 1024) throw new CatalogError(422, serverText(messages).boardTooLarge);
+        if (bytes.length > maximumBoardBytes) throw new CatalogError(422, serverText(messages).boardTooLarge);
         // An unchanged board is a no-op: no rewrite, no journal event (2026-11-04).
         if (current && hash(current) === hash(bytes)) {
           return { id, title: input.title.trim(), hash: hash(bytes), path: `boards/${id}.excalidraw`,
             linkedCardIds: linkedCards(scene), updatedAt: (await lstat(filename)).mtime.toISOString(), access: nextAccess, scene };
         }
-        await writeFile(temporary, bytes, { flag: 'wx' });
+        const handle = await open(temporary, 'wx');
+        try { await writeDurably(handle, bytes); } finally { await handle.close(); }
         if (await this.directory(source) !== directory) throw new CatalogError(422, serverText(messages).boardDirectoryChanged);
         let latest: Buffer | null = null;
         try { latest = await readFile(filename); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }

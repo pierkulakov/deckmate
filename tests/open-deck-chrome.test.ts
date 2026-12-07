@@ -3,10 +3,19 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { waitForLayout } from './browser-layout.ts';
+import { shelfTitleContrast } from './helpers/shelf-title-contrast.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const browserPath = requireBrowser();
+// The hidden pending-count label agrees its noun with the count (one, few and many forms).
+function pendingCountLabel(count: number): string {
+  const rule = new Intl.PluralRules('ru-RU').select(count);
+  let noun = 'Решений';
+  if (rule === 'one') noun = 'Решение';
+  else if (rule === 'few') noun = 'Решения';
+  return `${noun} к внесению: ${count}`;
+}
 describe.skipIf(!browserPath)('open-deck chrome', () => {
   let page: HeadlessPage;
   async function until(expression: string) {
@@ -21,7 +30,7 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
     // 2026-11-11: controls in the old document must not satisfy readiness before navigation commits.
     await page.evaluate(`window.openDeckNavigationPending = true`);
     await page.send('Page.navigate', { url });
-    await until(`!window.openDeckNavigationPending && Boolean(${ready})`);
+    await until(`!window.openDeckNavigationPending && !document.querySelector('.first-screen[inert]') && Boolean(${ready})`);
   }
   async function navigate(deck = 'work', activity = 'empty') {
     await navigateTo(browserFixtureUrl('open-deck-chrome') + `?view=deck&catalogSource=sandbox&deck=${deck}&activity=${activity}`,
@@ -30,6 +39,12 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
   async function panel(index: number) {
     await page.callFunction(`function(index) { const button = document.querySelectorAll('.deck-action-rail button[aria-pressed]')[index]; if (button.getAttribute('aria-pressed') !== 'true') button.click(); }`, index);
     await waitForLayout(page.evaluate, '.deck-open-toolbar, .catalog-workbench, .deck-panel, .deck-overview');
+  }
+  async function press(key: string, code = key, modifiers = 0) {
+    const codes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowRight: 39, ArrowDown: 40 };
+    const windowsVirtualKeyCode = codes[code] ?? code.slice(-1).charCodeAt(0);
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode,
+      text: key === 'Enter' && type === 'keyDown' ? '\r' : undefined });
   }
   async function expectNoOverflow() {
     expect(await page.evaluate(`(() => { const workspace = document.querySelector('.workspace-main'); return workspace.scrollWidth <= workspace.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`)).toBe(true);
@@ -55,7 +70,7 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
         for (const count of [0, 3]) {
           await navigateTo(browserFixtureUrl('open-deck-chrome') + `?view=deck&catalogSource=sandbox&questionSystem=${count}&theme=${theme}`, `document.querySelector('.catalog-view')`);
           expect(await page.evaluate(`Boolean(document.querySelector('.decision-pool-trigger, .catalog-header .decision-pool-menu-item, .deck-open-toolbar .decision-pool-menu-item'))`)).toBe(false);
-          await until(`document.getElementById('mission-control-pending-count')?.textContent.includes(${JSON.stringify('Решений к внесению: ' + count)})`);
+          await until(`document.getElementById('mission-control-pending-count')?.textContent.includes(${JSON.stringify(pendingCountLabel(count))})`);
           expect(await page.evaluate(`document.querySelector('.mission-control-trigger').getAttribute('aria-describedby')`)).toBe('mission-control-pending-count');
           if (count) await until(`document.querySelector('.mission-control-trigger-count')?.textContent.includes('3')`);
           else expect(await page.evaluate(`document.querySelector('.mission-control-trigger-count')`)).toBeNull();
@@ -83,12 +98,12 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
           expect(await page.evaluate(`document.querySelector('.decision-pool').textContent`)).toContain('Вопрос: Как двигаться?');
           expect(await page.evaluate(`document.querySelector('.decision-pool').textContent`)).not.toContain('Внести в: эта карточка');
           expect(await page.evaluate(`document.querySelector('.decision-pool-hint').textContent`)).toContain('Агент автоматически не запускается');
-          expect(await page.evaluate(`document.querySelector('.decision-pool').textContent`)).toContain('Ответ: Майя');
+          expect(await page.evaluate(`document.querySelector('.decision-pool').textContent`)).toContain('Автор ответа: Майя');
           await shot(`pool-${theme}`);
           for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
           await page.evaluate(`document.querySelector('.decision-pool li button').focus()`);
           for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
-          await until(`Boolean(document.querySelector('.card-preview-title') && document.querySelector('.card-questions-panel-heading'))`);
+          await until(`Boolean(document.querySelector('.card-preview-title') && document.querySelector('[id$="-questions"] .card-panel-head'))`);
           await until(`document.activeElement === document.querySelector('.card-related-slot')`);
           expect(await page.evaluate(`document.querySelector('.card-preview-title').textContent`)).toBe('Карточка 0');
           expect(await page.evaluate(`document.querySelector('.card-preview-open-questions').getAttribute('aria-pressed')`)).toBe('true');
@@ -206,6 +221,20 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
     expect(await page.evaluate(`document.querySelector('.deck-type-menu').scrollWidth <= document.querySelector('.deck-type-menu').clientWidth`)).toBe(true);
   });
 
+  it('does not select the last focused deck type with Enter during the menu exit', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate('empty');
+    await page.evaluate(`document.documentElement.style.setProperty('--motion-exit', '3s'); document.querySelector('.deck-type-trigger').focus()`);
+    await press('Enter');
+    await until(`Boolean(document.querySelector('.deck-type-menu [role="menuitemradio"][aria-checked="false"]'))`);
+    await page.evaluate(`document.querySelector('.deck-type-menu [role="menuitemradio"][aria-checked="false"]').focus()`);
+    await press('Escape');
+    await until(`Boolean(document.querySelector('.deck-type-menu[data-state="closed"]'))`);
+    await press('Enter');
+    expect(await page.evaluate('window.deckEdits')).toEqual([]);
+    expect(await page.evaluate(`document.activeElement.closest('.deck-type-menu') === null`)).toBe(true);
+  });
+
   it.each([0, 1, 3])('counts %i active review tasks without including documents, heroes or shelved cards', async count => {
     await page.send('Page.navigate', { url: browserFixtureUrl('open-deck-chrome') + '?view=deck&catalogSource=sandbox&deck=work&reviewCount=' + count });
     await until(`Boolean(document.querySelector('.deck-neighbor-rail [aria-current=page]'))`);
@@ -255,8 +284,61 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
       })()`);
       // 2026-11-10: only the shelf scales; the settings preview keeps the base 132×180 tokens.
       expect(measured).toEqual({ face:{ width:165, height:225 }, window:{ width:165, height:120 }, railHeight:120, gap:20, left:35,
-        baseCover:['132px', '180px'], toolbarHeight:64, title:['22px', '600', '24px'], controls:true, iconButtons:true, icons:true, groupHeading:'13px' });
+        baseCover:['132px', '180px'], toolbarHeight:52, title:['22px', '600', '24px'], controls:true, iconButtons:true, icons:true, groupHeading:'13px' });
     });
+
+  const currentCover = '.deck-neighbor-rail > [aria-current="page"]';
+  const neighbor = '.deck-neighbor-rail > button:not([aria-current="page"])';
+  const faceAlpha = (selector: string) => `getComputedStyle(document.querySelector('${selector} .catalog-cover-backdrop'), '::after').opacity`;
+  const hoverNeighbor = async () => {
+    const point = await page.evaluate(`(() => { const r = document.querySelector('${neighbor}').getBoundingClientRect(); return { x: r.x+r.width/2, y: r.y+r.height/2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  };
+
+  it.each(['dark', 'light'])('mutes only the neighboring face from the direct link’s first paint in %s', async theme => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    const away = { type: 'mouseMoved', x: 0, y: 0 };
+    await page.send('Input.dispatchMouseEvent', away);
+    const script = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, observer) => {
+      if (!document.querySelector('${neighbor} .catalog-cover-backdrop')) return;
+      window.firstShelfPaint = [${faceAlpha(currentCover)}, ${faceAlpha(neighbor)}, !!document.querySelector('.deck-transition-layer')];
+      observer.disconnect();
+    }).observe(document, { subtree: true, childList: true });` });
+    try {
+      await navigateTo(browserFixtureUrl('open-deck-chrome') + `?view=deck&catalogSource=sandbox&deck=work&theme=${theme}`, `document.querySelector('${neighbor}')`);
+      expect(await page.evaluate('window.firstShelfPaint')).toEqual(['1', '0.34', false]);
+      expect(await page.evaluate(`document.documentElement.classList.contains('dark')`)).toBe(theme === 'dark');
+      expect(await page.evaluate(`(() => { const b = document.querySelector('${neighbor}');
+        return [b, b.querySelector('.catalog-cover-title'), b.querySelector('.catalog-cover-count')].map(el => getComputedStyle(el).opacity);
+      })()`)).toEqual(['1', '1', '1']);
+      const muted = await shelfTitleContrast(page, neighbor);
+      expect(muted).toBeGreaterThanOrEqual(4.5);
+      await hoverNeighbor();
+      await until(`${faceAlpha(neighbor)} === '1'`);
+      expect(muted).toBeGreaterThanOrEqual(await shelfTitleContrast(page, neighbor));
+      await page.send('Input.dispatchMouseEvent', away);
+      await until(`${faceAlpha(neighbor)} === '0.34'`);
+      await page.evaluate(`document.querySelector('${currentCover}').focus()`);
+      await press('Tab');
+      expect(await page.evaluate(`document.activeElement.matches('${neighbor}:focus-visible')`)).toBe(true);
+      await until(`${faceAlpha(neighbor)} === '1'`);
+    } finally { await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.result.identifier }); }
+  });
+
+  it('shows full-color drop targets immediately with reduced motion but keeps disabled neighbors muted', async () => {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    try {
+      await navigate();
+      const button = `document.querySelector('${neighbor}')`;
+      for (const state of ['is-transfer-compatible', 'is-transfer-over']) {
+        expect(await page.evaluate(`${button}.classList.add('${state}'); ${faceAlpha(neighbor)}`)).toBe('1');
+        expect(await page.evaluate(`${button}.classList.remove('${state}'); ${faceAlpha(neighbor)}`)).toBe('0.34');
+      }
+      await page.evaluate(`${button}.disabled = true; ${button}.classList.add('is-transfer-compatible')`);
+      await hoverNeighbor();
+      expect(await page.evaluate(faceAlpha(neighbor))).toBe('0.34');
+    } finally { await page.send('Emulation.setEmulatedMedia', { features: [] }); }
+  });
 
   it('folds the whole phone toolbar and restores search focus after removing a filter', async () => {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -278,7 +360,158 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
     } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
   });
 
-  it.each([{ layout: 'cards', width: 375 }, { layout: 'table', width: 375 }, { layout: 'table', width: 768 }, { layout: 'table', width: 1700 }])(
+  it('fits the Russian deck search hint in the expanded tools on both sides of each narrow breakpoint', async () => {
+    try {
+      for (const theme of ['light', 'dark']) {
+        await navigateTo(browserFixtureUrl('open-deck-chrome') + `?deck=work&theme=${theme}`, `document.querySelector('.deck-toolbar-search input')`);
+        for (const width of [375, 420, 421, 760, 761, 1000]) {
+          await page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          await page.evaluate(`(() => { const tools = document.querySelector('.deck-tools-toggle[aria-expanded="false"]'); if (tools?.checkVisibility()) tools.click(); })()`);
+          await waitForLayout(page.evaluate, '.deck-toolbar-search input');
+          const fit = await page.evaluate(`(() => {
+            const input = document.querySelector('.deck-toolbar-search input'), style = getComputedStyle(input);
+            const hint = getComputedStyle(input, '::placeholder'), ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = [hint.fontWeight, hint.fontSize, hint.fontFamily].join(' '); ctx.letterSpacing = hint.letterSpacing;
+            return { hint: input.placeholder, text: ctx.measureText(input.placeholder).width,
+              available: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+          })()`);
+          expect(fit.hint).toBe('Поиск в колоде…');
+          expect(fit.text, `${theme}, ${width}px`).toBeLessThanOrEqual(fit.available);
+        }
+      }
+    } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
+  });
+
+  it('uses arrows for grid focus, Enter to open and J/K to read neighbours', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigateTo(browserFixtureUrl('card-scope') + '?scope=all&deck=work', `document.querySelector('.deck-card-open')`);
+    await waitForLayout(page.evaluate, '.catalog-results');
+    const openers = '.catalog-results .deck-card-open';
+    const ids: string[] = await page.evaluate(`[...document.querySelectorAll('${openers}')].map(b => b.closest('[data-card-id]').dataset.cardId)`);
+    await press('Tab');
+    await page.evaluate(`document.querySelector('${openers}').focus()`);
+    await press('ArrowRight');
+    expect(await page.evaluate(`document.activeElement === document.querySelectorAll('${openers}')[1] && document.activeElement.matches(':focus-visible')`)).toBe(true);
+    expect(await page.evaluate(`new URLSearchParams(location.search).has('card') || !!document.querySelector('.card-preview')`)).toBe(false);
+    await press('Enter');
+    await until(`new URLSearchParams(location.search).get('card') === '${ids[1]}' && document.activeElement.matches('.card-preview-title')`);
+    await press('о', 'KeyJ');
+    await until(`new URLSearchParams(location.search).get('card') === '${ids[2]}' && document.activeElement.matches('.card-preview-title')`);
+    await press('л', 'KeyK');
+    await until(`new URLSearchParams(location.search).get('card') === '${ids[1]}'`);
+  });
+
+  it('moves into an unmounted grid row without opening it or losing focus after scrolling', async () => {
+    await navigateTo(browserFixtureUrl('card-scale') + '?view=deck&catalogSource=sandbox&deck=audio&order=title&many=1', `document.querySelector('[data-virtual-card-grid]')`);
+    await waitForLayout(page.evaluate, '[data-virtual-card-grid]');
+    await press('Tab');
+    const row = await page.evaluate(`(() => {
+      const cells = [...document.querySelectorAll('[data-virtual-card-cell]')];
+      const last = cells.filter(cell => cell.style.gridColumnStart === '1').at(-1);
+      const row = Number(last.style.gridRowStart) + 1;
+      if (cells.some(cell => Number(cell.style.gridRowStart) === row)) throw Error('destination already mounted');
+      last.querySelector('.deck-card-open').focus({preventScroll:true}); return row;
+    })()`);
+    await press('ArrowDown');
+    await until(`document.activeElement.closest('[data-virtual-card-cell]')?.style.gridRowStart === '${row}'`);
+    await waitForLayout(page.evaluate, '[data-virtual-card-grid]');
+    expect(await page.evaluate(`(() => { const button = document.activeElement, r = button.getBoundingClientRect();
+      return button.matches('.deck-card-open:focus-visible') && button.closest('[data-virtual-card-cell]').style.gridColumnStart === '1'
+        && r.top >= 0 && r.bottom <= innerHeight && !new URLSearchParams(location.search).has('card'); })()`)).toBe(true);
+  });
+
+  it('selects all filtered cards across lanes on the first Ctrl+A after X', async () => {
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + '?deck=work&tag=' + encodeURIComponent('очень-длинный-русский-тег-без-сокращений'), `document.querySelector('.card-filter-remove')`);
+    const checked = () => page.evaluate(`document.querySelectorAll('.catalog-card-checkbox:checked').length`);
+    expect(await page.evaluate(`document.querySelectorAll('.deck-card-open').length`)).toBe(4);
+    await page.evaluate(`document.querySelector('.deck-card-open').focus()`);
+    await press('ч', 'KeyX');
+    expect(await checked()).toBe(1);
+    await press('a', 'KeyA', 2);
+    expect(await checked()).toBe(4);
+    await page.evaluate(`document.querySelector('.card-filter-clear').click()`);
+    await until(`document.querySelectorAll('.deck-card-open').length === 8`);
+    expect(await checked()).toBe(4);
+  });
+
+  it.each(['deck=work', 'scope=all'])('focuses Tags with Shift+T and closes just the panel on Escape (%s)', async query => {
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + '?' + query, `document.querySelector('.deck-card-open')`);
+    await page.evaluate(`document.querySelector('.deck-card-open').focus()`);
+    await press('Т', 'KeyT', 8);
+    await until(`Boolean(document.activeElement.closest('.deck-tags-panel'))`);
+    await press('Escape');
+    const trigger = '.deck-action-rail button[aria-label="Теги"]';
+    await until(`!document.querySelector('.deck-tags-panel') && document.activeElement === document.querySelector('${trigger}')`);
+    expect(await page.evaluate(`location.search.includes('${query}') && document.activeElement.getAttribute('aria-pressed') === 'false'`)).toBe(true);
+    await press('Escape');
+    await until(`document.querySelector('.deck-gallery') && !location.search.includes('${query}')`);
+  });
+
+  it('keeps occupied zones safe through filtering and resets a manual list with no matches', async () => {
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + '?deck=work&order=manual&zonesTest=1&q=' + encodeURIComponent('Карточка 7'), `document.querySelector('.catalog-zone-heading')`);
+    expect(await page.evaluate(`[...document.querySelectorAll('.catalog-zone-heading')].map(h => [h.querySelector('.catalog-group-count').textContent, !!h.querySelector('.is-danger')])`)).toEqual([['0', false], ['1', false], ['0', true]]);
+    await page.evaluate(`document.querySelector('.catalog-zone-heading .is-danger').closest('.catalog-zone-heading').querySelector('.catalog-group-filter').click()`);
+    await until(`Boolean(document.querySelector('.ui-empty-filtered button'))`);
+    await waitForLayout(page.evaluate, '.catalog-results');
+    expect(await page.evaluate(`!!document.querySelector('.catalog-results :is(.catalog-add-zone, .catalog-zone-heading, .deck-empty)')`)).toBe(false);
+    await page.evaluate(`document.querySelector('.ui-empty-filtered button').click()`);
+    await until(`document.querySelectorAll('.deck-card-open').length === 8 && document.activeElement === document.querySelector('.deck-toolbar-search input')`);
+    expect(await page.evaluate(`document.querySelectorAll('.catalog-zone-heading .is-danger').length`)).toBe(1);
+  });
+
+  it('keeps the count clear of Add when a long zone confirmation takes a second line', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1700, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + '?deck=work&order=manual&zonesTest=1', `document.querySelector('.catalog-zone-heading')`);
+    await panel(0);
+    await page.evaluate(`document.querySelector('.catalog-zone-heading .is-danger').click()`);
+    await waitForLayout(page.evaluate, '.confirm-strip');
+    expect(await page.evaluate(`(() => {
+      const confirm = document.querySelector('.confirm-strip'), heading = confirm.closest('.catalog-zone-heading');
+      const add = heading.querySelector('.catalog-group-add').getBoundingClientRect();
+      return heading.querySelector('.catalog-group-count').getBoundingClientRect().right < add.left && confirm.getBoundingClientRect().top >= add.bottom;
+    })()`)).toBe(true);
+  });
+
+  it('returns focus after cancelling or saving zone names and lets Tab leave the rename field', async () => {
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + '?deck=work&order=manual&zonesTest=1', `document.querySelector('.catalog-zone-heading')`);
+    const pencil = '.catalog-zone-heading .catalog-zone-tools button';
+    const add = '.catalog-add-zone';
+    const focused = (selector: string) => `document.activeElement === document.querySelector('${selector}')`;
+    await page.evaluate(`document.querySelector('${pencil}').focus()`);
+    await press('Enter'); await until(focused('.catalog-zone-title-input'));
+    await page.send('Input.insertText', { text: '!' });
+    await press('Escape'); await until(focused(pencil));
+    expect(await page.evaluate('window.deckEdits.length')).toBe(0);
+    await press('Enter'); await until(focused('.catalog-zone-title-input'));
+    await press('Tab'); await until(focused('.catalog-zone-heading .catalog-group-add'));
+    await page.evaluate(`document.querySelector('${pencil}').focus()`);
+    await press('Enter'); await until(focused('.catalog-zone-title-input'));
+    await page.send('Input.insertText', { text: '!' });
+    await press('Enter'); await until(focused(pencil));
+    expect(await page.evaluate(`document.querySelector('.catalog-zone-heading .catalog-group-filter').textContent`)).toContain('!');
+    await page.evaluate(`document.querySelector('${add}').focus()`);
+    await press('Enter'); await until(focused('.catalog-add-zone-form input'));
+    await press('Tab'); await press('Escape'); await until(focused(add));
+    await press('Enter'); await until(focused('.catalog-add-zone-form input'));
+    await page.send('Input.insertText', { text: 'Звук' });
+    await press('Enter'); await until(focused(add));
+    expect(await page.evaluate(`document.querySelectorAll('.catalog-zone-heading').length`)).toBe(4);
+  });
+
+  it.each(['cards', 'table'])('returns to the empty zone’s delete control after a safe answer in %s', async layout => {
+    await navigateTo(browserFixtureUrl('open-deck-chrome') + `?deck=work&order=manual&zonesTest=1&layout=${layout}`, `document.querySelector('.catalog-zone-heading')`);
+    const opener = `document.querySelector('.catalog-zone-tools button.is-danger')`;
+    await page.evaluate(`${opener}.focus()`);
+    for (const answer of ['Escape', 'Enter']) {
+      await press('Enter');
+      await until(`document.activeElement.matches('.catalog-zone-tools .confirm-strip-keep')`);
+      await press(answer);
+      await until(`document.activeElement === ${opener} && !document.querySelector('.catalog-zone-tools .confirm-strip')`);
+    }
+    expect(await page.evaluate('window.deckEdits.length')).toBe(0);
+  });
+
+  it.each([{ layout: 'cards', width: 375 }, { layout: 'cards', width: 1700 }, { layout: 'table', width: 375 }, { layout: 'table', width: 768 }, { layout: 'table', width: 1700 }])(
     'keeps $layout manual zone controls separate and reachable with touch-sized targets at $width px', async ({ layout, width }) => {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: 1, mobile: false });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -418,10 +651,22 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
   for (const width of [1440, 375]) for (const dark of [true, false]) {
     it(`keeps readable panels without horizontal scroll at ${width}px, dark=${dark}`, async () => {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height: width === 375 ? 812 : 900, deviceScaleFactor: 1, mobile: false });
-      await navigate();
+      await navigate('work', 'series');
       await page.callFunction(`function(dark) { document.documentElement.classList.toggle('dark', dark); }`, dark);
       for (const index of [0, 1, 2, 3]) {
         await panel(index);
+        if (index === 0 || index === 3) {
+          await until(`document.querySelectorAll('.deck-activity-event').length === 2`);
+          expect(await page.evaluate(`Boolean(document.querySelector('.deck-activity-filters'))`)).toBe(index === 3);
+          expect(await page.evaluate(`(() => {
+            const [short, long] = [...document.querySelectorAll('.deck-activity-event')].map(row => ({
+              box: row.getBoundingClientRect(), chip: row.querySelector('.deck-activity-cards button').getBoundingClientRect(),
+              summary: row.querySelector('.deck-activity-summary').getBoundingClientRect(),
+            }));
+            return short.box.height === 21 && short.chip.right <= short.summary.left && short.chip.top >= short.summary.top
+              && short.chip.bottom <= short.summary.bottom && long.summary.top >= long.chip.bottom && long.summary.left === long.chip.left;
+          })()`)).toBe(true);
+        }
         await expectNoOverflow();
         // 2026-11-10: the Foil Rule — the panel title is 15px (was 17px).
         expect(await page.evaluate(`getComputedStyle(document.querySelector('.panel-title')).fontSize`)).toBe('15px');
@@ -441,6 +686,78 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
       await expectNoOverflow();
     }, 20000);
   }
+
+  it.each([0, 3])('extends a series across Show more without replacing its open entry (rail panel %i)', async index => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate('work', 'series');
+    await panel(index);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 2`);
+    await page.evaluate(`window.firstSummary = document.querySelector('.deck-activity-summary'); firstSummary.click()`);
+    await page.evaluate(`document.querySelector('.deck-activity-more button').scrollIntoView({block:'nearest', behavior:'instant'})`);
+    await waitForLayout(page.evaluate, '.deck-activity-more, .deck-activity-summary');
+    const top = await page.evaluate(`firstSummary.getBoundingClientRect().top`);
+    await page.evaluate(`document.querySelector('.deck-activity-more button').click()`);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 4`);
+    expect(await page.evaluate(`[...document.querySelectorAll('.deck-activity-group')].map(group => [...group.querySelectorAll('.deck-activity-summary')].map(s => s.textContent))`)).toEqual([
+      ['Исправлен текст', 'Обновлено описание порядка проверки карточек перед выпуском на всех поддерживаемых платформах', 'Добавлен раздел'], ['Изменены связи'],
+    ]);
+    expect(await page.evaluate(`document.querySelectorAll('.activity-attribution').length`)).toBe(2);
+    expect(await page.evaluate(`[...document.querySelectorAll('.deck-activity-day h3')].map(h => h.textContent)`)).toEqual([
+      await page.evaluate(`new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric'}).format(new Date('2026-11-28T12:24:00Z'))`),
+    ]);
+    expect(await page.evaluate(`firstSummary === document.querySelector('.deck-activity-summary') && firstSummary.getAttribute('aria-expanded') === 'true'`)).toBe(true);
+    expect(await page.evaluate(`firstSummary.getBoundingClientRect().top`)).toBe(top);
+    await page.evaluate(`[...document.querySelectorAll('.deck-activity-chip')].find(b => b.textContent === 'Связи1').click()`);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 1`);
+    expect(await page.evaluate(`document.querySelector('.deck-activity-summary').textContent`)).toBe('Изменены связи');
+    await page.evaluate(`document.querySelector('.deck-activity-heading button').click()`);
+    await until(`Boolean(document.querySelector('.deck-activity-empty'))`);
+    await page.evaluate(`(() => { const reset = [...document.querySelectorAll('.deck-activity-chip')].find(b => b.textContent === 'Сбросить'); reset.focus(); reset.click(); })()`);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 2`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-activity-filters'))`)).toBe(index === 3);
+    // Reset leaves with its own press: focus goes to the first chip, or to Refresh when the whole row leaves with it.
+    expect(await page.evaluate(`document.activeElement?.matches('${index === 3 ? '.deck-activity-chip' : '.deck-activity-heading button'}')`)).toBe(true);
+  });
+
+  it.each([0, 3])('keeps an open entry and the focus on it when a refresh adds a newer entry to its series (rail panel %i)', async index => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate('work', 'series');
+    await panel(index);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 2`);
+    await page.evaluate(`window.openSummary = document.querySelector('.deck-activity-summary'); openSummary.focus(); openSummary.click();
+      window.activityNewer = true; document.querySelector('.deck-activity-heading button').click()`);
+    await until(`document.querySelectorAll('.deck-activity-event').length === 3`);
+    expect(await page.evaluate(`[document.querySelectorAll('.deck-activity-group').length, document.querySelector('.deck-activity-summary').textContent,
+      openSummary.isConnected, openSummary.getAttribute('aria-expanded'), document.activeElement === openSummary]`)).toEqual([1, 'Добавлен пункт', true, 'true', true]);
+  });
+  it.each([0, 1])('ends the Overview and the Ordering panel above the window edge instead of under it (rail panel %i)', async index => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 640, deviceScaleFactor: 1, mobile: false });
+    await navigate('work', 'series');
+    await panel(index);
+    const edge = () => page.evaluate(`(() => {
+      const panel = document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)');
+      const port = document.querySelector('.workspace-main').getBoundingClientRect(), box = panel.getBoundingClientRect();
+      return { gap: Math.floor(port.bottom - box.bottom), scrolls: panel.scrollHeight > panel.clientHeight + 1 };
+    })()`);
+    await until(`document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)')?.scrollHeight > 400`);
+    await waitForLayout(page.evaluate, '.catalog-content-layout > :is(.deck-overview, .deck-summary)');
+    expect(await edge()).toEqual({ gap: 12, scrolls: true });
+    // Scrolled until the header is pinned, the panel has risen and still ends at the same edge.
+    await page.evaluate(`document.querySelector('.workspace-main').scrollTo({ top: 400, behavior: 'instant' })`);
+    await waitForLayout(page.evaluate, '.catalog-content-layout > :is(.deck-overview, .deck-summary)');
+    expect((await edge()).gap).toBeGreaterThanOrEqual(12);
+  });
+  it('adds the Source files disclosure only once the activity above it has arrived, so that it never moves', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate('work', 'loading');
+    await panel(0);
+    await until(`Boolean(document.querySelector('.deck-overview .deck-activity-loading'))`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-overview-files'))`)).toBe(false);
+    await navigate('work', 'series');
+    await panel(0);
+    await until(`document.querySelectorAll('.deck-overview .deck-activity-event').length === 2 && Boolean(document.querySelector('.deck-overview-files'))`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-activity').compareDocumentPosition(document.querySelector('.deck-overview-files')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
+  });
   it('uses common quiet states for an empty deck and loading/error activity', async () => {
     await navigate('empty');
     await panel(0);

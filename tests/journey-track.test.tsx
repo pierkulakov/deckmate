@@ -143,13 +143,13 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     expect(await evaluate(`document.querySelector('.journey-track-menu-count').textContent`)).toBe('1/5 accepted');
     expect(await evaluate(`document.querySelectorAll('.journey-track-menu-progress > span.is-accepted').length`)).toBe(1);
     expect(await evaluate(`[...document.querySelectorAll('.journey-track-menu-step-name')].map(item => item.textContent)`))
-      .toEqual(['1. Design', '2. Build', '3. Review', '4. Polish', '5. Integrate']);
+      .toEqual(['1. Design prop', '2. Build prop', '3. Review prop', '4. Polish prop', '5. Integrate prop']);
     expect(await evaluate(`[...document.querySelectorAll('.journey-track-menu-step-state')].map(item => item.textContent)`))
-      .toEqual(['Done', 'Started', 'Review', 'Not started', 'Waiting: Build']);
+      .toEqual(['Done', 'Started', 'Review', 'Not started', 'Waiting: Build prop']);
     expect(await evaluate(`[...document.querySelectorAll('.journey-track-menu-step-meta')].map(item => [...item.children].filter(node => !node.classList.contains('card-owner-avatar')).map(node => node.textContent).join(''))`))
-      .toEqual(['Maya Chen', 'Build Agent · after Design', 'No owner · after Design', 'No owner', 'No owner · after Build']);
+      .toEqual(['No owner', 'Build Agent · after Design prop', 'No owner · after Design prop', 'No owner', 'No owner · after Build prop']);
     expect(await evaluate(`(() => { const avatar = document.querySelector('.journey-track-menu-step-meta .card-owner-avatar'); return { initials: avatar.textContent, hidden: avatar.getAttribute('aria-hidden') }; })()`))
-      .toEqual({ initials: 'MC', hidden: 'true' });
+      .toEqual({ initials: '', hidden: 'true' });
     expect(await evaluate(`document.querySelectorAll('.journey-track-menu-step').length`)).toBe(5);
     expect(await evaluate(`document.querySelector('.journey-track-menu-open').textContent`)).toBe('Open Journey');
   });
@@ -172,10 +172,10 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     await evaluate(`document.querySelector('.journey-track-title-button').focus()`);
     await key('Enter');
     await until(`Boolean(document.querySelector('[data-highlighted] .journey-track-menu-step-name'))`);
-    expect(await evaluate(`document.querySelector('[data-highlighted] .journey-track-menu-step-name').textContent`)).toBe('1. Design');
+    expect(await evaluate(`document.querySelector('[data-highlighted] .journey-track-menu-step-name').textContent`)).toBe('1. Design prop');
     await key('ArrowDown');
-    await until(`document.querySelector('[data-highlighted] .journey-track-menu-step-name')?.textContent === '2. Build'`);
-    expect(await evaluate(`document.querySelector('[data-highlighted] .journey-track-menu-step-name').textContent`)).toBe('2. Build');
+    await until(`document.querySelector('[data-highlighted] .journey-track-menu-step-name')?.textContent === '2. Build prop'`);
+    expect(await evaluate(`document.querySelector('[data-highlighted] .journey-track-menu-step-name').textContent`)).toBe('2. Build prop');
     await key('Escape');
     await until(`!document.querySelector('[role="menu"]')`);
     expect(await focused()).toBe('Prop production: steps');
@@ -186,6 +186,14 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     await until(`Boolean(document.querySelector('[role="menu"]'))`);
     await key('Escape');
     expect(await focused()).toBe('Prop production: steps');
+  });
+
+  it('uses the run cards when the template has changed', async () => {
+    await render({ steps: steps.map(step => step.id === 'build' ? { ...step, title: 'Publish: %PARENT_TITLE%', dependsOn: [] } : step) });
+    expect(await evaluate(`document.querySelector('.journey-track-next').textContent`)).toBe('Build prop');
+    await openMenu();
+    expect(await evaluate(`document.querySelectorAll('.journey-track-menu-step')[1].textContent`)).toContain('after Design prop');
+    expect(await evaluate(`document.querySelectorAll('.journey-track-menu-step')[1].textContent`)).not.toContain('Publish');
   });
 
   // 2026-11-09: the note hides the body's "Journey step:" link, so its menu must lead to the step instruction instead.

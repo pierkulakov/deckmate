@@ -1,11 +1,9 @@
 import { deckAcceptsCard, type CatalogCard, type CatalogJourney, type DeckKind } from './catalog-contracts.ts';
-import { defaultLang, defineText, type Lang } from './i18n.ts';
+import { defaultLang, defineText, englishPlural, type Lang } from './i18n.ts';
 
 const text = defineText({
-  incompatibleCards: (kind: DeckKind, count: number) => {
-    const noun = new Intl.PluralRules('en-US').select(count) === 'one' ? 'Card' : 'Cards';
-    return `Type ${kind} does not accept ${new Intl.NumberFormat('en-US').format(count)} ${noun} in this Deck, including Archive and Trash. Move incompatible Cards first.`;
-  },
+  incompatibleCards: (kind: DeckKind, count: number) =>
+    `Type ${kind} does not accept ${new Intl.NumberFormat('en-US').format(count)} ${englishPlural(count, 'Card', 'Cards')} in this Deck, including Archive and Trash. Move incompatible Cards first.`,
   journeyTemplate: 'A Deck with a Journey template must use Asset or Mixed.',
   journeySteps: 'Journey steps target this Deck: use Task or Mixed.',
 }, {

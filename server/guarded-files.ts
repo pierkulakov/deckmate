@@ -1,4 +1,4 @@
-import { lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, unlink, type FileHandle } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 
@@ -152,12 +152,22 @@ interface NewFileOptions extends RemovalOptions {
   close: 'suppress-secondary' | 'propagate-secondary' | 'temporary-finally';
 }
 
+/**
+ * 2026-12-07: a rename reaches the file system journal at once while file data is flushed lazily,
+ * so bytes that replace a file are flushed first; otherwise a power cut can leave an empty file.
+ */
+export async function writeDurably(handle: FileHandle, bytes: Buffer): Promise<void> {
+  await handle.writeFile(bytes);
+  await handle.sync();
+}
+
 export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: string, bytes: Buffer, options: NewFileOptions) {
   const filename = path.join(guard.root, relativePath);
   await checkDirectories(guard);
   const handle = await open(filename, 'wx');
   let created: BigIntStats | null = null;
   let closed = false;
+  let failed = false;
   const remove = async () => {
     if (created) await removeGuardedFile(guard, filename, created, options);
   };
@@ -169,7 +179,7 @@ export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: s
     created = await handle.stat({ bigint: true });
     const opened = await options.checkFile(created);
     if (!sameIdentity(opened, created)) throw new Error(options.beforeWrite());
-    await handle.writeFile(bytes);
+    await writeDurably(handle, bytes);
     // 2026-11-10: Markdown checks the open temporary file; assets check after closing it.
     if (options.close !== 'temporary-finally') {
       await handle.close();
@@ -179,14 +189,20 @@ export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: s
     if (!sameIdentity(written, created)) throw new Error(options.afterWrite());
     return { relativePath, filename, stat: created, remove };
   } catch (error) {
-    if (options.close === 'temporary-finally') await handle.close();
+    failed = true;
+    if (options.close === 'temporary-finally') await handle.close().catch(() => {});
     else if (!closed) { await close(); closed = true; }
     try { await remove(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], options.cleanupFailed()); }
     throw error;
   } finally {
-    // 2026-11-10: preserve the callers' pinned close-error precedence, including Markdown's unconditional final close.
-    if (options.close === 'temporary-finally') await handle.close();
+    // 2026-11-16: repeated Node closes are no-ops; a failed final close still owes cleanup before losing the removal callback.
+    if (options.close === 'temporary-finally') await handle.close().catch(async error => {
+      if (failed) return;
+      try { await remove(); }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], options.cleanupFailed()); }
+      throw error;
+    });
     else if (!closed) await close();
   }
 }

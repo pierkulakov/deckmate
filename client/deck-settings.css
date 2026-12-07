@@ -1,7 +1,9 @@
 /* 2026-11-11: settings and cover choices share one scrollport; the common save footer follows both columns. */
 /* 2026-11-06: Edit Deck enters like the other dialogs (CSV import, members, templates): the backdrop fades, the window drops. */
 .deck-settings-overlay { position: fixed; inset: 0; z-index: 180; background: var(--deck-settings-scrim); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
+.deck-settings-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
 .deck-settings-dialog { position: fixed; z-index: 181; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(1000px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 32px)); overflow: hidden; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.deck-settings-dialog[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 .deck-settings-form { display: flex; flex-direction: column; height: 100%; }
 .deck-settings-modal-heading { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 12px 24px; }
 
@@ -12,29 +14,29 @@
 .deck-settings-form fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .deck-settings-label { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); font-weight: 500; letter-spacing: .01em; }
 .deck-settings-dialog .deck-settings-form .catalog-field { gap: 6px; color: var(--muted); font-weight: 500; }
-.deck-settings-dialog .deck-settings-form .catalog-field :is(input, select, textarea) { border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); caret-color: var(--ink); }
-.deck-settings-dialog .deck-settings-form .catalog-field :is(input, select, textarea):focus { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
-@media (hover: hover) { .deck-settings-dialog .deck-settings-form .catalog-field :is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--button-line); } }
-.deck-settings-dialog .deck-settings-form .catalog-field :is(input, select, textarea):disabled { color: var(--muted); opacity: .6; cursor: default; }
+.deck-settings-dialog .deck-settings-form .catalog-field :is(input, select, textarea):disabled { color: var(--muted); background: var(--control-field); opacity: .6; cursor: default; }
 /* 2026-11-06: the name spans the column like Space, Deck type and Description below it, so all fields share one right edge. */
 .deck-settings-dialog .deck-settings-form .deck-settings-modal-name { width: 100%; }
 .deck-settings-dialog .deck-settings-form .deck-settings-modal-name input { height: 38px; min-height: 38px; padding: 10px 12px; font-size: 14px; font-weight: 400; }
-.deck-settings-cover { position: relative; display: grid; justify-items: start; gap: 8px; margin-top: 14px; }
+.deck-settings-cover { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; justify-items: start; gap: var(--space-2) var(--space-4); margin-top: 14px; }
+.deck-settings-cover > .deck-settings-label { grid-column: 1 / -1; }
 .deck-settings-preview { flex-shrink: 0; overflow: hidden; }
 .deck-settings-preview img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; image-rendering: pixelated; }
 .deck-settings-preview.is-cover-draggable { cursor: grab; touch-action: none; user-select: none; }
 .deck-settings-preview.is-cover-draggable:active { cursor: grabbing; }
 .deck-settings-preview.is-cover-draggable:hover { box-shadow: 0 0 0 1px var(--tile-highlight); }
-/* 2026-11-06: the hint takes the whole width beside the preview; at 100 px "· ↑ ↓" fell onto a line of its own. */
-.deck-settings-position-help { position: absolute; left: 155px; right: 0; top: 30px; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); text-wrap: pretty; }
+.deck-settings-position-help { display: grid; gap: var(--space-2); min-width: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
+.deck-settings-nudge { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.deck-settings-color-note { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 /* 2026-11-10: the row keeps the 28px picker's height while the picker is hidden, so switching it on or off never moves
    the fields below. */
 .deck-settings-color { display: flex; align-items: center; gap: 4px 8px; min-height: 28px; }
 .deck-settings-color-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; color: var(--muted); font-size: var(--text-help-size); font-weight: 500; letter-spacing: .01em; cursor: pointer; }
 .deck-settings-color-toggle input { appearance: none; position: relative; flex: 0 0 28px; width: 28px; height: 12px; border: 0; border-radius: 8px; margin: 0; background: var(--toggle-off); cursor: pointer; transition: background-color var(--motion-feedback) var(--ease-out); }
-.deck-settings-color-toggle input::after { content: ''; position: absolute; width: 16px; height: 16px; top: -2px; left: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--toggle-knob, var(--surface)); transition: left var(--motion-feedback) var(--ease-out); }
+.deck-settings-color-toggle input::after { content: ''; position: absolute; width: 16px; height: 16px; top: -2px; left: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--toggle-knob, var(--surface)); transition: transform var(--motion-feedback) var(--ease-out); }
 .deck-settings-color-toggle input:checked { background: var(--toggle-on, var(--accent)); }
-.deck-settings-color-toggle input:checked::after { left: 12px; }
+/* 2026-11-26: the knob slides by transform, so switching does not lay the row out on every frame. */
+.deck-settings-color-toggle input:checked::after { transform: translateX(12px); }
 /* 2026-11-13: hover lifts the track; Tab uses the shared inner edge. */
 @media (hover: hover) { .deck-settings-color-toggle input:hover:not(:disabled) { filter: brightness(1.15); } }
 .deck-settings-color-toggle input:disabled { opacity: .5; cursor: default; }
@@ -72,25 +74,29 @@
 /* Covers as a picture grid: the picture is the choice, its name lives in the tooltip and the label (2026-11-05). */
 .deck-art-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr)); gap: 8px; }
 .deck-art-option { display: block; width: 100%; aspect-ratio: 10 / 7; padding: 0; overflow: hidden; border: 0; border-radius: var(--control-radius); background: var(--ground); }
-.deck-art-option .deck-art-image { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; transition: opacity var(--image-reveal-duration, var(--motion-feedback)) var(--ease-out), transform var(--control-hover-duration) var(--ease-out), filter var(--control-hover-duration) ease-out; }
+.deck-art-option .deck-art-image { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; transition: opacity var(--image-reveal-duration, var(--motion-feedback)) var(--ease-out), transform var(--control-hover-duration) var(--ease-out), filter var(--control-hover-duration) var(--ease-out); }
 .deck-art-option img.deck-art-image { display: block; }
-.deck-art-option:hover:not(:disabled) .deck-art-image { transform: scale(1.04); filter: brightness(1.06); }
+@media (hover: hover) { .deck-art-option:hover:not([aria-disabled="true"]) .deck-art-image { transform: scale(1.04); filter: brightness(1.06); } }
 /* 2026-11-07: the attribution belongs to the library, outside its scrolling pictures. */
 .deck-settings-picker-footer { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-height: 39px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .deck-art-credit { display: inline-flex; align-items: center; flex: 0 1 auto; gap: 6px; margin: 0 0 0 auto; color: var(--muted); font-size: 12px; line-height: 16px; }
 .deck-art-credit svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--muted); }
 .deck-art-credit strong { font-weight: 600; }
-.deck-art-option[aria-pressed="true"] { outline: 2px solid var(--mark); outline-offset: 2px; }
+.deck-art-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--mark); }
 .deck-settings-upload { justify-items: center; align-content: center; min-height: 235px; padding: 24px 12px !important; text-align: center; color: var(--muted); }
 .deck-settings-upload > svg { color: var(--button-ink, var(--ink)); }
 .deck-settings-upload p { margin: 0; font-size: 12px; line-height: 18px; }
 .deck-settings-file-name { max-width: 100%; overflow-wrap: anywhere; color: var(--ink); font-size: 12px; }
+.deck-cover-error { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.deck-cover-error p { margin: 0; color: var(--danger); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .deck-settings-picker-footer .deck-settings-remove { flex-shrink: 0; margin: 0; }
+.deck-settings-picker-footer:empty { display: none; }
 .deck-settings-form :is(button, input, select, textarea):disabled { cursor: default; }
+.catalog-track-picker select { overflow-wrap: anywhere; }
+.deck-delete-menu .deck-settings-note { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .deck-settings-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .deck-settings-fields, .deck-settings-modal-actions { padding-inline: 16px; }
-  .deck-settings-position-help { display: none; }
   .deck-settings-picker { padding-inline: 12px; }
   .deck-settings-picker-heading { flex-wrap: wrap; }
 }
@@ -102,10 +108,14 @@
   .deck-settings-fields { flex: none; overflow: visible; }
   .deck-settings-picker { flex: none; min-height: 0; }
   .deck-art-library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .deck-settings-position-help { display: block; }
   .deck-settings-picker-heading { flex-wrap: nowrap; }
+  .space-preset-form .space-custom-fields .catalog-field:not(.space-form-icon) { flex-basis: 100%; }
 }
 @media (pointer: coarse) {
+  /* 2026-11-18: native fields and the short Custom radio row must be as easy to tap as the form actions. */
+  .space-preset-form .space-preset-option,
+  .space-preset-form .space-custom-fields .catalog-field :is(input, select),
+  .catalog-create-form.catalog-track-form .catalog-field input { min-height: var(--control-target-touch); }
   .deck-settings-dialog .deck-settings-form .catalog-field :is(input:not([type="checkbox"]), select), .deck-settings-color { min-height: var(--control-target-touch); }
   .deck-settings-color-picker input { min-width: var(--control-target-touch); }
   .deck-settings-form :is(.ui-button, summary, .deck-settings-color-toggle), .deck-settings-picker-heading [role="tab"] { min-height: var(--control-target-touch, 44px); }

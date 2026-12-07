@@ -1,4 +1,4 @@
-import type { DeckActivityPage } from './activity-contracts.ts';
+import type { CardHistoryEvent, DeckActivityPage } from './activity-contracts.ts';
 import type { CatalogCard, CatalogEdit } from './catalog-contracts.ts';
 import type { CardState } from './format-vocabulary.ts';
 
@@ -72,12 +72,6 @@ export function dependencyConflicts(cards: readonly CatalogCard[], cardsById: Re
   return conflicts;
 }
 
-/** Card History combines a journal page with the Created entry, the card's first record. */
-export interface CardHistoryCreated {
-  at: string;
-  actor: string;
-}
-
 export interface CardHistoryPage extends DeckActivityPage {
-  created: CardHistoryCreated | null;
+  events: CardHistoryEvent[];
 }

@@ -4,6 +4,7 @@ import { BookOpen, Crown, LayoutGrid, ListChecks, LoaderCircle, TriangleAlert, t
 import { deckAcceptsCard, type CatalogCard, type CatalogDeck, type CatalogJourney, type DeckKind } from '../../src/catalog-contracts.ts';
 import { deckTypeChangeIssue } from '../../src/deck-type-policy.ts';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
 import '../deck-type-picker.css';
 import { defineText, textNow, useLang, useText } from '../i18n.ts';
 
@@ -14,12 +15,12 @@ const text = defineText({
   taskDescription: 'Implementation work that brings Assets to life. One deck per discipline gives each team a focused backlog; Journey steps can target it.',
   knowledgeDescription: 'Standalone reference material: wikis, handbooks, meeting notes. Doc Cards stay documents without a task state.',
   mixedDescription: 'A flexible deck for any card kind, for workflows the Asset / Task split does not fit. Can hold Journeys and receive their steps.',
-  sandboxOnly: 'The deck type can only be changed in sandbox.',
+  sandboxOnly: 'This catalog is read-only.',
   catalogChanged: 'The catalog changed. Close and reopen the type picker.', saveFailed: 'Could not save the deck type.',
-  notSaved: 'The type was not saved. Check the catalog message and try again.',
+  notSaved: 'The type was not saved. Reopen the picker and try again.',
   saving: (label: string) => 'Saving type ' + label + '…', pending: 'The catalog is saving another change. Type selection will be available afterward.',
   type: (label: string) => 'Deck type: ' + label, change: ' · change', heading: 'Set deck type',
-  blocked: (count: number) => `${count} incompatible cards · select for details`,
+  why: 'Why unavailable?', hide: 'Hide details',
   examples: (names: string, rest: string) => 'For example: ' + names + rest + '.',
   remaining: (count: number) => ' and ' + new Intl.NumberFormat('en-US').format(count) + ' more',
   trash: ' · Trash', archive: ' · Archive',
@@ -30,12 +31,12 @@ const text = defineText({
   taskDescription: 'Работа, которая воплощает Asset. Колода на направление даёт команде сфокусированный бэклог; шаги Journey могут приходить сюда.',
   knowledgeDescription: 'Самостоятельные справочные материалы: вики, руководства, заметки встреч. Doc Cards остаются документами без состояния задачи.',
   mixedDescription: 'Гибкая колода для любых карточек — для процессов, где деления Asset / Task мало. Может хранить Journey и принимать их шаги.',
-  sandboxOnly: 'Тип колоды меняется только в sandbox.',
+  sandboxOnly: 'Этот каталог доступен только для чтения.',
   catalogChanged: 'Каталог изменился. Закройте и снова откройте выбор типа.', saveFailed: 'Не удалось сохранить тип колоды.',
-  notSaved: 'Тип не сохранён. Проверьте сообщение каталога и повторите.',
+  notSaved: 'Тип не сохранён. Снова откройте выбор типа и повторите попытку.',
   saving: (label: string) => 'Сохраняем тип ' + label + '…', pending: 'Каталог сохраняет другое изменение. Выбор станет доступен после него.',
   type: (label: string) => 'Тип колоды: ' + label, change: ' · изменить', heading: 'Выбрать тип колоды',
-  blocked: (count: number) => `Несовместимых карточек: ${count} · выберите для подробностей`,
+  why: 'Почему недоступно?', hide: 'Скрыть подробности',
   examples: (names: string, rest: string) => 'Например: ' + names + rest + '.',
   remaining: (count: number) => ' и ещё ' + new Intl.NumberFormat('ru-RU').format(count),
   trash: ' · корзина', archive: ' · архив',
@@ -49,7 +50,7 @@ interface DeckTypeOption {
   accepts: string;
 }
 
-type DeckTypeError = { key: 'sandboxOnly' | 'catalogChanged' | 'saveFailed' | 'notSaved' } | { kind: DeckKind } | { message: string };
+type DeckTypeError = { key: 'catalogChanged' | 'saveFailed' | 'notSaved' } | { message: string };
 
 // Deck type tiles show accepted card kinds using the same rules as deckAcceptsCard.
 function deckTypeOptions(t: typeof text.en): Record<DeckKind, DeckTypeOption> {
@@ -80,6 +81,7 @@ export function DeckTypePicker({ deck, cards, journeys, pending, writable, manif
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<DeckKind | null>(null);
   const [error, setError] = useState<DeckTypeError | null>(null);
+  const [details, setDetails] = useState<DeckKind | null>(null);
   const [shownDeck, setShownDeck] = useState({ id: deck.id, kind: deck.kind });
   const request = useRef(0);
   const baselineHash = useRef(manifestHash);
@@ -91,6 +93,7 @@ export function DeckTypePicker({ deck, cards, journeys, pending, writable, manif
     if (shownDeck.id !== deck.id) { setOpen(false); setSaving(null); }
     setShownDeck({ id: deck.id, kind: deck.kind });
     setError(null);
+    setDetails(null);
   }
   useEffect(() => () => { request.current += 1; }, [deck.id]);
 
@@ -98,7 +101,6 @@ export function DeckTypePicker({ deck, cards, journeys, pending, writable, manif
     kind === deck.kind ? null : deckTypeChangeIssue(deck.id, kind, cards, journeys, lang)])), [deck.id, deck.kind, cards, journeys, lang]);
   let errorMessage = '';
   if (error && 'key' in error) errorMessage = t[error.key];
-  else if (error && 'kind' in error) errorMessage = options[error.kind].label + ': ' + (issues.get(error.kind) ?? '') + ' ' + incompatibleExamples(deck.id, error.kind, cards);
   else if (error) errorMessage = error.message;
 
   function changeOpen(next: boolean) {
@@ -107,15 +109,14 @@ export function DeckTypePicker({ deck, cards, journeys, pending, writable, manif
     if (next) baselineHash.current = manifestHash;
     setOpen(next);
     setError(null);
+    setDetails(null);
   }
 
   async function choose(option: DeckTypeOption) {
     if (saving || pending) return;
     if (option.kind === deck.kind) { setOpen(false); return; }
-    if (!writable) { setError({ key: 'sandboxOnly' }); return; }
+    if (!writable || issues.get(option.kind)) return;
     if (baselineHash.current !== manifestHash) { setError({ key: 'catalogChanged' }); return; }
-    const issue = issues.get(option.kind);
-    if (issue) { setError({ kind: option.kind }); return; }
     request.current += 1;
     const requestId = request.current;
     setSaving(option.kind);
@@ -141,42 +142,52 @@ export function DeckTypePicker({ deck, cards, journeys, pending, writable, manif
         <current.Icon size={16} aria-hidden="true" />
       </Button>
     </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
+    <DropdownMenu.Portal><HeldWhileClosing open={open}>
       <DropdownMenu.Content className="deck-type-menu dialog-panel" align="start" sideOffset={8} collisionPadding={12} aria-labelledby={headingId} aria-busy={saving !== null}
         onEscapeKeyDown={event => { if (saving) event.preventDefault(); }}>
         <DropdownMenu.Label id={headingId} className="deck-type-heading dialog-head dialog-title">{t.heading}</DropdownMenu.Label>
         <p className="deck-type-current">{t.type(current.label)}</p>
+        {!writable && <p className="deck-type-note">{t.sandboxOnly}</p>}
         <DropdownMenu.RadioGroup className="deck-type-options" value={deck.kind}>
           {deckTypeOrder.map(kind => <DeckTypeTile key={kind} option={options[kind]} deckId={deck.id} cards={cards}
             issue={issues.get(kind) ?? null} saving={saving === kind}
-            unavailable={kind !== deck.kind && (!writable || pending || saving !== null || Boolean(issues.get(kind)))}
+            expanded={details === kind} onDetails={() => { setDetails(details === kind ? null : kind); setError(null); }}
+            disabled={pending || saving !== null || (!issues.get(kind) && !writable && kind !== deck.kind)}
             onChoose={() => void choose(options[kind])} />)}
         </DropdownMenu.RadioGroup>
         <p className="deck-type-status" role="status">{status}</p>
         {error && <p className="deck-type-error" role="alert">{errorMessage}</p>}
-        {!writable && !(error && 'key' in error && error.key === 'sandboxOnly') && <p className="deck-type-note">{t.sandboxOnly}</p>}
       </DropdownMenu.Content>
-    </DropdownMenu.Portal>
+    </HeldWhileClosing></DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }
 
-function DeckTypeTile({ option, deckId, cards, issue, saving, unavailable, onChoose }: { option: DeckTypeOption; deckId: string; cards: CatalogCard[]; issue: string | null; saving: boolean; unavailable: boolean; onChoose: () => void }) {
+function DeckTypeTile({ option, deckId, cards, issue, saving, disabled, expanded, onDetails, onChoose }: {
+  option: DeckTypeOption; deckId: string; cards: CatalogCard[]; issue: string | null; saving: boolean; disabled: boolean;
+  expanded: boolean; onDetails: () => void; onChoose: () => void;
+}) {
   const t = useText(text);
   const id = useId();
-  const blocked = issue ? cards.filter(card => card.deckId === deckId && !deckAcceptsCard(option.kind, card.kind)).length : 0;
-  const describedBy = [id + '-description', id + '-accepts', issue ? id + '-issue' : ''].filter(Boolean).join(' ');
-  // Blocked tiles stay focusable with aria-disabled, so keyboard and screen reader users reach the reason.
-  return <DropdownMenu.RadioItem value={option.kind} textValue={option.label} className={'deck-type-option' + (issue ? ' is-blocked' : '')}
-    aria-labelledby={id + '-title'} aria-describedby={describedBy} aria-disabled={unavailable || undefined}
-    onSelect={event => { event.preventDefault(); onChoose(); }}>
+  const tile = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (expanded) tile.current?.scrollIntoView({ block: 'nearest' }); }, [expanded]);
+  const content = <>
     <span className="deck-type-option-heading">
       <span id={id + '-title'} className="deck-type-option-title">{option.label}<option.Icon size={16} aria-hidden="true" /></span>
-      <span className="deck-type-radio" aria-hidden="true">{saving && <LoaderCircle size={13} className="spin" />}</span>
+      {!issue && <span className="deck-type-radio" aria-hidden="true">{saving && <LoaderCircle size={13} className="spin" />}</span>}
     </span>
     <span id={id + '-description'} className="visually-hidden">{option.description}</span>
     <span id={id + '-accepts'} className="deck-type-option-accepts">{option.accepts}</span>
-    {issue && <span id={id + '-issue'} className="deck-type-option-issue"><TriangleAlert size={13} aria-hidden="true" /><span>{blocked ? t.blocked(blocked) : issue}</span></span>}
-  </DropdownMenu.RadioItem>;
+  </>;
+  const describedBy = `${id}-description ${id}-accepts`;
+  if (!issue) return <DropdownMenu.RadioItem value={option.kind} textValue={option.label} className="deck-type-option" disabled={disabled}
+    aria-labelledby={id + '-title'} aria-describedby={describedBy} onSelect={event => { event.preventDefault(); onChoose(); }}>{content}</DropdownMenu.RadioItem>;
+  // 2026-11-18: an incompatible type offers a disclosure instead of a selection action. Radix keeps its menu focus on that item.
+  return <DropdownMenu.Item ref={tile} className="deck-type-option is-blocked" textValue={option.label} disabled={disabled}
+    aria-labelledby={`${id}-title ${id}-why`} aria-describedby={expanded ? `${describedBy} ${id}-reason` : describedBy}
+    aria-expanded={expanded} aria-controls={expanded ? id + '-reason' : undefined} onSelect={event => { event.preventDefault(); onDetails(); }}>
+    {content}<span id={id + '-why'} className="deck-type-option-issue"><TriangleAlert size={13} aria-hidden="true" />{expanded ? t.hide : t.why}</span>
+    {expanded && <span id={id + '-reason'} className="deck-type-error deck-type-reason">{issue} {incompatibleExamples(deckId, option.kind, cards)}</span>}
+  </DropdownMenu.Item>;
 }
 
 /** Names up to three cards that block the type, marking inactive ones; the count itself comes from the shared policy. */

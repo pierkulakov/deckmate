@@ -15,7 +15,11 @@ export async function buildBrowserFixtures() {
     // 2026-11-12: the caller owns this build until all shards exit; a persistent cache could serve stale fixtures.
     await build({ configFile: false, root: process.cwd(), plugins: [tailwindcss()],
       resolve: { alias: radixLayerAlias },
-      define: { __DECKMATE_VERSION__: JSON.stringify(packageInfo.version) }, logLevel: 'error',
+      // 2026-11-28: production JSX and React in every runner, as shipped. Vitest sets NODE_ENV to "test", and Vite then
+      // built development code under `npm test` and CI but production code under `test:fast`, so timing checks
+      // measured different code depending on the runner.
+      define: { __DECKMATE_VERSION__: JSON.stringify(packageInfo.version), 'process.env.NODE_ENV': JSON.stringify('production') },
+      oxc: { jsx: { development: false } }, logLevel: 'error',
       // 2026-11-13: this fresh directory already contains the live-owner marker needed by concurrent sweeps.
       build: { outDir: directory, emptyOutDir: false, manifest: true, minify: false,
         rollupOptions: { input: Object.fromEntries(Object.keys(browserFixtures).map(name => [name, `tests/fixtures/${name}.tsx`])) } },
@@ -44,6 +48,11 @@ export async function startBrowserFixturePreview(directory: string) {
       // 2026-11-12: each shard has an OS-assigned port even when the immutable build is shared.
       preview: { host: '127.0.0.1', port: 0, open: false }, plugins: [{ name: 'browser-fixtures', configurePreviewServer(vite) {
         vite.middlewares.use((request, response, next) => {
+          if (request.url?.startsWith('/api/file?') && request.headers.referer?.includes('/opening-budget/')) {
+            response.setHeader('Content-Type', 'image/svg+xml');
+            response.end('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="indigo"/></svg>');
+            return;
+          }
           const name = request.url?.split('?')[0].split('/')[1];
           if (!name || !Object.hasOwn(browserFixtures, name)) return next();
           const key = `tests/fixtures/${name}.tsx`;

@@ -208,6 +208,17 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
     await until(`!document.querySelector('.shortcuts-panel')`);
   });
 
+  it('moves focus to the requested shortcut section without changing the page URL', async () => {
+    await open('shortcuts', { screens: ['app', 'cards'] }, 375);
+    const result = await page.evaluate(`(() => {
+      const url = location.href;
+      document.querySelector('.shortcuts-panel-jump button:last-child').click();
+      return { id: document.activeElement.id, unchanged: location.href === url,
+        visible: document.activeElement.getBoundingClientRect().top >= document.querySelector('.shortcuts-panel-body').getBoundingClientRect().top };
+    })()`);
+    expect(result).toEqual({ id: 'shortcuts-group-bulk', unchanged: true, visible: true });
+  });
+
   it('shows Command and accessible words on an emulated Mac in either theme', async () => {
     const added = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
       Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });

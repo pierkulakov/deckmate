@@ -3,6 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import type { ExcalidrawProps } from '@excalidraw/excalidraw/types';
+import { visibleText } from './helpers/visible-text.ts';
 import type { WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 import Vision from '../client/components/Vision.tsx';
 import { EmptyState } from '../client/components/EmptyState.tsx';
@@ -63,7 +64,12 @@ function findAll(predicate: (element: Element) => boolean, node = tree, out: Ele
 }
 const byClass = (name: string) => findAll(element => element.props.className === name);
 const byClassStart = (name: string) => findAll(element => typeof element.props.className === 'string' && element.props.className.startsWith(name));
-const textOf = (element: Element) => renderToStaticMarkup(element).replace(/<[^>]*>/gu, '');
+// 2026-11-29: a grouped label (ReservedGroup) renders a shown copy and a hidden copy in the other language.
+const groupText = (element: Element) => {
+  const html = renderToStaticMarkup(element);
+  const copy = (name: string) => new RegExp(`<span class="reserved-group-${name}"[^>]*>(.*?)</span>(?=<span class="reserved-group-|</span>)`, 'su').exec(html)?.[1].replace(/<[^>]*>/gu, '') ?? '';
+  return { shown: copy('shown'), reserve: copy('reserve') };
+};
 
 beforeEach(() => {
   hooks.reset();
@@ -81,10 +87,10 @@ it('builds the toolbar from the shared page grammar of surface.css', () => {
   expect(byClass('vision-toolbar page-head')).toHaveLength(1);
   expect(byClass('page-title vision-board-name')).toHaveLength(1);
   // The save state keeps its exact class: tests and the quiet caption under the name read it.
-  expect(textOf(byClass('vision-save-state')[0])).toBe('New board');
+  expect(visibleText(byClass('vision-save-state')[0])).toBe('New board');
   expect(byClass('page-caption')).toHaveLength(1);
   expect(byClass('action-mint vision-new-board')).toHaveLength(1);
-  expect(textOf(byClass('action-mint vision-new-board')[0].props.children[1])).toBe('New board');
+  expect(groupText(byClass('action-mint vision-new-board')[0])).toEqual({ shown: 'New board', reserve: 'Новая доска' });
   expect(byClass('control-field vision-board-picker')).toHaveLength(1);
   expect(byClass('control-field vision-board-picker')[0].props['aria-label']).toBe('Vision board');
 });
@@ -100,8 +106,8 @@ it('builds the sidebar as one glass sheet of panels with the shared empty states
     'glass-panel vision-panel vision-tools',
     'glass-panel vision-panel vision-text-refs',
   ]);
-  expect(byClass('panel-title').map(textOf)).toEqual(['Cards on the board', 'Smart Node', 'YouTube video', 'References in text']);
-  expect(byClass('panel-count').map(textOf)).toEqual(['0', '0']);
+  expect(byClass('panel-title').map(visibleText)).toEqual(['Cards on the board', 'Smart Node', 'YouTube video', 'References in text']);
+  expect(byClass('panel-count').map(visibleText)).toEqual(['0', '0']);
   // Empty lists explain themselves through the shared EmptyState, not panel-local paragraphs.
   const empties = findAll(element => element.type === EmptyState);
   expect(empties.map(element => ({ ...element.props, message: renderToStaticMarkup(element.props.message) }))).toEqual([
@@ -113,9 +119,9 @@ it('builds the sidebar as one glass sheet of panels with the shared empty states
 it('keeps the localized chrome in Russian', () => {
   setLang('ru');
   render();
-  expect(textOf(byClass('vision-save-state')[0])).toBe('Новая доска');
-  expect(textOf(byClass('action-mint vision-new-board')[0].props.children[1])).toBe('Новая доска');
-  expect(byClass('panel-title').map(textOf)).toEqual(['Карточки на доске', 'Умный узел', 'Видео YouTube', 'Ссылки в тексте']);
+  expect(visibleText(byClass('vision-save-state')[0])).toBe('Новая доска');
+  expect(groupText(byClass('action-mint vision-new-board')[0])).toEqual({ shown: 'Новая доска', reserve: 'New board' });
+  expect(byClass('panel-title').map(visibleText)).toEqual(['Карточки на доске', 'Умный узел', 'Видео YouTube', 'Ссылки в тексте']);
   expect(byClass('control-field vision-board-picker')[0].props['aria-label']).toBe('Доска Vision');
 });
 

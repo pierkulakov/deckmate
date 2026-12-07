@@ -3,6 +3,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { requireBrowser } from './browser-environment.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { waitForLayout } from './browser-layout.ts';
+import { untilMotionReady } from './helpers/motion-sampling.ts';
 
 const browserPath = requireBrowser();
 
@@ -99,6 +100,24 @@ describe.skipIf(!browserPath)('project pulse stale-while-revalidate (browser)', 
       await page.evaluate(`window.pulseTest.setFail(false)`);
     }
   }, 20000);
+
+  it('reveals replacement metrics after a cached strip has shown placeholders', async () => {
+    await observeClick('.pulse-remount');
+    expect(await page.evaluate(`!!document.querySelector('.project-pulse[data-cached] .project-pulse-value')`)).toBe(true);
+    await page.evaluate(`window.metricReveals = 0; document.addEventListener('animationstart', e => {
+      if (e.animationName === 'gallery-reveal' && e.target.matches('.project-pulse-value')) metricReveals++;
+    }); pulseTest.showSource('live')`);
+    await untilMotionReady(page, `document.querySelector('.project-pulse-loading .shape-value')`);
+    await page.evaluate(`pulseTest.releaseLive()`);
+    await untilMotionReady(page, `metricReveals > 0 && document.querySelector('.project-pulse-value')`);
+    // The entrance has run once: the strip is hidden with its page while a deck or a card scope is open, and showing
+    // it again restarts any CSS animation that still applies.
+    await untilMotionReady(page, `!document.getAnimations().some(animation => animation.animationName === 'gallery-reveal')`);
+    const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`;
+    await page.evaluate(`metricReveals = 0; document.getElementById('root').hidden = true; ${nextFrames}`);
+    await page.evaluate(`document.getElementById('root').hidden = false; ${nextFrames}`);
+    expect(await page.evaluate(`[metricReveals, !!document.querySelector('.project-pulse-value')?.checkVisibility()]`)).toEqual([0, true]);
+  });
 });
 
 describe.skipIf(!browserPath)('project pulse first-return geometry (browser)', () => {
@@ -125,7 +144,7 @@ describe.skipIf(!browserPath)('project pulse first-return geometry (browser)', (
     const url = new URL(browserFixtureUrl('deck-transition'));
     url.search = new URLSearchParams({ view: 'deck', catalogSource: 'sandbox', deck: 'top', pulseTest: '1' }).toString();
     await page.send('Page.navigate', { url: url.href });
-    await until(`Boolean(document.querySelector('.deck-open-toolbar button') && window.pulseRequests?.count)`);
+    await until(`Boolean(document.querySelector('.first-screen[data-state="ready"] .deck-open-toolbar button') && window.pulseRequests?.count)`);
     await page.evaluate(`document.querySelector('.deck-open-toolbar button').click()`);
     await until(`Boolean(document.querySelector('.deck-gallery .catalog-spaces'))`);
     await waitForLayout(page.evaluate, '.project-pulse, .catalog-spaces');

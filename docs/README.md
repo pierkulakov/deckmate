@@ -7,6 +7,7 @@ Documentation index. Source code is in `client/`, `server/`, `src/`, `tools/`, a
 | Document | Contents |
 |---|---|
 | [catalog.md](catalog.md) | Data model and full contract: entities (Space/Deck/Task/Hero/Doc/Track/Hand/Journey/Vision), source files, manifest, CardOptions, guarded writes, HTTP API, agent CLI, activity journal, and implementation boundaries. |
+| [Team through git](../skills/deckmate/references/git.md) | File-by-file commit and merge policy, Git worktrees, card-linked branches and PRs, GitHub Issues CSV import, and the strict board check for CI. |
 | [mcp.md](mcp.md) | The `deckmate mcp` server for AI clients: connecting a client, project and member resolution, the eleven board tools, rev guards, retry-safe creation, limits, and the `deckmate project` equivalents. |
 | [api.md](api.md) | Local HTTP API for the app and tools that need a live server: run modes, token and actor headers, hash guards, read and write endpoints, errors, examples. |
 | [Desktop](../desktop/README.md) | Tauri 2 shell, Windows requirements, workspace, updates, development and release checks. |

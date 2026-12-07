@@ -1,5 +1,5 @@
 /* 2026-11-11: selection uses the deck toolbar slot; overflow follows the bar's width rather than the viewport. */
-.deck-open-toolbar.is-selection { align-items: stretch; padding: 0; gap: 0; border-bottom: 0; }
+.deck-open-toolbar.is-selection { align-items: stretch; gap: 0; border-bottom: 0; }
 .deck-open-toolbar.is-selection .deck-selection-slot > .card-selection-bar { height: 100%; align-content: center; border-radius: 0; }
 /* 2026-11-10: selection retains its green identity on one flat face; the shared palette supplies the face and edge. */
 .card-selection-toolbar.card-selection-bar { --selection-ink: var(--check-on-mark); --selection-muted: var(--check-on-mark); --focus: var(--check-on-mark); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--glass-radius); background: color-mix(in srgb, var(--mint-ink) 55%, var(--check-on-face)); color: var(--selection-ink); }
@@ -25,11 +25,13 @@
   .card-selection-divider { display: none; }
 }
 .card-selection-menu { z-index: 150; width: min(320px, calc(100vw - 24px)); max-height: min(420px, var(--radix-dropdown-menu-content-available-height)); padding: var(--space-2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.card-selection-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .card-selection-menu-heading { padding: 6px 8px 3px; font-size: 13px; font-weight: 600; }
 .card-selection-menu-hint { margin: 0; padding: 0 var(--space-2) var(--space-2); color: var(--muted); font-size: 12px; line-height: 16px; }
 .card-selection-menu-group { padding: 12px 8px 4px; color: var(--muted); font-size: 11px; font-weight: 500; }
-/* 2026-11-06: deck and track menu items share the More menu's 32 px rows and disabled fade (bulk-actions.css), the same bar's menus. */
-.card-selection-menu-item { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 6px 8px; border-radius: var(--control-radius); outline: none; color: var(--ink); font-size: 12px; font-weight: 500; letter-spacing: .01em; line-height: 1.5; cursor: pointer; user-select: none; }
+/* 2026-11-06: deck and track menu items share the More menu's 32 px rows and disabled fade (bulk-actions.css), the same bar's menus.
+   2026-11-26: and the 13/18 label of every dropdown menu. */
+.card-selection-menu-item { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 6px 8px; border-radius: var(--control-radius); outline: none; color: var(--ink); font-size: var(--text-ui-size); font-weight: 500; letter-spacing: .01em; line-height: var(--text-ui-leading); cursor: pointer; user-select: none; }
 .card-selection-menu-item > svg { flex-shrink: 0; color: var(--muted); }
 .card-selection-menu-item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .card-selection-menu-item[data-highlighted] { background: var(--hover); color: var(--ink); }

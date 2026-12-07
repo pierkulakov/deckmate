@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn window_open_failure_is_localized_with_the_cause() {
         for (language, expected) in [
-            ("en", "Could not open What's new: test error"),
+            ("en", "Could not open What’s new: test error"),
             ("ru", "Не удалось открыть окно «Что нового»: test error"),
         ] {
             assert_eq!(

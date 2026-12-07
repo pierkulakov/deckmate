@@ -1,4 +1,6 @@
-.deck-activity { --activity-inset: 0px; min-width: 0; max-width: 503px; }
+/* 2026-11-29: the feed takes the width of its panel. Capped at 503px (the left panel at 1440), it ended short of the
+   other sections of a wider sheet: its seam stopped 84px early and Refresh stood apart from the panel toggle. */
+.deck-activity { --activity-inset: 0px; min-width: 0; }
 /* 2026-11-10: standalone and summary history share the panel edge and the home's label row. */
 /* 2026-11-10: the panel's heading row takes the workbench's first row (deck-workbench.css). */
 .deck-activity.glass-panel { padding: var(--workbench-row-inset, var(--space-3)) var(--space-4) var(--space-4); }
@@ -6,33 +8,31 @@
 .deck-activity-heading .panel-title { padding-top: var(--space-1); }
 .deck-activity-heading .panel-actions button { flex-shrink: 0; width: 30px; height: 30px; }
 .deck-activity-filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 12px var(--activity-inset); }
-.deck-activity-chip { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 100%; padding: 4px 8px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+/* 2026-11-26: the filters are 24px compact controls with the 12/16 compact label. */
+.deck-activity-chip { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 100%; min-height: 24px; padding: 2px 8px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 /* 2026-11-06: pressed chips move 1 px like every .ui-button; the global button transition has no transform. */
 .deck-activity-chip:active:not(:disabled) { transform: translateY(1px); }
 .deck-activity-chip[aria-pressed="true"] .page-number { color: inherit; }
-.deck-activity-day + .deck-activity-day { margin-top: 24px; }
-.deck-activity-day h3 { margin: 0 0 12px var(--activity-inset); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 14px; }
+.deck-activity-day h3 { margin: 0 0 var(--space-2) var(--activity-inset); color: var(--muted); font-size: var(--text-help-size); font-weight: 600; line-height: var(--text-help-leading); }
 .deck-activity-day time { font-variant-numeric: tabular-nums; }
-.deck-activity-day > ol { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
-.deck-activity .deck-activity-day .deck-activity-event { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 12px; padding: 0; }
-/* 2026-11-12: an entry's medallion is the shared owner avatar (agent symbol, person initials), sized to this panel's row. */
-.deck-activity-event .card-owner-avatar { width: 24px; height: 24px; margin-top: 6.5px; }
-/* 2026-11-10: an event is text beside its author's avatar, not another framed card inside the panel (a nested box read
-   as another capsule). */
-.deck-activity-event-body { min-width: 0; padding: 2px 0 0; color: var(--ink); }
-.deck-activity-event-line { display: flex; align-items: flex-start; gap: 8px; min-height: 21px; }
+.deck-activity-group { display: grid; grid-template-columns: var(--space-6) minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-3); margin: 0; }
+.deck-activity-group + .deck-activity-group, .deck-activity-day + .deck-activity-day { margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--control-hairline) solid var(--glass-seam); }
+.deck-activity-group > .card-owner-avatar { grid-row: 1 / span 2; width: var(--space-6); height: var(--space-6); }
+.deck-activity-group > ol { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+.deck-activity-group .activity-attribution, .deck-activity-reason { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
+.deck-activity-group .activity-attribution time { white-space: nowrap; }
+.deck-activity-reason { margin: var(--space-1) 0 0 calc(var(--space-4) + var(--space-2)); white-space: pre-wrap; }
+.deck-activity-event-line { display: flex; align-items: flex-start; gap: var(--space-2); min-height: 21px; }
 .deck-activity-icon { display: flex; align-items: center; flex: 0 0 16px; min-height: 21px; color: var(--muted); }
-.deck-activity-description { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; flex: 1; min-width: 0; font-size: 14px; line-height: 21px; }
-.deck-activity .deck-activity-description .deck-activity-summary { flex: 1 0 100%; margin: 0; min-width: 0; max-width: 100%; font-size: 14px; font-weight: 400; line-height: 21px; color: var(--ink); overflow-wrap: anywhere; }
-.deck-activity-cards { display: flex; flex-wrap: wrap; align-items: baseline; flex: 1 1 100%; gap: 4px; min-width: 0; }
-.deck-activity .deck-activity-event .deck-activity-cards button { flex: 0 0 auto; min-width: 0; max-width: 100%; border: 0; border-radius: var(--control-radius); padding: 0 4px; background: var(--gold-chip); color: var(--gold-chip-ink); text-align: left; font: inherit; font-weight: 500; letter-spacing: .01em; line-height: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.deck-activity-description { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); flex: 1; min-width: 0; font-size: 14px; line-height: 21px; }
+.deck-activity-description .deck-activity-summary { flex: 1 1 auto; min-width: 0; max-width: 100%; color: var(--ink); font: inherit; overflow-wrap: anywhere; }
+.deck-activity-cards { display: flex; flex-wrap: wrap; align-items: baseline; flex: 0 1 auto; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.deck-activity .deck-activity-event .deck-activity-cards button { min-width: 0; max-width: 100%; border: 0; border-radius: var(--control-radius); padding: 0 var(--space-1); background: var(--gold-chip); color: var(--gold-chip-ink); text-align: left; font: inherit; font-weight: 500; letter-spacing: .01em; line-height: 17px; white-space: normal; overflow-wrap: anywhere; }
 @media (hover: hover) { .deck-activity .deck-activity-event .deck-activity-cards button:hover:not(:disabled) { background: var(--hover); color: var(--ink); } }
 .deck-activity-disclosure { padding: 0; background: none; border: 0; border-radius: var(--control-radius); font-weight: 500; text-align: left; cursor: pointer; }
 @media (hover: hover) { .deck-activity-disclosure:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; } }
 .deck-activity-details { padding-top: 8px; font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
 .deck-activity-details p { margin: 0 0 8px; }
-.deck-activity-details .deck-activity-cards { flex-wrap: wrap; }
-.deck-activity .deck-activity-details .deck-activity-cards button { white-space: normal; overflow-wrap: anywhere; }
 .deck-activity-details ul, .deck-activity-warnings ul { padding-left: 15px; margin: 8px 0 0; }
 .deck-activity-details li + li, .deck-activity-warnings li + li { margin-top: 5px; }
 .deck-activity .deck-activity-empty, .deck-activity .deck-activity-loading { margin: 0; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -45,8 +45,7 @@
 .deck-activity-error .ui-empty { padding: 0; margin: 0; }
 .deck-activity-error p { margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: var(--danger); overflow-wrap: anywhere; }
 .deck-activity-more { margin: 12px 0 0 var(--activity-inset); }
-@media (max-width: 600px) { .deck-activity-event-line .deck-activity-cards > button:not(:first-child) { display: none; } }
-@media (prefers-reduced-motion: reduce) { .deck-activity .spin { animation: none; } .deck-activity-cards button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .deck-activity-cards button { transition: none; } }
 @media (pointer: coarse) {
   .deck-activity :is(button, summary) { min-height: var(--control-target-touch); }
   .deck-activity-heading .panel-actions button { min-width: var(--control-target-touch); }

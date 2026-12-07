@@ -3,6 +3,7 @@ import { desktopPreferences, type DesktopResult, type ThemePreference } from './
 import { readStoredValue } from './storage.ts';
 
 const changeEvent = 'deckmate:theme';
+let themeSwitch = 0;
 export function readThemePreference(): ThemePreference {
   let saved = desktopPreferences()?.theme ?? document.documentElement.getAttribute('data-shell-theme');
   if (!saved) {
@@ -13,8 +14,22 @@ export function readThemePreference(): ThemePreference {
 
 function applyTheme(theme: ThemePreference) {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.classList.toggle('dark', dark);
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  const root = document.documentElement;
+  if (root.classList.contains('dark') !== dark) {
+    // 2026-11-26: the new theme lands in one frame. Colors that flow on purpose (a band's state color, a hovered edge)
+    // would otherwise fade the old theme out piece by piece after the rest of the page has switched.
+    root.setAttribute('data-theme-switch', '');
+    root.classList.toggle('dark', dark);
+    // Leave one natural style/paint turn with transitions disabled. A synchronous body measurement
+    // restyles the whole board in the click, and a stale release can unguard a second switch.
+    const generation = ++themeSwitch;
+    requestAnimationFrame(() => {
+      if (generation === themeSwitch) requestAnimationFrame(() => {
+        if (generation === themeSwitch) root.removeAttribute('data-theme-switch');
+      });
+    });
+  }
+  root.style.colorScheme = dark ? 'dark' : 'light';
 }
 
 export async function changeTheme(theme: ThemePreference): Promise<DesktopResult> {

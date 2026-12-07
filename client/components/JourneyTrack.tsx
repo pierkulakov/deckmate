@@ -22,22 +22,25 @@ export function journeyTrackModels(cards: CatalogCard[], steps: CatalogJourneySt
   const accepted = states.filter(state => state === 'accepted').length;
   const nextIndex = states.findIndex(state => state !== 'accepted' && state !== 'blocked');
   const stepsById = new Map(steps.map(step => [step.id, step]));
-  const cardsByStep = new Map(ordered.map(card => [card.journey?.stepId ?? '', card]));
-  const titleForCard = (card: CatalogCard) => journeyStepTitle(stepsById.get(card.journey?.stepId ?? '')?.title ?? '', '', card.title);
-  const models: JourneyTrackStepModel[] = ordered.map((card, index) => {
+  const titleForCard = (card: CatalogCard) => {
     const template = stepsById.get(card.journey?.stepId ?? '');
+    const parent = card.parentId ? cardsById.get(card.parentId) : undefined;
+    return template && parent && journeyStepTitle(template.title, parent.title) === card.title
+      ? journeyStepTitle(template.title, '', card.title) : card.title;
+  };
+  const models: JourneyTrackStepModel[] = ordered.map((card, index) => {
     const waiting = states[index] === 'blocked' ? openDependencies(card.dependsOn, cardsById) : [];
     const description = waiting.length
       ? `${subCardStateLabel(states[index], lang)} (${t.waitingOn.toLocaleLowerCase(lang)} ${waiting.map(dependency => dependency.title).join(', ')})`
       : subCardStateLabel(states[index], lang);
-    const dependencies = (template?.dependsOn ?? []).map(id => {
-      const dependency = stepsById.get(id);
-      return dependency ? journeyStepTitle(dependency.title, '', cardsByStep.get(id)?.title ?? dependency.title) : id;
+    const dependencies = (card.dependsOn ?? []).map(id => {
+      const dependency = cardsById.get(id);
+      return dependency ? titleForCard(dependency) : id;
     });
     const stateLabel = waiting.length ? t.waiting(titleForCard(waiting[0])) : subCardStateLabel(states[index], lang);
     return {
       card, state: states[index], description, next: index === nextIndex,
-      title: titleForCard(card), owner: card.owner ?? template?.owner ?? null, dependencies, stateLabel,
+      title: titleForCard(card), owner: card.owner ?? null, dependencies, stateLabel,
     };
   });
   return { models, nextIndex, accepted };

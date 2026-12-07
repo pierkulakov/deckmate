@@ -6,9 +6,9 @@
 .csv-import { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 80;
   display: flex; flex-direction: column; width: min(1020px, calc(100vw - 32px)); max-height: min(calc(100dvh - 24px), 820px);
   overflow: hidden; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
-.csv-import-head, .csv-import-foot { flex: 0 0 auto; }
-.csv-import-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.csv-import-heading p { margin: 0; max-width: 74ch; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.csv-import[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
+.csv-import-heading { --dialog-heading-gap: 2px; }
+.csv-import-heading p { max-width: 74ch; overflow-wrap: anywhere; }
 .csv-import-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4); overflow-y: auto; scrollbar-width: thin; }
 /* --shelf-inset is the home page's shared left edge; inside a dialog the panels keep a plain 16px reading inset. */
 .csv-import .glass-panel { padding: var(--space-3) var(--space-4); }
@@ -22,22 +22,31 @@
 .csv-import-file-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .csv-import-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 88ch; overflow-wrap: anywhere; }
 .csv-import-file-line { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.csv-import-error { margin: 0; padding: 10px 12px; border-radius: var(--glass-radius); color: var(--warning-ink); background: var(--warning-bg); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.csv-import-report { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3) var(--space-3);
+.csv-import-error { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--glass-radius); color: var(--warning-ink); background: var(--warning-bg); font-size: var(--text-help-size); line-height: 1.6; overflow-wrap: anywhere; }
+.csv-import-report { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3);
   border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--ground); font-size: 12px; line-height: 1.6; }
-.csv-import-report > p:first-child { margin: 0; font-size: 13px; }
-.csv-import-report p { margin: 0; }
+.csv-import-report :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
 .csv-import-warning { color: var(--warning-ink); }
-.csv-import-skip-line { color: var(--muted); overflow-wrap: anywhere; }
 .csv-import-issues { color: var(--warning-ink); background: var(--warning-bg); padding: var(--space-3); border-radius: var(--glass-radius); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .csv-import-issues h3 { margin: 0 0 var(--space-2); font-size: 13px; line-height: 18px; }
 .csv-import-issues ul { margin: 0; padding-left: 18px; }
 .csv-import-issues li + li { margin-top: var(--space-1); }
 .csv-import-issues p { margin: var(--space-2) 0 0; }
-.csv-import-mapping summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
-.csv-import-mapping summary span:first-child { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); font-weight: 600; }
-.csv-import-mapping summary svg { rotate: -90deg; }
-.csv-import-mapping[open] summary svg { rotate: 0deg; }
+.csv-import-issue-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--space-2); margin-block: var(--space-2); }
+.csv-import-issue-pages [role="status"] { margin-inline-end: auto; }
+.csv-import-issue-pages .button-outline { color: var(--warning-ink); border-color: currentColor; }
+.csv-import-conflict { margin-top: var(--space-3); }
+.csv-import-conflict h4 { margin: 0 0 var(--space-1); font-size: var(--text-ui-size); }
+.csv-import-conflict ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: 0; list-style: none; }
+.csv-import-conflict li { flex: 0 1 22ch; min-width: 0; }
+.csv-import-conflict li + li { margin-top: 0; }
+.csv-import-conflict li span { display: block; }
+/* 2026-11-29: the shared disclosure chevron (styles.css) leads the summary in the label's colour; the unused count keeps
+   the far end of the row. */
+.csv-import-mapping summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-1); color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.csv-import-mapping summary::before { margin-inline-end: 0; color: var(--ink); }
+.csv-import-mapping summary span:first-child { color: var(--ink); font-weight: 600; }
+.csv-import-mapping summary span:last-child { margin-inline-start: auto; padding-inline-start: var(--space-1); }
 .csv-import-mapping[open] ul { margin-top: var(--space-3); }
 .csv-import-mapping ul { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
 .csv-import-mapping li { display: inline-flex; align-items: baseline; gap: 7px; padding: 5px 9px;
@@ -49,9 +58,14 @@
 .csv-import-field select { width: 100%; padding-inline: 10px; font-size: 13px; }
 /* 2026-11-12: hidden metric labels must stay inside the table's scrollport rather than widening the dialog body. */
 .csv-import-table-scroll { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--glass-radius); }
-.csv-import-preview table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; line-height: 1.45; background: transparent; }
-.csv-import-preview th { text-align: left; padding: 8px 10px; color: var(--muted); font-size: 10px; font-weight: 500; white-space: nowrap; }
-.csv-import-preview td { padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.csv-import-preview table { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 1.45; background: transparent; }
+.csv-import-preview th { text-align: left; padding: var(--space-2); color: var(--muted); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.csv-import-preview tbody :is(td, th) { padding: var(--space-2); border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+/* 2026-11-18: the source number identifies the row even when secondary columns scroll over its title. */
+.csv-import-preview .csv-import-row-number { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); border-inline-end: 1px solid var(--line); }
+.csv-import-preview tbody .csv-import-row-number { color: var(--ink); font-size: inherit; }
+.csv-import-cell-type, .csv-import-cell-effort, .csv-import-table-status { white-space: nowrap; }
+.csv-import-inline-status { display: none; }
 .csv-import-preview tbody tr.is-error td, .csv-import-preview tbody tr.is-skip td { color: var(--muted); }
 .csv-import-preview tbody tr.is-error .csv-import-cell-title { color: var(--danger); }
 .csv-import-preview td small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }
@@ -60,7 +74,7 @@
 .csv-import-counts .dot-separator { opacity: .6; }
 .csv-import-scroll-hint { display: none; margin-bottom: var(--space-2); }
 .csv-import-hint { margin-inline-end: auto; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.csv-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.csv-import-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--space-2); }
 /* The mint fold to a bare icon (surface.css, ≤420px) belongs to page heads whose label sits in a span; the dialog's
    creating action is text-only, so it keeps its label at phone widths (2026-11-10). */
 @media (max-width: 420px) { .csv-import-foot .action-mint { width: auto; padding: 0 12px 0 9px; } }
@@ -70,6 +84,13 @@
 @media (max-width: 860px) {
   .csv-import-cell-title { min-width: 220px; max-width: 320px; }
   .csv-import-scroll-hint { display: block; }
+}
+@media (max-width: 420px) {
+  .csv-import-table-scroll { container-type: inline-size; }
+  .csv-import-table-status { display: none; }
+  .csv-import-inline-status { display: block; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .csv-import-preview .csv-import-cell-main { width: min(220px, calc(100cqw - 8ch - 2 * var(--space-2))); }
+  .csv-import-cell-title { min-width: 0; }
 }
 @media (pointer: coarse) {
   .csv-import-mapping summary { align-items: center; min-height: var(--control-target-touch, 44px); }

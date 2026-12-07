@@ -3,7 +3,6 @@
    In light mode, mint text mixes with ink to reach 4.5:1 on --canvas and --ground. Run bars stay dark in both themes; light-theme state tones mix halfway to bar ink to reach 3:1 (--planning-run-tone). */
 :root { --planning-mint: var(--card-highlight); --planning-mint-text: color-mix(in srgb, var(--card-highlight) 65%, var(--ink)); --planning-idle: var(--muted); --planning-run-fill: var(--accent); --planning-run-ink: var(--surface); --planning-run-tone: 50%; }
 :root.dark { --planning-mint: var(--mint-edge); --planning-mint-text: var(--mint-edge); --planning-idle: var(--tab-idle); --planning-run-fill: var(--violet-fill); --planning-run-ink: var(--violet-fill-ink); --planning-run-tone: 100%; }
-.planning-view.planning-parity { --shelf-inset: var(--space-6); padding: 20px 24px 56px 16px; min-width: 0; min-height: 100%; }
 .timeline-actions { display: flex; align-items: center; gap: 8px; }
 .timeline-actions .ui-button { width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: var(--control-radius); }
 /* 2026-11-10: the Timeline's creating action is the shared mint line and label (the Foil Rule), like Create space and Journey. */
@@ -12,12 +11,17 @@
 .timeline-actions .timeline-tool { width: 30px; height: 30px; }
 .planning-order label { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12px; }
 .planning-create-menu { z-index: 120; width: max-content; max-width: calc(100vw - 24px); max-height: var(--radix-dropdown-menu-content-available-height); overflow: auto; padding: 5px; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.planning-create-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .planning-create-menu [role='menuitem'] { display: flex; align-items: center; min-height: 34px; padding: 7px 10px; border-radius: 4px; outline: none; font-size: 13px; cursor: pointer; }
 .planning-create-menu [role='menuitem'][data-highlighted] { background: var(--hover); }
 .planning-parity select { max-width: 100%; padding: 6px 10px; font: inherit; }
 /* 2026-11-06: the scale runs edge to edge under the top bar, where an outer ring was cut on the left and top. */
 .planning-parity .notice, .planning-parity .error-banner { margin: 10px 24px; }
 .timeline-scope-panel { margin-top: var(--space-4); padding: 0; }
+/* 2026-12-07: a failed plan write floats over the top of the scale instead of pushing the Runs down while it is read. */
+.planning-view.planning-parity { position: relative; }
+.planning-view > .timeline-plan-error { position: absolute; z-index: 6; inset-inline: var(--space-6); padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--sidebar); box-shadow: var(--glass-lift); }
 .planning-collection { min-width: 0; }
 .planning-collection-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
 .planning-collection-title { min-width: 0; }
@@ -32,11 +36,9 @@
 .planning-scope-menu-body { position: absolute; z-index: 6; right: 0; top: calc(100% + var(--space-1)); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); box-shadow: var(--shadow); }
 /* 2026-11-10: the active filter uses the shared mark instead of a filled chip. */
 .planning-mine { flex-shrink: 0; min-height: 30px; padding: 0 8px; font-size: 12px; cursor: pointer; }
-@media (hover: hover) { .planning-mine:hover { border-color: var(--button-line); background: var(--hover); } .planning-mine[aria-pressed="true"]:hover { border-color: var(--mark); background: var(--mark-tint-strong); } }
 /* 2026-11-06: plain buttons of the plan press 1px like the shared .ui-button. */
 .planning-mine:active:not(:disabled), .planning-overview-title:active:not(:disabled) { translate: 0 1px; }
-.planning-mine[aria-pressed="true"] { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
-.planning-search { border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 120px; max-width: 350px; min-height: 30px; margin-left: auto; padding: 5px 9px; color: var(--muted); }
+.planning-search { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 120px; max-width: 350px; min-height: 30px; margin-left: auto; padding: 5px 9px; color: var(--muted); }
 .planning-search:focus-within { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
 .planning-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 12px; }
 .planning-search input::placeholder { color: var(--muted); }
@@ -76,33 +78,46 @@
 .planning-stat-done { display: block; height: 100%; background: var(--accepted-metal); }
 .planning-stat-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); line-height: 1.45; }
 /* 2026-11-11: the multiply shade preserves elapsed time without introducing separate text or edge colors. */
-:root { --timeline-axis-ink: var(--ink); --timeline-week-edge: var(--line); --timeline-week-current: var(--planning-mint-text); --timeline-past: #ebe6f0; --timeline-now-fade: color-mix(in srgb, var(--canvas) 70%, var(--muted)); }
-:root.dark { --timeline-past: #bababa; --timeline-now-fade: var(--panel-box-line); }
+:root { --timeline-axis-ink: var(--ink); --timeline-week-edge: var(--line); --timeline-week-current: var(--planning-mint-text); --timeline-past: #ebe6f0; }
+:root.dark { --timeline-past: #bababa; }
 .timeline-axis-panel { padding: 0; overflow: hidden; }
 .timeline-band { position: relative; overflow: hidden; border-radius: inherit; }
 .timeline-band::before, .timeline-band::after { content: ""; position: absolute; z-index: 5; top: 8px; bottom: 18px; width: 48px; pointer-events: none; }
 .timeline-band::before { left: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--canvas) 75%, var(--sidebar)), transparent); }
 .timeline-band::after { right: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--canvas) 75%, var(--sidebar))); }
-.timeline-scroll { width: 100%; padding: 8px 0; overflow-x: auto; overflow-y: hidden; background: var(--canvas); touch-action: pan-x; cursor: grab; }
+.timeline-scroll { width: 100%; padding: 8px 0; overflow-x: auto; overflow-y: hidden; background: var(--canvas); cursor: grab; }
 .timeline-scroll:active { cursor: grabbing; }
-.timeline-canvas { position: relative; user-select: none; }
+.timeline-canvas { position: relative; overflow: clip; user-select: none; }
 .timeline-past { position: absolute; inset: 0 auto 0 0; background: var(--timeline-past); mix-blend-mode: multiply; pointer-events: none; }
-.timeline-month { position: absolute; }
+/* 2026-11-22: a hairline at each month's start separates the labels that meet at the scroll edge. The fade rides the
+   month box, not the label: a resting label is its own width with free month to its right, so only a label pushed
+   against the month's end loses its tail — never the visible year of a label at rest.
+   2026-11-26: the tail fades over the month's last 48px, the width of the band's edge fades, so a label being pushed out
+   dims before it meets the next month's label instead of ending in a bright year. */
+.timeline-month { position: absolute; border-left: var(--control-hairline) solid var(--timeline-week-edge); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--space-10) - var(--space-2)), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - var(--space-10) - var(--space-2)), transparent); }
 /* 2026-11-11: the label rides inside its own month and sticks to the scroll edge, so a month that starts left of the
    viewport keeps its full name visible; the horizontal scroll of the dates themselves does not change. */
 .timeline-month-label { position: sticky; left: 12px; display: inline-flex; align-items: baseline; gap: 7px; padding-left: 7px; max-width: 100%; overflow: hidden; color: var(--timeline-axis-ink); font-size: 14px; line-height: 18px; white-space: nowrap; text-transform: capitalize; }
 .timeline-month-label small { font: 500 12px/16px 'Geist Mono', monospace; }
+/* 2026-11-29: the month and its year are one reserved group, so the year follows the month name in either language. */
+.timeline-month-label .reserved-group > span { align-items: baseline; }
 .timeline-month-strip { position: absolute; height: 24px; background: linear-gradient(var(--canvas), var(--sidebar)); }
 .timeline-week-label { position: absolute; height: 18px; border-top: var(--control-hairline) solid var(--timeline-week-edge); border-right: var(--control-hairline) solid var(--timeline-week-edge); border-radius: var(--glass-radius) var(--glass-radius) 0 0; background: var(--canvas); color: var(--timeline-axis-ink); font: 12px/16px 'Geist Mono', monospace; text-align: center; font-variant-numeric: tabular-nums; }
 .timeline-week-label.is-current { color: var(--timeline-week-current); }
-.timeline-now { position: absolute; z-index: 3; width: 130px; height: 24px; transform: translateX(calc(-100% + 2px)); background: linear-gradient(90deg, transparent, var(--timeline-now-fade)); pointer-events: none; }
-.timeline-now > span { display: block; height: 20px; padding-right: 34px; border-right: 4px solid var(--planning-mint); border-radius: 0 var(--glass-radius) var(--glass-radius) 0; background: var(--canvas); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 20px; text-align: right; white-space: nowrap; }
+/* 2026-11-22: the badge is its own text with the mint edge — the fixed 130 px pad with a canvas face read as a stray
+   light box over the past. The shift keeps working: its percentage comes from the badge's own width. */
+.timeline-now { position: absolute; z-index: 3; width: auto; height: 24px; transform: translateX(calc(-100% + 2px)); background: none; pointer-events: none; }
+.timeline-now > span { width: auto; height: 20px; padding-inline: var(--space-2); border-right: var(--space-1) solid var(--planning-mint); border-radius: 0 var(--glass-radius) var(--glass-radius) 0; background: var(--canvas); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 20px; text-align: right; white-space: nowrap; }
+.timeline-now:not(.is-forward) > .reserved-text { text-align: end; }
+.timeline-now.is-forward { transform: translateX(-2px); }
+.timeline-now.is-forward > span { border-right: 0; border-left: var(--space-1) solid var(--planning-mint); border-radius: var(--glass-radius) 0 0 var(--glass-radius); text-align: left; }
 .timeline-milestone-marker, .timeline-due-marker { position: absolute; z-index: 4; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .timeline-milestone-marker > span { width: 21px; height: 21px; border: 2px solid color-mix(in srgb, currentColor 60%, var(--ink)); border-radius: 4px; transform: rotate(45deg); background: currentColor; }
 .timeline-milestone-marker.is-past > span { background: var(--canvas); border-color: currentColor; }
 .timeline-milestone-marker[aria-pressed='true'] > span { outline: 2px solid var(--planning-mint); outline-offset: 3px; }
 /* 2026-11-05: Milestones and due dates keep a row each; marks that would touch merge into the earliest, which
-   carries a mint «+N» and opens a list. Today is also a thin mint line from below the month names to the bottom, under the Run bars. */
+   carries a mint «+N» and opens a list. Today is also a thin mint line from below the month names to the bottom, under the
+   week labels (2026-11-26: the current week's number reads whole) and the Run bars. */
 .timeline-mark { display: contents; }
 /* 2026-11-06: light text on the light-mode mint reached 3.2:1; the deeper mint text tone carries it at 5.4:1 (the same mint in dark). */
 .timeline-milestone-marker .timeline-cluster-count, .timeline-due-marker .timeline-cluster-count { position: absolute; top: -6px; right: -9px; min-width: 18px; padding: 0 4px; border-radius: var(--control-radius); background: var(--planning-mint-text); color: var(--planning-cluster-ink); font: 500 12px/16px 'Geist Mono', monospace; text-align: center; }
@@ -117,8 +132,10 @@
 .timeline-due-marker.is-soon { color: var(--warning-ink); }
 .timeline-due-marker small { position: absolute; top: -5px; right: -5px; min-width: 14px; padding: 0 3px; background: var(--sidebar); border-radius: var(--control-radius); font: 12px/16px 'Geist Mono', monospace; }
 .timeline-due-marker[aria-pressed='true'] { outline: 2px solid var(--planning-mint); border-radius: 4px; }
-.timeline-run { position: absolute; display: flex; align-items: center; justify-content: center; height: 36px; min-width: 28px; padding: 0 6px 6px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--planning-run-fill); color: var(--planning-run-ink); text-align: center; }
-.timeline-run > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+/* 2026-12-07: clip, not hidden: a bar is no scroll container, so its name stays sticky to the timeline's left edge
+   while a Run that began before the visible range still shows its first letters. */
+.timeline-run { position: absolute; display: flex; align-items: center; justify-content: center; height: 36px; min-width: 28px; padding: 0 6px 6px; overflow: clip; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--planning-run-fill); color: var(--planning-run-ink); text-align: center; }
+.timeline-run > span:first-child { position: sticky; left: var(--space-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .timeline-lane-label { position: absolute; left: 0; width: 100%; height: 16px; color: var(--muted); font-size: 12px; line-height: 16px; pointer-events: none; }
 .timeline-lane-label > span { position: sticky; left: var(--space-3); padding: 0 var(--space-2); background: var(--canvas); }
 /* 2026-11-05: the strip in a bar has its own dark groove, and its segments stay apart from the violet fill in both themes. */
@@ -126,19 +143,26 @@
 .timeline-run:not(.is-past) .planning-progress > span:not(.status-accepted) { background: color-mix(in srgb, currentColor var(--planning-run-tone), var(--planning-run-ink)); }
 /* The selected Run (its panel is open below) owns the solid mint ring, as pressed markers do; a current Run is marked quieter. */
 .timeline-run[aria-pressed='true'] { outline: 2px solid var(--planning-mint); outline-offset: 1px; }
-.timeline-run.is-active:where(:not([aria-pressed='true'])) { outline: 1px dashed var(--planning-mint); outline-offset: 1px; }
+/* 2026-11-22: a dashed outline read as a focus ring; the current Run carries a quiet mint line along its top edge.
+   2026-12-07: the Tab ring of focus.css has the same weight and comes earlier, so a focused current Run keeps it. */
+.timeline-run.is-active:where(:not([aria-pressed='true'], :focus-visible)) { outline: none; }
+.timeline-run.is-active:where(:not([aria-pressed='true'])) { box-shadow: inset 0 2px 0 var(--planning-mint); }
+/* 2026-12-07: on a violet bar the Tab ring takes the bar's ink; the violet ring of the light theme vanished on its fill. */
+.timeline-run:not(.is-past) { --focus-ink: var(--planning-run-ink); }
 .timeline-run.is-past { background: var(--accent-soft); color: var(--ink); }
 .planning-overview { margin-top: var(--space-4); padding: var(--space-4) var(--shelf-inset); }
 .planning-overview-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-6); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
 .planning-overview-row:last-child { border-bottom: 0; }
 .planning-overview-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 0; background: transparent; border: 0; color: var(--ink); text-align: left; }
-.planning-overview-title .planning-overview-name { font-size: 16px; overflow-wrap: anywhere; }
+.planning-overview-name { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
 /* 2026-11-06: the title opens its Milestone, so it answers the pointer as the Hand's Run names do. */
 @media (hover: hover) { .planning-overview-title:hover .planning-overview-name { color: var(--focus); text-decoration: underline; } }
-.planning-overview-title > span:not(.planning-diamond), .planning-overview-title small { font-size: 12px; color: var(--muted); }
+.planning-overview-title small { font-size: var(--text-help-size); color: var(--muted); }
 .planning-diamond { display: inline-block; width: 12px; height: 12px; margin: 3px; border: 1px solid currentColor; border-radius: 2px; background: currentColor; transform: rotate(45deg); flex-shrink: 0; }
 .planning-calendar-overlay { position: fixed; inset: 0; z-index: 110; background: var(--scrim); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
+.planning-calendar-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
 .planning-calendar { position: fixed; z-index: 111; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; width: min(840px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.planning-calendar[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 .planning-calendar > .dialog-head { flex: 0 0 auto; }
 .planning-calendar > .dialog-body { min-height: 0; overflow: auto; }
 .planning-calendar > .dialog-foot { flex: 0 0 auto; }
@@ -166,8 +190,14 @@
 /* 2026-11-10: the selection placeholder is a shared empty state on the same glass as the axis. */
 .timeline-nothing { margin-top: var(--space-4); }
 .timeline-nothing h2 { overflow-wrap: anywhere; }
-@media (hover: hover) { .timeline-run:hover:not(:disabled), .timeline-milestone-marker:hover:not(:disabled), .timeline-due-marker:hover:not(:disabled) { filter: brightness(1.12); } }
-.timeline-run:active:not(:disabled), .timeline-milestone-marker:active:not(:disabled), .timeline-due-marker:active:not(:disabled) { filter: brightness(.96); }
+/* 2026-11-26: a Run bar can span the whole axis, so it brightens through a ready light layer rather than a filter: the
+   hover repaints one translucent box instead of filtering the bar with its text and strip. A press drops the layer. */
+.timeline-run::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity var(--control-hover-duration) var(--ease-out); }
+@media (hover: hover) { .timeline-run:hover:not(:disabled)::after { opacity: .12; } }
+.timeline-run:active:not(:disabled)::after { opacity: 0; }
+/* The 30 px markers keep the filter: a glyph that small costs nothing to filter, and it brightens each state's own color. */
+@media (hover: hover) { .timeline-milestone-marker:hover:not(:disabled), .timeline-due-marker:hover:not(:disabled) { filter: brightness(1.12); } }
+.timeline-milestone-marker:active:not(:disabled), .timeline-due-marker:active:not(:disabled) { filter: brightness(.96); }
 @media (max-width: 1100px) {
   .planning-details { width: 280px; min-width: 0; }
   .planning-collection-body { gap: 16px; }
@@ -188,6 +218,9 @@
   .planning-order { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {
+  .timeline-milestone-marker, .timeline-due-marker { width: var(--control-target-touch); height: var(--control-target-touch); }
+  .timeline-run { min-width: var(--control-target-touch); height: var(--control-target-touch); }
+  .timeline-milestone-marker .timeline-cluster-count, .timeline-due-marker small { top: 0; right: 0; }
   .timeline-actions .ui-button, .planning-scope-menu > summary, .planning-scope-actions .ui-button { min-width: var(--control-target-touch, 44px); min-height: var(--control-target-touch, 44px); height: auto; }
   .planning-collection-tools :is(.ui-button, .planning-mine, .planning-search), .planning-rail .ui-button, .planning-create-menu [role='menuitem'] { min-height: var(--control-target-touch, 44px); }
   .planning-rail, .planning-rail .ui-button { width: var(--control-target-touch, 44px); }

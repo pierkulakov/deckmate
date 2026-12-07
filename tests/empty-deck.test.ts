@@ -24,6 +24,7 @@ describe.skipIf(!browserPath)('empty open deck', () => {
     await page.evaluate(`if (!document.querySelector('.deck-overview')) document.querySelector('[data-deck-panel=info]').click()`);
     await until(`Boolean(document.querySelector('.deck-overview-empty')) && !document.querySelector('.deck-activity-loading')`);
     expect(await page.evaluate(`Boolean(document.querySelector('.deck-empty button'))`)).toBe(true);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-table'))`)).toBe(false);
     expect(await page.evaluate(`Boolean(document.querySelector('.deck-overview-stats, .deck-activity-filters, .deck-overview-files'))`)).toBe(false);
     expect(await page.evaluate(`Math.abs(document.querySelector('.catalog-resize-handle').getBoundingClientRect().bottom - document.querySelector('.workspace-main').getBoundingClientRect().bottom) < 2`)).toBe(true);
     await page.evaluate(`document.querySelector('.deck-empty button').click()`);

@@ -166,6 +166,7 @@ interface ParsedOptions extends CardOptionsSource {
 
 function parseOptions(bytes: Buffer): ParsedOptions {
   const { text, yaml, yamlStart, yamlEnd, newline, document } = parseYamlFrontMatter(bytes, {
+    file: cardOptionsPath,
     headerError: serverText(messages).optionsHeaderMissing, yamlError: serverText(messages).invalidOptionsYaml,
     aliases: 'reject', aliasError: serverText(messages).optionsAliasesUnsupported,
   });

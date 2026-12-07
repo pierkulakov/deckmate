@@ -1,4 +1,4 @@
-import { defineText, formatNumber, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, locale, russianPlural, textNow, useLang, useText } from '../i18n.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
 import { collectProjectTags, validTagName } from '../../src/project-tags.ts';
 import { TagSelectionList } from './TagPicker.tsx';
@@ -12,12 +12,15 @@ import { deckAcceptsCard, type CardContent, type CardPriority, type CatalogCard,
 import { cardExportColumns, defaultCardExportColumns, exportCardsCsv, type CardExportColumnId } from '../../src/card-export.ts';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import { cardReferenceQuery, shortReference } from '../../src/references.ts';
-import { CardOwnerAvatar } from './CardQuickSettings.tsx';
+import { OwnerLabel } from './CardOwnerAvatar.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
 import { DependencyStateWarning, dependencyConflicts, type DependencyConflict } from './DependencyWarning.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
-import { BULK_SHORTCUTS, matchShortcut, shortcutTargetBlocked } from '../keyboard-shortcuts.ts';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
+import { BULK_SHORTCUTS, isSingleKeyShortcut, matchShortcut, shortcutTargetBlocked } from '../keyboard-shortcuts.ts';
+import { useSingleKeyShortcuts } from '../single-key-preference.ts';
 import { currentMember } from '../current-member.ts';
 import { orderedRunChoices, runChoiceLabel } from '../run-label.ts';
 import { failureMessage } from '../failure-message.ts';
@@ -32,7 +35,7 @@ const text = defineText({
   selectFirst: "Select cards first",
   wait: "Wait for the current action to finish",
   limit: "Limit: 1,000 cards per action",
-  sandbox: "Changes are only available in sandbox",
+  sandbox: "Changes are available in the test copy",
   restoreFirst: "Restore cards from Trash first",
   tasksOnly: "Select only Task Cards",
   individualReturn: "Open each card to return it from review with a reason.",
@@ -43,29 +46,42 @@ const text = defineText({
   convertHero: "A Hero Card cannot become a Task or Doc",
   convertJourney: "Journey cards cannot change type",
   separateTask: "Create a separate Task Card for a project document",
-  unconfirmed: "Not all changes were confirmed. Check the catalog message and remaining selection.",
+  unconfirmed: "Not all changes were confirmed. See the error message in Decks and check the remaining selection.",
   saveFailed: "Could not save changes.",
   requestedCards: "Cards in this request:",
   markdownFailed: (title: string) => `Could not load Markdown: ${title}`,
   exportChanged: (title: string) => `Card changed during export: ${title}. Refresh the selection.`,
   markdownMissing: (title: string) => `The server did not return complete Markdown: ${title}`,
-  csvReady: (count: number) => `CSV ready: ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"}.`,
+  csvReady: (count: number) => `CSV ready: ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")}.`,
   csvFailed: "Could not prepare CSV.",
-  differentValues: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} different values`,
+  differentValues: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "different value", "different values")}`,
+  chooseMixed: "Choose a value or explicitly clear it for all selected cards.",
+  chooseValue: "Choose a value",
   noDeck: "No deck",
   noMembers: "No members in this project yet.",
   handHint: "Hand stores a member’s personal queue and does not change Owner.",
   effortHint: (sum: string) => `Total Effort: ${sum}. The new value applies to each selected card.`,
   heroHint: "Selected Task and Doc Cards become Sub Cards of the new Hero.",
   addTag: (tag: string) => `Add “${tag}”`,
+  removeTagsHint: "Search tags on the selected cards.",
+  noTagsToRemove: "The selected cards have no tags to remove.",
   convertHint: "Changes the selected cards’ type and Deck. Content is kept.",
   copyHint: "Title, Markdown and checklist are always copied. Choose extra properties; copies get new IDs.",
   exportHint: "CSV · UTF-8 · “;” delimiter. Full Markdown is loaded only when its column is selected.",
+  csvReference: "Reference",
+  csvId: "ID",
+  csvTitle: "Title",
+  csvState: "State",
+  csvParent: "Hero",
+  csvArchived: "Archived",
+  csvDeleted: "Deleted",
+  csvPath: "Source path",
+  csvContent: "Markdown",
   reopen: (state: string) => `Reopen · ${state}`,
-  archiveConfirm: (count: number) => `Archive ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"}? Data is kept; use Remove Archive to restore them.`,
-  unarchiveConfirm: (count: number) => `Restore ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"} from Archive?`,
-  deleteConfirm: (count: number) => `Move ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"} to Trash? Files are kept and cards can be restored.`,
-  restoreConfirm: (count: number) => `Restore ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"} from Trash? Their Archive status is kept.`,
+  archiveConfirm: (count: number) => `Archive ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")}? Data is kept; use Remove Archive to restore them.`,
+  unarchiveConfirm: (count: number) => `Restore ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")} from Archive?`,
+  deleteConfirm: (count: number) => `Move ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")} to Trash? Files are kept and cards can be restored.`,
+  restoreConfirm: (count: number) => `Restore ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")} from Trash? Their Archive status is kept.`,
   deleteHeroHint: "The Hero’s Sub Cards also move to Trash.",
   restoreHeroHint: "The selected Hero’s Sub Cards are also restored.",
   actions: "Bulk actions",
@@ -73,9 +89,9 @@ const text = defineText({
   conflict: "The selected cards or catalog changed. Your form values were kept.",
   useCurrent: "Use current data",
   invalid: "Check required fields and allowed values.",
-  applyCount: (count: number) => `Apply to ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"}`,
-  copyCount: (count: number) => `Copy ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"}`,
-  selectedCount: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"} selected`,
+  applyCount: (count: number) => `Apply to ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")}`,
+  copyCount: (count: number) => `Copy ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")}`,
+  selectedCount: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")} selected`,
   uiHand: "Hand",
   uiBookmark: "Bookmark",
   uiRun: "Run",
@@ -87,7 +103,7 @@ const text = defineText({
   uiOwner: "Owner",
   uiTags: "Tags",
   uiDocCardTask: "Doc Card / Task",
-  uiCopyCards: "Copy cards",
+  uiCopyCards: "Duplicate cards",
   uiExportCSV: "Export CSV",
   uiDone: "Done",
   uiArchive: "Archive",
@@ -136,12 +152,15 @@ const text = defineText({
   addToTrack: "Add to Track",
   noTracks: "No Tracks in this project yet",
   trackHint: "Adds the Track without removing existing links.",
+  trackAlreadyAdded: (title: string) => `${title} — already on every selected card`,
+  tracksAlreadyAdded: "Every selected card is already on all project Tracks.",
+  saving: "Saving changes…",
   uiCancel: "Cancel"
 }, {
   selectFirst: "Сначала выберите карточки",
   wait: "Дождитесь завершения текущей операции",
   limit: "Лимит — 1000 карточек за операцию",
-  sandbox: "Изменения доступны только в sandbox",
+  sandbox: "Изменения доступны в тестовой копии",
   restoreFirst: "Сначала восстановите карточки из корзины",
   tasksOnly: "Выберите только Task Cards",
   individualReturn: "Откройте каждую карточку для возврата с приёмки с указанием причины.",
@@ -152,51 +171,53 @@ const text = defineText({
   convertHero: "Hero Card не преобразуется в Task или Doc",
   convertJourney: "Карточки Journey нельзя преобразовать в другой тип",
   separateTask: "Для документа проекта создайте отдельную Task Card",
-  unconfirmed: "Не все изменения подтверждены. Проверьте сообщение каталога и оставшийся выбор.",
+  unconfirmed: "Не все изменения подтверждены. Прочитайте сообщение об ошибке в Decks и проверьте оставшийся выбор.",
   saveFailed: "Не удалось сохранить изменения.",
   requestedCards: "Карточки в этом запросе:",
   markdownFailed: (title: string) => `Не удалось загрузить Markdown: ${title}`,
   exportChanged: (title: string) => `Карточка изменилась во время экспорта: ${title}. Обновите выбор.`,
   markdownMissing: (title: string) => `Сервер не вернул полный Markdown: ${title}`,
-  csvReady: (count: number) => `CSV подготовлен: ${new Intl.NumberFormat(locale("ru")).format(count)} карточек.`,
+  csvReady: (count: number) => `CSV подготовлен: ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточка', 'карточки', 'карточек')}.`,
   csvFailed: "Не удалось подготовить CSV.",
-  differentValues: (count: number) => `${new Intl.NumberFormat(locale("ru")).format(count)} разных значений`,
+  differentValues: (count: number) => `${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'разное значение', 'разных значения', 'разных значений')}`,
+  chooseMixed: "Выберите новое значение для всех карточек или очистите поле.",
+  chooseValue: "Выберите значение",
   noDeck: "Без колоды",
   noMembers: "В проекте пока нет участников.",
   handHint: "Hand хранит личную очередь участника и не меняет исполнителя.",
   effortHint: (sum: string) => `Суммарная оценка: ${sum}. Новое значение будет задано каждой выбранной карточке.`,
-  heroHint: "Выбранные Task и Doc Cards станут Sub Cards новой Hero.",
+  heroHint: "Выбранные Task и Doc Cards станут Sub Cards нового Hero.",
   addTag: (tag: string) => `Добавить «${tag}»`,
+  removeTagsHint: "Поиск только по тегам выбранных карточек.",
+  noTagsToRemove: "У выбранных карточек нет тегов, которые можно убрать.",
   convertHint: "Изменяется тип выбранных карточек и их колода. Содержимое сохраняется.",
   copyHint: "Название, Markdown и чеклист копируются всегда. Выберите дополнительные свойства; копии получат новые ID.",
   exportHint: "CSV · UTF-8 · разделитель «;». Markdown загружается полностью только при выборе этого столбца.",
+  csvReference: "Ссылка",
+  csvId: "ID",
+  csvTitle: "Название",
+  csvState: "Состояние",
+  csvParent: "Hero",
+  csvArchived: "В архиве",
+  csvDeleted: "В корзине",
+  csvPath: "Путь к файлу",
+  csvContent: "Markdown",
   reopen: (state: string) => `Вернуть в план · ${state}`,
-  archiveConfirm: (count: number) => `Архивировать ${new Intl.NumberFormat(locale("ru")).format(count)} карточек? Их данные сохранятся; вернуть карточки можно через «Убрать из архива».`,
-  unarchiveConfirm: (count: number) => `Вернуть ${new Intl.NumberFormat(locale("ru")).format(count)} карточек из архива?`,
-  deleteConfirm: (count: number) => `Переместить ${new Intl.NumberFormat(locale("ru")).format(count)} карточек в корзину? Файлы сохраняются, карточки можно восстановить.`,
-  restoreConfirm: (count: number) => `Восстановить ${new Intl.NumberFormat(locale("ru")).format(count)} карточек из корзины? Их состояние архива сохранится.`,
-  deleteHeroHint: "Вместе с Hero в корзину попадут её Sub Cards.",
-  restoreHeroHint: "Sub Cards выбранной Hero также будут восстановлены.",
+  // 2026-11-16: the Russian confirms decline the noun with the count (one, few and many forms).
+  archiveConfirm: (count: number) => `Архивировать ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')}? Их данные сохранятся; вернуть карточки можно через «Убрать из архива».`,
+  unarchiveConfirm: (count: number) => `Вернуть ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')} из архива?`,
+  deleteConfirm: (count: number) => `Переместить ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')} в корзину? Файлы сохраняются, карточки можно восстановить.`,
+  restoreConfirm: (count: number) => `Восстановить ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')} из корзины? Их состояние архива сохранится.`,
+  deleteHeroHint: "Вместе с Hero в корзину попадут его Sub Cards.",
+  restoreHeroHint: "Sub Cards выбранного Hero также будут восстановлены.",
   actions: "Массовые действия",
   close: "Закрыть массовое действие",
   conflict: "Выбранные карточки или каталог изменились. Значения формы сохранены.",
   useCurrent: "Использовать актуальные данные",
   invalid: "Проверьте обязательные поля и допустимые значения.",
-  applyCount: (count: number) => {
-    const rule = new Intl.PluralRules(locale("ru")).select(count);
-    const noun = { one: 'карточке', few: 'карточкам', many: 'карточкам', zero: 'карточкам', two: 'карточкам', other: 'карточкам' }[rule]!;
-    return `Применить к ${new Intl.NumberFormat(locale("ru")).format(count)} ${noun}`;
-  },
-  copyCount: (count: number) => {
-    const rule = new Intl.PluralRules(locale("ru")).select(count);
-    const noun = { one: 'карточку', few: 'карточки', many: 'карточек', zero: 'карточек', two: 'карточки', other: 'карточки' }[rule]!;
-    return `Скопировать ${new Intl.NumberFormat(locale("ru")).format(count)} ${noun}`;
-  },
-  selectedCount: (count: number) => {
-    const rule = new Intl.PluralRules(locale("ru")).select(count);
-    const noun = { one: 'карточка', few: 'карточки', many: 'карточек', zero: 'карточек', two: 'карточки', other: 'карточки' }[rule]!;
-    return `Выбрано ${new Intl.NumberFormat(locale("ru")).format(count)} ${noun}`;
-  },
+  applyCount: (count: number) => `Применить к ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточке', 'карточкам', 'карточкам')}`,
+  copyCount: (count: number) => `Скопировать ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')}`,
+  selectedCount: (count: number) => `Карточек выбрано: ${new Intl.NumberFormat(locale("ru")).format(count)}`,
   uiHand: "Hand",
   uiBookmark: "Закладка",
   uiRun: "Run",
@@ -208,7 +229,7 @@ const text = defineText({
   uiOwner: "Исполнитель",
   uiTags: "Теги",
   uiDocCardTask: "Doc Card / Task",
-  uiCopyCards: "Скопировать карточки",
+  uiCopyCards: "Создать копии карточек",
   uiExportCSV: "Экспорт CSV",
   uiDone: "Принять",
   uiArchive: "В архив",
@@ -257,6 +278,9 @@ const text = defineText({
   addToTrack: "Добавить в трек",
   noTracks: "В проекте ещё нет треков",
   trackHint: "Добавляет трек, сохраняя существующие связи.",
+  trackAlreadyAdded: (title: string) => `${title} — уже добавлен ко всем выбранным карточкам`,
+  tracksAlreadyAdded: "Каждая выбранная карточка уже добавлена во все треки проекта.",
+  saving: "Сохраняем изменения…",
   uiCancel: "Отмена"
 });
 
@@ -303,23 +327,24 @@ function shortcutForBulkAction(action: ActionId) {
 }
 
 interface Draft {
-  query: string; memberId: string; mode: 'add' | 'remove'; name: string; date: string;
-  parentId: string; heroMode: 'existing' | 'new'; heroTitle: string; heroDeckId: string;
-  effort: string; priority: CardPriority | ''; owner: string; tags: string[];
+  query: string; memberId: string; mode: 'add' | 'remove'; name: string | undefined; date: string | undefined;
+  parentId: string | undefined; heroMode: 'existing' | 'new'; heroTitle: string; heroDeckId: string;
+  effort: string | undefined; priority: CardPriority | '' | undefined; owner: string | undefined; tags: string[];
   cardKind: 'task' | 'doc'; deckId: string; properties: CopyProperty[]; columns: CardExportColumnId[];
 }
 
-function commonValue(cards: CatalogCard[], value: (card: CatalogCard) => string): string {
+// 2026-11-18: mixed values cannot share the draft value that requests an explicit clear.
+function commonValue<T extends string>(cards: CatalogCard[], value: (card: CatalogCard) => T): T | '' | undefined {
   const first = cards[0] ? value(cards[0]) : '';
-  return cards.every(card => value(card) === first) ? first : '';
+  return cards.every(card => value(card) === first) ? first : undefined;
 }
 function initialDraft(cards: CatalogCard[], action: ActionId): Draft {
   return { query: '', memberId: '', mode: action === 'bookmark' && cards.every(card => card.bookmarked) ? 'remove' : 'add',
     name: commonValue(cards, card => action === 'run' ? card.run ?? '' : card.milestone ?? ''),
     date: commonValue(cards, card => card.dueDate ?? ''), parentId: commonValue(cards, card => card.parentId ?? ''),
     heroMode: 'existing', heroTitle: '', heroDeckId: '', effort: commonValue(cards, card => card.effort == null ? '' : String(card.effort)),
-    priority: commonValue(cards, card => card.priority ?? '') as Draft['priority'], owner: commonValue(cards, card => card.owner ?? ''), tags: [],
-    cardKind: cards.every(card => card.kind === 'doc') ? 'task' : 'doc', deckId: commonValue(cards, card => card.deckId ?? ''),
+    priority: commonValue(cards, card => card.priority ?? ''), owner: commonValue(cards, card => card.owner ?? ''), tags: [],
+    cardKind: cards.every(card => card.kind === 'doc') ? 'task' : 'doc', deckId: commonValue(cards, card => card.deckId ?? '') ?? '',
     properties: copyProperties.map(property => property.id), columns: [...defaultCardExportColumns] };
 }
 function isDate(value: string) {
@@ -332,13 +357,13 @@ interface BulkActionsProps {
   pending: boolean;
   onAction: (change: BulkChange) => Promise<boolean>;
   onOpenDeck?: () => void;
-  overflowOrganization?: ReactNode;
-  overflowExport?: ReactNode;
+  overflowSelection?: ReactNode;
   source: DataSource;
   writable?: boolean;
 }
 
-export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, overflowOrganization, overflowExport, source, writable = source === 'sandbox' }: BulkActionsProps) {
+export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, overflowSelection, source, writable = source === 'sandbox' }: BulkActionsProps) {
+  const singleKeys = useSingleKeyShortcuts();
   const t = useText(text);
   const lang = useLang();
   const amount = (value: number) => formatNumber(value, 2, lang);
@@ -366,12 +391,16 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   const [compact, setCompact] = useState(false);
   const menuHandoff = useMenuHandoff();
   const dialog = useRef<HTMLDivElement | null>(null);
+  const saveStatus = useRef<HTMLParagraphElement>(null);
+  const saveError = useRef<HTMLDivElement>(null);
+  const wasWriting = useRef(false);
   const currentSelection = useRef('');
   const id = useId();
   const selectionKey = source + ':' + selected.map(card => card.id).sort().join('|');
   currentSelection.current = selectionKey;
   const signature = JSON.stringify([source, catalog.manifestHash, catalog.optionsHash, selected.map(card => [card.id, card.sourceHash])]);
   const busy = pending || running;
+  const writing = running && menu !== 'export';
   const overLimit = selected.length > 1000;
   const taskOnly = selected.length > 0 && selected.every(card => card.kind === 'task');
   const conflict = Boolean(menu && menu !== 'more' && baseSignature !== signature);
@@ -384,6 +413,18 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   const effortLabel = effortCards.length ? amount(effortSum) : '—';
   const query = draft.query.trim().toLocaleLowerCase('ru');
   const knownTags = useMemo(() => collectProjectTags(catalog.cards, catalog.projectTags), [catalog.cards, catalog.projectTags]);
+  const assignedTagNames = useMemo(() => new Set(selected.flatMap(card => card.tags ?? [])), [selected]);
+  const removingTags = menu === 'tags' && draft.mode === 'remove';
+  const tagChoices = removingTags ? knownTags.filter(tag => assignedTagNames.has(tag.name)) : knownTags;
+  const newTag = draft.query.trim();
+  const currentTrackIds = new Set(menu === 'track' ? catalog.tracks.filter(track => selected.every(card => card.trackIds.includes(track.id))).map(track => track.id) : []);
+  const trackChoice = menu === 'track' && catalog.tracks.find(track => track.id === draft.name && !currentTrackIds.has(track.id));
+  const mixedFields: Partial<Record<ActionId | 'more', boolean>> = { owner: draft.owner === undefined, priority: draft.priority === undefined,
+    effort: draft.effort === undefined, dueDate: draft.date === undefined, run: draft.name === undefined,
+    milestone: draft.name === undefined, parent: draft.heroMode === 'existing' && draft.parentId === undefined };
+  const needsMixedChoice = menu !== null && mixedFields[menu] === true;
+  const needsChoice = needsMixedChoice || menu === 'track' && !trackChoice || menu === 'tags' && !draft.tags.length;
+  const submitDisabled = needsChoice || conflict || (menu === 'export' ? busy || overLimit || !selected.length || !draft.columns.length : mutationDisabled);
   const compatibleDecks = catalog.decks.filter(deck => menu === 'convert' ? deckAcceptsCard(deck.kind, draft.cardKind) : selected.every(card => deckAcceptsCard(deck.kind, card.kind)));
   const parentsWithChildren = useMemo(() => new Set(catalog.cards.map(card => card.parentId).filter(Boolean)), [catalog.cards]);
   const selectedIds = useMemo(() => new Set(selected.map(card => card.id)), [selected]);
@@ -397,7 +438,7 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   const directActions: ActionId[] = compact ? [] : ['owner', 'tags'];
 
   useLayoutEffect(() => {
-    const bar = actionBar.current?.closest('.card-selection-bar, .planning-selection') ?? actionBar.current?.parentElement;
+    const bar = actionBar.current?.closest('.card-selection-bar') ?? actionBar.current?.parentElement;
     if (!bar) return;
     const measure = () => {
       const style = getComputedStyle(bar);
@@ -417,6 +458,11 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   }, [selectionKey, menuHandoff.cancel]);
   useEffect(() => { duplicateIds.current.clear(); newHeroId.current = null; }, [source]);
   useEffect(() => () => exportRequest.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (dialogOpen && writing) moveFocus(saveStatus.current, { preventScroll: true });
+    else if (dialogOpen && wasWriting.current) moveFocus(saveError.current, { preventScroll: true });
+    wasWriting.current = writing;
+  }, [dialogOpen, writing]);
   useEffect(() => {
     function handleBulkShortcut(event: KeyboardEvent) {
       if (shortcutTargetBlocked(event, 'bulk') || !writable || source !== 'sandbox') return;
@@ -476,9 +522,17 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
     setConfirmingDependencies(false); setDependenciesConfirmed(false);
   }
   function closeMenu() {
+    if (inFlight.current) return;
     exportRequest.current?.abort();
     setMenu(null);
     setConfirmingDependencies(false); setDependenciesConfirmed(false);
+    // 2026-11-26: this dialog is nonmodal. Give its keyboard back to the toolbar on dismissal, including when
+    // the last focus was an error message. An outside click that already moved focus keeps its own target.
+    if (dialog.current?.contains(document.activeElement)) restoreActionFocus();
+  }
+  function restoreActionFocus() {
+    const target = opener.current?.isConnected && opener.current.getClientRects().length ? opener.current : moreButton.current;
+    if (target?.isConnected) moveFocus(target, { preventScroll: true });
   }
   async function mutate(change: BulkChange) {
     if (inFlight.current || mutationDisabled || conflict) return;
@@ -547,9 +601,9 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
     if (!menu || menu === 'more' || menu === 'export') return null;
     switch (menu) {
       case 'hand': return draft.memberId ? { kind: 'hand', memberId: draft.memberId, mode: draft.mode } : null;
-      case 'track': return catalog.tracks.some(track => track.id === draft.name) ? { kind: 'track', trackId: draft.name, mode: 'add' } : null;
+      case 'track': return trackChoice ? { kind: 'track', trackId: trackChoice.id, mode: 'add' } : null;
       case 'bookmark': return { kind: 'options', patch: { bookmarked: draft.mode === 'add' } };
-      case 'run': case 'milestone': return { kind: 'options', patch: { [menu]: draft.name.trim() || null } };
+      case 'run': case 'milestone': return { kind: 'options', patch: { [menu]: draft.name?.trim() || null } };
       case 'dueDate': return !draft.date || isDate(draft.date) ? { kind: 'options', patch: { dueDate: draft.date || null } } : null;
       case 'parent': {
         if (draft.heroMode === 'new') {
@@ -561,14 +615,14 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
         return draft.parentId && !hero ? null : { kind: 'parent', parentId: hero?.id ?? null, parentSourceHash: hero?.sourceHash ?? null };
       }
       case 'effort': {
-        const effort = draft.effort.trim() ? Number(draft.effort) : null;
+        const effort = draft.effort?.trim() ? Number(draft.effort) : null;
         return effort !== null && (!Number.isFinite(effort) || effort < 0) ? null : { kind: 'properties', effort };
       }
       case 'priority': return { kind: 'properties', priority: draft.priority || null };
       case 'owner': return !draft.owner || members.some(member => member.label === draft.owner) ? { kind: 'properties', owner: draft.owner || null } : null;
       case 'tags': {
         const tags = draft.tags;
-        if (!tags.length || tags.length > 100 || tags.some(tag => tag.length > 80 || /[\u0000-\u001f]/u.test(tag))) return null;
+        if (tags.length > 100 || tags.some(tag => tag.length > 80 || /[\u0000-\u001f]/u.test(tag) || removingTags && !assignedTagNames.has(tag))) return null;
         return { kind: 'tags', tags, mode: draft.mode };
       }
       case 'convert': return !draft.deckId || compatibleDecks.some(deck => deck.id === draft.deckId) ? { kind: 'convert', cardKind: draft.cardKind, deckId: draft.deckId || null } : null;
@@ -592,17 +646,19 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   }
 
   function modeControl(addLabel: string, removeLabel: string, blockRemove = false) {
-    return <div className="bulk-mode-choice">{(['add', 'remove'] as const).map(mode => <label key={mode}><input type="radio" name={id + '-mode'} value={mode} checked={draft.mode === mode} disabled={mode === 'remove' && blockRemove} onChange={() => update('mode', mode)} />{mode === 'add' ? addLabel : removeLabel}</label>)}</div>;
+    return <div className="bulk-mode-choice">{(['add', 'remove'] as const).map(mode => <label key={mode}><input type="radio" name={id + '-mode'} value={mode} checked={draft.mode === mode} disabled={mode === 'remove' && blockRemove} onChange={() => setDraft(previous => ({ ...previous, mode,
+      tags: menu === 'tags' && mode === 'remove' ? previous.tags.filter(tag => assignedTagNames.has(tag)) : previous.tags,
+    }))} />{mode === 'add' ? addLabel : removeLabel}</label>)}</div>;
   }
   function searchInput(placeholder: string) {
-    return <label className="bulk-search"><Search size={15} /><span className="visually-hidden">{placeholder}</span><input data-autofocus type="search" value={draft.query} onChange={event => update('query', event.target.value)} placeholder={placeholder} /></label>;
+    return <label className="bulk-search control-well"><Search size={15} /><span className="visually-hidden">{placeholder}</span><input data-autofocus type="search" value={draft.query} onChange={event => update('query', event.target.value)} placeholder={placeholder} /></label>;
   }
   function currentValues(value: (card: CatalogCard) => string) {
     const values = [...new Set(selected.map(value))];
     return <p className="bulk-current" title={values.join(', ')}>{t.uiCurrent}: {values.length === 1 ? values[0] : t.differentValues(values.length)}</p>;
   }
   function deckPicker() {
-    return <label className="bulk-field">{t.uiDeck}<select value={draft.deckId} onChange={event => update('deckId', event.target.value)}><option value="">{t.noDeck}</option>{compatibleDecks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label>;
+    return <label className="bulk-field">{t.uiDeck}<select className="control-well" value={draft.deckId} onChange={event => update('deckId', event.target.value)}><option value="">{t.noDeck}</option>{compatibleDecks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label>;
   }
   function panelContent(): ReactNode {
     switch (menu) {
@@ -610,10 +666,10 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
         {menu === 'hand' ? modeControl(t.uiAddToHand, t.uiRemoveFromHand) : currentValues(card => card.owner ?? t.uiUnassigned)}
         {searchInput(menu === 'hand' ? t.uiFindAHand : t.uiFindAnOwner)}
         <div className="bulk-pick-list">
-          {menu === 'owner' && <button type="button" className="bulk-pick-option" aria-pressed={!draft.owner} onClick={() => update('owner', '')}><UserRound size={16} /><span>{t.uiUnassigned}</span>{!draft.owner && <Check size={15} />}</button>}
+          {menu === 'owner' && <button type="button" className="bulk-pick-option" aria-pressed={draft.owner === ''} onClick={() => update('owner', '')}><UserRound size={16} /><span>{t.uiUnassigned}</span>{draft.owner === '' && <Check size={15} />}</button>}
           {members.filter(member => [member.label, member.id, ...member.aliases].join(' ').toLocaleLowerCase('ru').includes(query)).map(member => {
             const checked = menu === 'hand' ? draft.memberId === member.id : draft.owner === member.label;
-            return <button key={member.id} type="button" className="bulk-pick-option" aria-pressed={checked} onClick={() => { if (menu === 'hand') update('memberId', member.id); else update('owner', member.label); }}><CardOwnerAvatar owner={member.label} members={members} /><span>{member.label}</span>{menu === 'hand' && <small>{amount(selected.filter(card => card.handMemberIds?.includes(member.id)).length)} / {amount(selected.length)}</small>}{checked && <Check size={15} />}</button>;
+            return <button key={member.id} type="button" className="bulk-pick-option" aria-pressed={checked} onClick={() => { if (menu === 'hand') update('memberId', member.id); else update('owner', member.label); }}><OwnerLabel owner={member.label} members={members} label={member.label} />{menu === 'hand' && <small>{amount(selected.filter(card => card.handMemberIds?.includes(member.id)).length)} / {amount(selected.length)}</small>}{checked && <Check size={15} />}</button>;
           })}
           {!members.length && <p className="bulk-help">{t.noMembers}</p>}
         </div>
@@ -622,9 +678,9 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
         {menu === 'hand' && draft.mode === 'add' && members.find(member => member.id === draft.memberId)?.kind === 'agent' && <div className="bulk-agent-hint"><AgentQueueHint assignment="hand" /></div>}
       </>;
       case 'bookmark': return <>{currentValues(card => card.bookmarked ? t.uiBookmarked : t.uiNotBookmarked)}{modeControl(t.uiBookmarkAll, t.uiClearBookmarks)}</>;
-      case 'track': return <><p className="bulk-help">{t.trackHint}</p><div className="bulk-pick-list">{catalog.tracks.map(track => {
-        const included = selected.every(card => card.trackIds.includes(track.id));
-        return <button key={track.id} type="button" className="bulk-pick-option" aria-pressed={draft.name === track.id} disabled={included}
+      case 'track': return <><p className="bulk-help">{currentTrackIds.size === catalog.tracks.length ? t.tracksAlreadyAdded : t.trackHint}</p><div className="bulk-pick-list">{catalog.tracks.map(track => {
+        const included = currentTrackIds.has(track.id);
+        return <button key={track.id} type="button" className="bulk-pick-option" aria-label={included ? t.trackAlreadyAdded(track.title) : undefined} aria-pressed={included ? undefined : draft.name === track.id} disabled={included}
           onClick={() => update('name', track.id)}><Route size={16} /><span>{track.title}</span>{included && <Check size={15} />}</button>;
       })}</div></>;
       case 'run': case 'milestone': {
@@ -634,16 +690,16 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
         const labels = new Map(choices.map(choice => [choice.id, choice.label]));
         // 2026-11-05: preserve a legacy assignment while only offering registered plans for a new one.
         const unknownSelection = draft.name && !labels.has(draft.name);
-        return <>{currentValues(card => labels.get(card[menu] ?? '') ?? card[menu] ?? t.uiNone)}<label className="bulk-field">{actionLabel}<select data-autofocus value={draft.name} onChange={event => update('name', event.target.value)}><option value="">{t.uiNone}</option>{unknownSelection && <option value={draft.name}>{draft.name}</option>}{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label><Button type="button" variant="ghost" size="sm" onClick={() => update('name', '')}>{t.uiClear} {actionLabel}</Button></>;
+        return <>{currentValues(card => labels.get(card[menu] ?? '') ?? card[menu] ?? t.uiNone)}<label className="bulk-field">{actionLabel}<select className="control-well" data-autofocus value={draft.name ?? ''} onChange={event => update('name', event.target.value)}><option value="" disabled={draft.name === undefined}>{draft.name === undefined ? t.chooseValue : t.uiNone}</option>{unknownSelection && <option value={draft.name}>{draft.name}</option>}{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label><Button type="button" variant="ghost" size="sm" onClick={() => update('name', '')}>{t.uiClear} {actionLabel}</Button></>;
       }
-      case 'dueDate': return <>{currentValues(card => card.dueDate ? new Intl.DateTimeFormat(locale(lang), { timeZone: 'UTC' }).format(new Date(`${card.dueDate}T00:00:00Z`)) : t.uiNone)}<label className="bulk-field">{t.uiDueDate}<input data-autofocus type="date" value={draft.date} onChange={event => update('date', event.target.value)} /></label><Button type="button" variant="ghost" size="sm" onClick={() => update('date', '')}>{t.uiClearDueDate}</Button></>;
-      case 'effort': return <>{currentValues(card => card.effort == null ? t.uiNone : formatNumber(card.effort, 20, lang))}<p className="bulk-help">{t.effortHint(effortLabel)}</p><label className="bulk-field">{t.uiEffort}<input data-autofocus type="number" min="0" step="any" value={draft.effort} placeholder={t.uiNone} onChange={event => update('effort', event.target.value)} /></label><Button type="button" variant="ghost" size="sm" onClick={() => update('effort', '')}>{t.uiClearEffort}</Button></>;
+      case 'dueDate': return <>{currentValues(card => card.dueDate ? new Intl.DateTimeFormat(locale(lang), { timeZone: 'UTC' }).format(new Date(`${card.dueDate}T00:00:00Z`)) : t.uiNone)}<label className="bulk-field">{t.uiDueDate}<input className="control-well" data-autofocus type="date" value={draft.date ?? ''} onChange={event => { if (!event.target.validity.badInput) update('date', event.target.value); }} /></label><Button type="button" variant="ghost" size="sm" onClick={() => update('date', '')}>{t.uiClearDueDate}</Button></>;
+      case 'effort': return <>{currentValues(card => card.effort == null ? t.uiNone : formatNumber(card.effort, 20, lang))}<p className="bulk-help">{t.effortHint(effortLabel)}</p><label className="bulk-field">{t.uiEffort}<input className="control-well" data-autofocus type="number" min="0" step="any" value={draft.effort ?? ''} placeholder={draft.effort === undefined ? t.chooseValue : t.uiNone} onChange={event => { if (!event.target.validity.badInput) update('effort', event.target.value); }} /></label><Button type="button" variant="ghost" size="sm" onClick={() => update('effort', '')}>{t.uiClearEffort}</Button></>;
       case 'priority': return <>{currentValues(card => card.priority ? priorityLabel(card.priority, lang) : t.uiNone)}<div className="bulk-pick-list">{([{ value: 'high', label: priorityLabel('high', lang) }, { value: 'medium', label: priorityLabel('medium', lang) }, { value: 'low', label: priorityLabel('low', lang) }, { value: '', get label() { return textNow(text).uiNone; } }] as const).map(priority => <button key={priority.value} type="button" className="bulk-pick-option" aria-pressed={draft.priority === priority.value} onClick={() => update('priority', priority.value)}><span aria-hidden="true" style={{ flex: '0 0 auto', display: 'inline-flex' }}><PriorityIcon priority={priority.value || null} size={16} /></span><span>{priority.label}</span>{draft.priority === priority.value && <Check size={15} />}</button>)}</div></>;
       case 'parent': return <>
         <div className="bulk-tabs" role="group" aria-label={t.uiHeroCard}><Button type="button" variant="ghost" size="sm" aria-pressed={draft.heroMode === 'existing'} onClick={() => update('heroMode', 'existing')}>{t.uiFindExisting}</Button><Button type="button" variant="ghost" size="sm" aria-pressed={draft.heroMode === 'new'} onClick={() => update('heroMode', 'new')}>{t.uiCreateNew}</Button></div>
-        {draft.heroMode === 'new' ? <><label className="bulk-field">{t.uiHeroTitle}<input data-autofocus value={draft.heroTitle} maxLength={1000} onChange={event => update('heroTitle', event.target.value)} /></label><label className="bulk-field">{t.uiCreateCardInDeck}<select value={draft.heroDeckId} onChange={event => update('heroDeckId', event.target.value)}><option value="">{t.uiChooseDeck}</option>{catalog.decks.filter(deck => deckAcceptsCard(deck.kind, 'hero')).map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label><p className="bulk-help">{t.heroHint}</p></> : <>
+        {draft.heroMode === 'new' ? <><label className="bulk-field">{t.uiHeroTitle}<input className="control-well" data-autofocus value={draft.heroTitle} maxLength={1000} onChange={event => update('heroTitle', event.target.value)} /></label><label className="bulk-field">{t.uiCreateCardInDeck}<select className="control-well" value={draft.heroDeckId} onChange={event => update('heroDeckId', event.target.value)}><option value="">{t.uiChooseDeck}</option>{catalog.decks.filter(deck => deckAcceptsCard(deck.kind, 'hero')).map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label><p className="bulk-help">{t.heroHint}</p></> : <>
           {currentValues(card => catalog.cards.find(candidate => candidate.id === card.parentId)?.title ?? t.uiNone)}{searchInput(t.uiFindAHeroDocCard)}
-          <div className="bulk-pick-list"><button type="button" className="bulk-pick-option" aria-pressed={!draft.parentId} onClick={() => update('parentId', '')}><X size={16} /><span>{t.uiRemoveParent}</span>{!draft.parentId && <Check size={15} />}</button>
+          <div className="bulk-pick-list"><button type="button" className="bulk-pick-option" aria-pressed={draft.parentId === ''} onClick={() => update('parentId', '')}><X size={16} /><span>{t.uiRemoveParent}</span>{draft.parentId === '' && <Check size={15} />}</button>
             {(['hero', 'doc'] as const).map(kind => {
               const referenceQuery = cardReferenceQuery(query);
               const matches = parentCandidates.filter(card => card.kind === kind && [card.title, card.id, shortReference('c', card.id)].join(' ').toLocaleLowerCase('ru').includes(referenceQuery));
@@ -653,11 +709,19 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
           </div>
         </>}
       </>;
-      case 'tags': return <>{modeControl(t.uiAddTags, t.uiRemoveTags)}<CardTags tags={draft.tags} definitions={catalog.projectTags} /><TagSelectionList tags={knownTags} definitions={catalog.projectTags} selected={draft.tags} query={draft.query} onQueryChange={value => update('query', value)} onToggle={name => { const tags = draft.tags; update('tags', tags.includes(name) ? tags.filter(value => value !== name) : [...tags, name]); }}
-        assignedCards={selected} disabled={busy} />{validTagName(draft.query.trim()) && !knownTags.some(tag => tag.name === draft.query.trim()) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { update('tags', [...new Set([...draft.tags, draft.query.trim()])]); update('query', ''); }}>{t.addTag(draft.query.trim())}</Button>}</>;
-      case 'convert': return <><p className="bulk-help">{t.convertHint}</p><label className="bulk-field">{t.uiType}<select value={draft.cardKind} onChange={event => { update('cardKind', event.target.value as 'task' | 'doc'); update('deckId', ''); }}><option value="doc">{t.uiDocCard}</option><option value="task">{kindLabel('task', lang)}</option></select></label>{deckPicker()}</>;
+      case 'tags': return <>{modeControl(t.uiAddTags, t.uiRemoveTags)}<CardTags tags={draft.tags} definitions={catalog.projectTags} />
+        {removingTags && <p className="bulk-help">{tagChoices.length ? t.removeTagsHint : t.noTagsToRemove}</p>}
+        {(!removingTags || tagChoices.length > 0) && <TagSelectionList tags={tagChoices} definitions={catalog.projectTags} selected={draft.tags} query={draft.query} onQueryChange={value => update('query', value)} onToggle={name => { const tags = draft.tags; update('tags', tags.includes(name) ? tags.filter(value => value !== name) : [...tags, name]); }} assignedCards={selected} disabled={busy} />}
+        {!removingTags && validTagName(newTag) && !knownTags.some(tag => tag.name === newTag) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setDraft(previous => ({ ...previous, tags: [...new Set([...previous.tags, newTag])], query: '' }))}>{t.addTag(newTag)}</Button>}</>;
+      case 'convert': return <><p className="bulk-help">{t.convertHint}</p><label className="bulk-field">{t.uiType}<select className="control-well" value={draft.cardKind} onChange={event => { update('cardKind', event.target.value as 'task' | 'doc'); update('deckId', ''); }}><option value="doc">{t.uiDocCard}</option><option value="task">{kindLabel('task', lang)}</option></select></label>{deckPicker()}</>;
       case 'duplicate': return <>{deckPicker()}<p className="bulk-help">{t.copyHint}</p><fieldset className="bulk-checkboxes"><legend>{t.uiCopyProperties}</legend>{copyProperties.map(property => <label key={property.id}><input type="checkbox" checked={draft.properties.includes(property.id)} onChange={event => update('properties', event.target.checked ? [...draft.properties, property.id] : draft.properties.filter(value => value !== property.id))} />{property.label}</label>)}</fieldset></>;
-      case 'export': return <><p className="bulk-help">{t.exportHint}</p><fieldset className="bulk-checkboxes"><legend>{t.uiColumns}</legend>{cardExportColumns.map(column => <label key={column.id}><input type="checkbox" checked={draft.columns.includes(column.id)} onChange={event => update('columns', event.target.checked ? [...draft.columns, column.id] : draft.columns.filter(value => value !== column.id))} />{column.label}</label>)}</fieldset><Button type="button" variant="ghost" size="sm" onClick={() => update('columns', [...defaultCardExportColumns])}>{t.uiDefaultColumns}</Button></>;
+      case 'export': {
+        const labels: Record<CardExportColumnId, string> = { reference: t.csvReference, id: t.csvId, title: t.csvTitle, kind: t.uiType,
+          state: t.csvState, deck: t.uiDeck, owner: t.uiOwner, effort: t.uiEffort, priority: t.uiPriority, tags: t.uiTags, run: t.uiRun,
+          milestone: t.uiMilestone, dueDate: t.uiDueDate, parent: t.csvParent, tracks: t.uiTracks, hand: t.uiHand, bookmarked: t.uiBookmarked,
+          archived: t.csvArchived, deleted: t.csvDeleted, path: t.csvPath, content: t.csvContent };
+        return <><p className="bulk-help">{t.exportHint}</p><fieldset className="bulk-checkboxes"><legend>{t.uiColumns}</legend>{cardExportColumns.map(column => <label key={column.id}><input type="checkbox" checked={draft.columns.includes(column.id)} onChange={event => update('columns', event.target.checked ? [...draft.columns, column.id] : draft.columns.filter(value => value !== column.id))} />{labels[column.id]}</label>)}</fieldset><Button type="button" variant="ghost" size="sm" onClick={() => update('columns', [...defaultCardExportColumns])}>{t.uiDefaultColumns}</Button></>;
+      }
       case 'done': return <>{currentValues(card => stateLabel(card.state ?? 'not-started', lang))}{modeControl(t.uiMarkAsDone, t.reopen(stateLabel('not-started', lang)), selected.some(card => card.state === 'review'))}{selected.some(card => card.state === 'review') && <p className="bulk-help">{t.individualReturn}</p>}</>;
       case 'archive': return <p>{t.archiveConfirm(selected.length)}</p>;
       case 'unarchive': return <p>{t.unarchiveConfirm(selected.length)}</p>;
@@ -674,7 +738,8 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
   return <div ref={actionBar} className="bulk-actions" role="group" aria-label={t.actions} aria-busy={busy}>
     {actions.filter(action => directActions.includes(action.id)).map(action => {
       const disabled = reason(action.id);
-      const shortcut = shortcutForBulkAction(action.id);
+      const registered = shortcutForBulkAction(action.id);
+      const shortcut = registered && (singleKeys || !isSingleKeyShortcut(registered.combo)) ? registered : undefined;
       return <Button key={action.id} type="button" variant="ghost" size="icon" className="bulk-action-button" disabled={Boolean(disabled)} aria-label={action.label} aria-keyshortcuts={shortcut && shortcutAria(shortcut.combo)} aria-haspopup="dialog" aria-expanded={menu === action.id} aria-controls={menu === action.id ? id + '-dialog' : undefined} title={disabled ?? (action.label + (shortcut ? ' · ' + formatShortcut(shortcut.combo).display : ''))} onClick={event => openAction(action.id, event.currentTarget)}>{action.Icon ? <action.Icon size={16} /> : <span aria-hidden="true"><PriorityIcon priority={commonPriority} size={16} /></span>}</Button>;
     })}
     <DropdownMenu.Root modal={false} open={menu === 'more'} onOpenChange={open => {
@@ -685,16 +750,28 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
       <DropdownMenu.Portal><DropdownMenu.Content className="bulk-more-menu dialog-panel" align="end" sideOffset={7} collisionPadding={10} onEscapeKeyDown={event => { event.preventDefault(); closeMenu(); }} onCloseAutoFocus={menuHandoff.onCloseAutoFocus}>
         {actionGroups.map(group => <DropdownMenu.Group key={group.key}>
           <DropdownMenu.Label className="bulk-more-heading">{t[group.key]}</DropdownMenu.Label>
-          {compact && group.key === 'organization' && overflowOrganization}
-          {compact && group.key === 'export' && overflowExport}
-          {[...actions, ...extraActions].filter(action => group.ids.includes(action.id) && !directActions.includes(action.id)).map(action =>
-            <DropdownMenu.Item key={action.id} className="bulk-more-item" disabled={Boolean(reason(action.id))} title={reason(action.id) ?? undefined}
-              onSelect={() => menuHandoff.defer(() => openAction(action.id, moreButton.current ?? undefined))}>{action.Icon ? <action.Icon size={16} /> : <span aria-hidden="true"><PriorityIcon priority={commonPriority} size={16} /></span>}<span>{action.label}</span></DropdownMenu.Item>)}
+          {compact && group.key === 'organization' && overflowSelection}
+          {[...actions, ...extraActions].filter(action => group.ids.includes(action.id) && !directActions.includes(action.id)).map(action => {
+            const unavailable = reason(action.id);
+            const descriptionId = `${id}-${action.id}-reason`;
+            // 2026-11-18: keep unavailable rows in arrow navigation so their reason is reachable without hover.
+            return <DropdownMenu.Item key={action.id} className="bulk-more-item" textValue={action.label} aria-label={action.label}
+              aria-disabled={unavailable ? true : undefined} aria-describedby={unavailable ? descriptionId : undefined}
+              onSelect={event => {
+                if (unavailable) { event.preventDefault(); return; }
+                menuHandoff.defer(() => openAction(action.id, moreButton.current ?? undefined));
+              }}>{action.Icon ? <action.Icon size={16} /> : <span aria-hidden="true"><PriorityIcon priority={commonPriority} size={16} /></span>}
+              <span>{action.label}{unavailable && <small id={descriptionId} className="bulk-more-reason">{unavailable}</small>}</span>
+            </DropdownMenu.Item>;
+          })}
         </DropdownMenu.Group>)}
       </DropdownMenu.Content></DropdownMenu.Portal>
     </DropdownMenu.Root>
     {(notice || error && !dialogOpen) && <span className="bulk-action-feedback" role={error ? 'alert' : 'status'} title={error || notice}>{error || notice}</span>}
-    <Dialog.Root modal={false} open={dialogOpen} onOpenChange={open => { if (!open) closeMenu(); }}><Dialog.Portal><Dialog.Content ref={dialog} id={id + '-dialog'} className="bulk-actions-dialog dialog-panel" aria-busy={busy}
+    <Dialog.Root modal={false} open={dialogOpen} onOpenChange={open => { if (!open) closeMenu(); }}><Dialog.Portal><HeldWhileClosing open={dialogOpen} onCloseAutoFocus={event => {
+      event.preventDefault();
+      restoreActionFocus();
+    }}><Dialog.Content ref={dialog} id={id + '-dialog'} className="bulk-actions-dialog dialog-panel"
       onOpenAutoFocus={event => {
         event.preventDefault();
         const target = dialog.current?.querySelector<HTMLElement>('[data-autofocus]')
@@ -702,14 +779,12 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
           ?? dialog.current?.querySelector<HTMLElement>('.bulk-dialog-footer button:not(:disabled)');
         moveFocus(target);
       }}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        const target = opener.current?.isConnected && opener.current.getClientRects().length ? opener.current : moreButton.current;
-        if (target?.isConnected) moveFocus(target, { preventScroll: true });
-      }}
+      onInteractOutside={event => { if (inFlight.current) event.preventDefault(); }}
       onEscapeKeyDown={event => { event.preventDefault(); closeMenu(); }}>
-      <header className="bulk-dialog-header dialog-head"><div><Dialog.Title className="dialog-title">{actionLabel}</Dialog.Title><Dialog.Description className="page-caption">{t.selectedCount(selected.length)}</Dialog.Description></div><Button type="button" variant="ghost" size="icon" aria-label={t.close} onClick={closeMenu}><X size={17} /></Button></header>
-      <form onSubmit={event => { event.preventDefault(); if (menu === 'export') void downloadCsv(); else {
+      <DialogHeader className="bulk-dialog-header" title={actionLabel} description={t.selectedCount(selected.length)}>
+        <DialogCloseButton aria-label={t.close} disabled={writing} onClick={closeMenu} />
+      </DialogHeader>
+      <form onSubmit={event => { event.preventDefault(); if (submitDisabled) return; if (menu === 'export') void downloadCsv(); else {
         const change = changeForAction();
         if (!change) { setError(() => () => textNow(text).invalid); return; }
         // Warn before writing Done when prerequisites remain unfinished.
@@ -718,16 +793,16 @@ export function BulkActions({ cards, catalog, pending, onAction, onOpenDeck, ove
       } }}>
         <div className="bulk-dialog-body dialog-body">
         {conflict && <div className="bulk-action-warning" role="alert">{t.conflict}<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setBaseSignature(signature); setError(''); }}>{t.useCurrent}</Button></div>}
-        <fieldset disabled={busy}>{panelContent()}</fieldset>
+        <fieldset disabled={busy} aria-busy={busy}>{needsMixedChoice && <p className="bulk-help">{t.chooseMixed}</p>}{panelContent()}</fieldset>
         {confirmingDependencies && doneConflicts.length > 0 && <DependencyStateWarning conflicts={doneConflicts} busy={busy}
           onConfirm={() => { setDependenciesConfirmed(true); setConfirmingDependencies(false); const change = changeForAction(); if (change) void mutate(change); }}
           onCancel={() => setConfirmingDependencies(false)} />}
-        {error && <div className="bulk-action-warning" role="alert"><p>{error}</p>
+        {error && <div ref={saveError} tabIndex={-1} className="bulk-action-warning" role="alert"><p>{error}</p>
           {failedStateCards.length > 0 && <><p>{t.requestedCards}</p><ul>{failedStateCards.map(card => <li key={card.id}>{card.title}</li>)}</ul></>}
         </div>}
         </div>
-        <footer className="bulk-dialog-footer dialog-foot"><Button type="button" variant="ghost" size="sm" onClick={closeMenu}>{t.uiCancel}</Button><Button type="submit" size="sm" disabled={busy || conflict || overLimit || !selected.length || menu !== 'export' && source !== 'sandbox' || menu === 'export' && draft.columns.length === 0}>{running && <LoaderCircle size={14} className="spin" />}{submitLabel}</Button></footer>
+        <footer className="bulk-dialog-footer dialog-foot"><p ref={saveStatus} tabIndex={-1} className="bulk-help bulk-save-status" role="status">{writing && t.saving}</p><Button type="button" variant="ghost" size="sm" disabled={writing} onClick={closeMenu}>{t.uiCancel}</Button><Button type="submit" size="sm" disabled={submitDisabled}>{running && <LoaderCircle size={14} className="spin" />}{submitLabel}</Button></footer>
       </form>
-    </Dialog.Content></Dialog.Portal></Dialog.Root>
+    </Dialog.Content></HeldWhileClosing></Dialog.Portal></Dialog.Root>
   </div>;
 }

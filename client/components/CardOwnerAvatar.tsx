@@ -60,3 +60,8 @@ export function CardOwnerAvatar({ owner, members, progress }: { owner: string | 
   const agentSymbol = agentSymbolFor([member?.id, member?.label, ...(member?.aliases ?? []), owner]);
   return <OwnerAvatar owner={member?.label ?? owner} kind={member?.kind} agentSymbol={agentSymbol} progress={progress} />;
 }
+
+// 2026-11-18: the visible name can differ from the lookup key; keep both siblings in the row's existing layout.
+export function OwnerLabel({ owner, members, label }: { owner: string | null; members: CatalogMember[]; label: string }) {
+  return <><CardOwnerAvatar owner={owner} members={members} /><span>{label}</span></>;
+}

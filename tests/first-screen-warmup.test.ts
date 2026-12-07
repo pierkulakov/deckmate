@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { afterFirstScreen, browserWarmupEnvironment, warmupInputAbort, WarmupQueue, type WarmupEnvironment } from '../client/first-screen-warmup.ts';
+import { addWarmupRead, browserWarmupEnvironment, WarmupQueue, type WarmupEnvironment } from '../client/first-screen-warmup.ts';
+import { trackMotion } from '../client/running-motion.ts';
 
 function environment() {
   const idle = new Set<(remaining: number) => void>();
@@ -35,17 +36,16 @@ describe('first useful screen warmup queue', () => {
     add('fonts', 0); await env.turn(); expect(seen).toHaveLength(5); queue.dispose();
   });
 
-  it('serializes asynchronous work and cancels its signal on input before resuming it', async () => {
+  it('lets a started import settle once while gating the next task on actual input', async () => {
     const env = environment(); const queue = new WarmupQueue(env.host);
     let release = () => {}; const signals: AbortSignal[] = []; const next = vi.fn();
     queue.add({ key: 'import', priority: 1, run: signal => { signals.push(signal); return new Promise<void>(resolve => { release = resolve; }); } });
     queue.add({ key: 'next', priority: 2, run: next });
     await env.turn(); await env.turn(); expect(signals).toHaveLength(1); expect(next).not.toHaveBeenCalled();
-    env.interrupt(); expect(signals[0].aborted).toBe(true);
-    expect(signals[0].reason).toBe(warmupInputAbort);
+    env.state.input = true; env.interrupt(); expect(signals[0].aborted).toBe(false);
     release(); await Promise.resolve(); await env.turn(); expect(signals).toHaveLength(1);
-    env.resume(); await env.turn(); expect(signals).toHaveLength(2);
-    release(); await Promise.resolve(); await env.turn(); expect(next).toHaveBeenCalledOnce(); queue.dispose();
+    expect(next).not.toHaveBeenCalled(); env.state.input = false; env.resume(); await env.turn();
+    expect(signals).toHaveLength(1); expect(next).toHaveBeenCalledOnce(); queue.dispose();
   });
 
   it.each(['visible', 'saveData'] as const)('does not run when %s forbids it and resumes after the policy changes', async key => {
@@ -56,12 +56,25 @@ describe('first useful screen warmup queue', () => {
     expect(run).toHaveBeenCalledOnce(); queue.dispose();
   });
 
+  it('starts an interface read at once when Save-Data pauses speculative work, and queues it otherwise', async () => {
+    const env = environment(); env.state.saveData = true;
+    const queue = new WarmupQueue(env.host); const notifications = vi.fn(); const facts = vi.fn();
+    addWarmupRead(queue, { key: 'notifications', priority: 2, run: notifications });
+    expect(notifications).toHaveBeenCalledOnce();
+    env.state.saveData = false;
+    addWarmupRead(queue, { key: 'facts', priority: 3, run: facts }); expect(facts).not.toHaveBeenCalled();
+    await env.turn(); expect(facts).toHaveBeenCalledOnce();
+    const standalone = vi.fn(async () => { throw Error('offline'); });
+    addWarmupRead(null, { key: 'notifications', priority: 2, run: standalone }); expect(standalone).toHaveBeenCalledOnce();
+    await Promise.resolve(); queue.dispose();
+  });
+
   it('rechecks visibility in an already scheduled callback and aborts active work on hiding', async () => {
     const env = environment(); const queue = new WarmupQueue(env.host); const run = vi.fn();
-    queue.add({ key: 'task', priority: 0, run }); env.state.visible = false; await env.turn(); expect(run).not.toHaveBeenCalled();
+    queue.add({ key: 'task', priority: 1, run }); env.state.visible = false; await env.turn(); expect(run).not.toHaveBeenCalled();
     env.state.visible = true; env.interrupt(); env.resume();
     let signal: AbortSignal | undefined;
-    queue.add({ key: 'active', priority: -1, run: value => { signal = value; return new Promise(() => {}); } });
+    queue.add({ key: 'active', priority: 0, mount: true, run: value => { signal = value; return new Promise(() => {}); } });
     await env.turn(); env.state.visible = false; env.interrupt(); expect(signal?.aborted).toBe(true); queue.dispose();
   });
 
@@ -92,7 +105,7 @@ describe('first useful screen warmup queue', () => {
   it('uses a cancellable timer without requestIdleCallback and subscribes to real policy/input events', () => {
     vi.useFakeTimers();
     const windowTarget = new EventTarget(); const documentTarget = new EventTarget(); const connection = new EventTarget();
-    Object.assign(windowTarget, { setTimeout, clearTimeout }); Object.assign(documentTarget, { hidden: false, getAnimations: () => [] });
+    Object.assign(windowTarget, { setTimeout, clearTimeout }); Object.assign(documentTarget, { hidden: false });
     Object.assign(connection, { saveData: false });
     vi.stubGlobal('window', windowTarget); vi.stubGlobal('document', documentTarget);
     vi.stubGlobal('navigator', { connection }); vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -100,35 +113,72 @@ describe('first useful screen warmup queue', () => {
       const host = browserWarmupEnvironment(); const callback = vi.fn(); const interrupt = vi.fn();
       const unsubscribe = host.subscribe(interrupt); const cancel = host.idle(callback); cancel(); vi.runAllTimers(); expect(callback).not.toHaveBeenCalled();
       host.idle(callback); vi.runAllTimers(); expect(callback).toHaveBeenCalledWith(8);
+      for (let i = 0; i < 100; i++) windowTarget.dispatchEvent(new Event('pointermove'));
+      expect(host.inputPending()).toBe(false); expect(interrupt).not.toHaveBeenCalled();
       windowTarget.dispatchEvent(new Event('pointerdown')); documentTarget.dispatchEvent(new Event('visibilitychange')); connection.dispatchEvent(new Event('change'));
-      expect(interrupt).toHaveBeenCalledTimes(3); unsubscribe(); windowTarget.dispatchEvent(new Event('keydown')); expect(interrupt).toHaveBeenCalledTimes(3);
+      expect(host.inputPending()).toBe(true); windowTarget.dispatchEvent(new Event('pointerup')); expect(host.inputPending()).toBe(false);
+      expect(interrupt).toHaveBeenCalledTimes(4); unsubscribe(); windowTarget.dispatchEvent(new Event('keydown')); expect(interrupt).toHaveBeenCalledTimes(4);
       Object.assign(connection, { saveData: true }); expect(host.allowed()).toBe(false);
       Object.assign(connection, { saveData: false }); Object.assign(documentTarget, { hidden: true }); expect(host.allowed()).toBe(false);
-      Object.assign(documentTarget, { getAnimations: () => [{ playState: 'running', effect: { getComputedTiming: () => ({ iterations: 1 }) } }] });
-      expect(host.inputPending()).toBe(true);
-      Object.assign(documentTarget, { getAnimations: () => [{ playState: 'running', effect: { getComputedTiming: () => ({ iterations: Infinity }) } }] });
-      expect(host.inputPending()).toBe(false);
-      class StatusTarget { closest(selector: string) { return selector === '[role="status"]' ? this : null; } }
-      vi.stubGlobal('Element', StatusTarget);
-      Object.assign(documentTarget, { getAnimations: () => [{ playState: 'running', effect: { target: new StatusTarget(), getComputedTiming: () => ({ iterations: 1 }) } }] });
-      expect(host.inputPending()).toBe(false);
+      // 2026-11-27: CSS motion is learned from its events, so the question itself never reads styles or animations.
+      class MotionTarget { isConnected = true; status = false; closest(selector: string) { return this.status && selector.includes('[role="status"]') ? this : null; } }
+      vi.stubGlobal('Element', MotionTarget);
+      const motionEvent = (type: string, name: string, target: MotionTarget) => Object.defineProperty(
+        Object.assign(new Event(type), type.startsWith('transition') ? { propertyName: name, pseudoElement: '' } : { animationName: name, pseudoElement: '' }), 'target', { value: target });
+      const stopMotion = host.subscribe(() => {});
+      const element = new MotionTarget(), status = Object.assign(new MotionTarget(), { status: true });
+      windowTarget.dispatchEvent(motionEvent('animationstart', 'pulse', element)); expect(host.inputPending()).toBe(true);
+      windowTarget.dispatchEvent(motionEvent('animationiteration', 'pulse', element)); expect(host.inputPending()).toBe(false);
+      windowTarget.dispatchEvent(motionEvent('animationstart', 'enter', element)); expect(host.inputPending()).toBe(true);
+      windowTarget.dispatchEvent(motionEvent('animationend', 'enter', element)); expect(host.inputPending()).toBe(false);
+      windowTarget.dispatchEvent(motionEvent('transitionrun', 'opacity', status)); expect(host.inputPending()).toBe(false);
+      windowTarget.dispatchEvent(motionEvent('transitionrun', 'opacity', element)); expect(host.inputPending()).toBe(true);
+      element.isConnected = false; expect(host.inputPending()).toBe(false);
+      windowTarget.dispatchEvent(motionEvent('transitioncancel', 'opacity', status));
+      stopMotion(); element.isConnected = true;
+      windowTarget.dispatchEvent(motionEvent('animationstart', 'enter', element)); expect(host.inputPending()).toBe(false);
     } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
-  it('does not start on the loading shell and cancels pending first-screen frames on unmount', () => {
-    vi.useFakeTimers();
-    let content = false; let changed = () => {}; let sequence = 0;
-    const frames = new Map<number, FrameRequestCallback>(); const disconnect = vi.fn(); const start = vi.fn();
-    vi.stubGlobal('window', { setTimeout }); vi.stubGlobal('document', { body: {}, querySelector: () => content ? {} : null });
-    vi.stubGlobal('MutationObserver', class { constructor(callback: () => void) { changed = callback; } observe() {} disconnect = disconnect; });
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++sequence, callback); return sequence; });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
-    const frame = () => { const current = [...frames.values()]; frames.clear(); current.forEach(callback => callback(0)); };
+  it('waits for scripted motion until it finishes or is cancelled', async () => {
+    vi.stubGlobal('window', new EventTarget()); vi.stubGlobal('navigator', {}); vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
     try {
-      const cancel = afterFirstScreen(start); changed(); vi.runAllTimers(); expect(start).not.toHaveBeenCalled();
-      content = true; changed(); frame(); expect(start).not.toHaveBeenCalled(); cancel(); frame(); vi.runAllTimers(); expect(start).not.toHaveBeenCalled();
-      const cancelReady = afterFirstScreen(start); frame(); frame(); vi.advanceTimersByTime(399); expect(start).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1); expect(start).toHaveBeenCalledOnce(); cancelReady();
-    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+      const host = browserWarmupEnvironment();
+      const scripted = (target: object) => {
+        let settle!: (cancelled: boolean) => void;
+        const finished = new Promise<void>((resolve, reject) => { settle = cancelled => cancelled ? reject(new Error('cancelled')) : resolve(); });
+        return { animation: trackMotion({ effect: { target }, finished } as unknown as Animation), settle };
+      };
+      const shown = { isConnected: true, closest: () => null }, inert = { isConnected: true, closest: (selector: string) => selector.includes('[inert]') ? inert : null };
+      expect(host.inputPending()).toBe(false);
+      const ghost = scripted(inert); expect(host.inputPending()).toBe(false);
+      const travel = scripted(shown); expect(host.inputPending()).toBe(true);
+      travel.settle(false); await Promise.resolve(); await Promise.resolve(); expect(host.inputPending()).toBe(false);
+      const reveal = scripted(shown); expect(host.inputPending()).toBe(true);
+      reveal.settle(true); ghost.settle(true); await Promise.resolve(); await Promise.resolve(); expect(host.inputPending()).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('runs first-action work without an idle callback and starts background work only at reveal', async () => {
+    const env = environment(), queue = new WarmupQueue(env.host, false);
+    const critical = vi.fn(), background = vi.fn();
+    queue.add({ key: 'background', priority: 10, run: background });
+    queue.add({ key: 'critical', priority: -1, run: critical });
+    env.resume(); expect(critical).toHaveBeenCalledOnce(); await env.turn(); expect(background).not.toHaveBeenCalled();
+    queue.reveal(); await env.turn(); expect(background).toHaveBeenCalledOnce(); queue.dispose();
+  });
+
+  it('executes a timed-out idle task despite continuous pointer movement', async () => {
+    let idle!: IdleRequestCallback;
+    const windowTarget = Object.assign(new EventTarget(), { requestIdleCallback: vi.fn((cb: IdleRequestCallback) => { idle = cb; return 1; }), cancelIdleCallback: vi.fn() });
+    vi.stubGlobal('window', windowTarget); vi.stubGlobal('navigator', {});
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+    const queue = new WarmupQueue(browserWarmupEnvironment());
+    try {
+      const imported = vi.fn(); queue.add({ key: 'import', priority: 5, run: imported });
+      for (let i = 0; i < 100; i++) windowTarget.dispatchEvent(new Event('pointermove'));
+      expect(windowTarget.requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 200 });
+      idle({ didTimeout: true, timeRemaining: () => 0 }); await Promise.resolve(); expect(imported).toHaveBeenCalledOnce();
+    } finally { queue.dispose(); vi.unstubAllGlobals(); }
   });
 });

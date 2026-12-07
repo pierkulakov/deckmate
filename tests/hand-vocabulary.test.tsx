@@ -33,9 +33,10 @@ function render(search = '') {
 }
 
 it('keeps Hand in Russian headings, controls, tabs and invalid-member feedback', () => {
-  const html = render('?handMember=missing');
-  for (const label of ['Ваш Hand', 'Hand команды', 'Все Hand', 'Чей Hand', 'Разделы Hand', 'Показан Hand по умолчанию.']) expect(html).toContain(label);
+  const html = render();
+  for (const label of ['Ваш Hand', 'Hand команды', 'Все Hand', 'Чей Hand', 'Разделы Hand']) expect(html).toContain(label);
   for (const label of ['Ваш Hand', 'Все Hand', 'Чей Hand', 'Разделы Hand']) expect(html).toContain(`aria-label="${label}"`);
+  expect(render('?handMember=missing')).toContain('Выберите участника, чтобы открыть его Hand.');
 });
 
 it('keeps Hand in accessible names for every member in All Hands', () => {

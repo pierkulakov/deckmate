@@ -4,6 +4,7 @@ import { markdownParser } from '../src/markdown-model.ts';
 import { Markdown } from '../client/components/Markdown.tsx';
 import { attachmentMarkdown } from '../client/attachment-markdown.ts';
 import { setLang } from '../client/i18n.ts';
+import { ConfirmStrip } from '../client/components/ConfirmStrip.tsx';
 
 // 2026-11-06: the card Markdown renderer must not activate unsafe URL schemes, raw HTML or injected
 // attributes; project-relative links keep resolving through /api/file.
@@ -23,6 +24,13 @@ afterEach(() => vi.unstubAllGlobals());
 function renderMarkdown(markdown: string): string {
   return renderToStaticMarkup(<Markdown tree={markdownParser.parse(markdown)} source="sandbox" path="cards/example.md" />);
 }
+
+it('associates the safe confirmation action with the question', () => {
+  const html = renderToStaticMarkup(<ConfirmStrip question="Delete this zone?" keepLabel="Cancel" confirmLabel="Delete" onKeep={() => {}} onConfirm={() => {}} />);
+  const questionId = /<p id="([^"]+)" class="confirm-strip-question">/u.exec(html)?.[1];
+  expect(questionId).toBeTruthy();
+  expect(html).toContain(`aria-describedby="${questionId}"`);
+});
 
 it('renders unsafe URL schemes as plain text without anchors', () => {
   const html = renderMarkdown([

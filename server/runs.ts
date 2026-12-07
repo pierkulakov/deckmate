@@ -168,7 +168,8 @@ export async function carryOverExpiredRuns(root: string): Promise<CarryOverOutco
   const expired = runs.filter(run => run.end < today);
   if (!expired.length) return idle;
   // 2026-11-05: standalone Runs are no longer created, so the current scheduled Run also takes their unfinished work.
-  const target = runs.find(run => run.start <= today && today <= run.end) ?? runs.find(run => run.start > today)
+  // 2026-11-16: finishedAt closes a period (isRunExpired), so a hand-finished standalone Run never receives carry-over.
+  const target = runs.find(run => !run.finishedAt && run.start <= today && today <= run.end) ?? runs.find(run => !run.finishedAt && run.start > today)
     ?? source.runs.find(run => run.configurationId && !run.finishedAt && run.start <= today && today <= run.end) ?? null;
   const before = await readProjectCatalog(root);
   const expiredIds = new Set(expired.map(run => run.id));

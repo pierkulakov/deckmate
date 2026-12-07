@@ -5,7 +5,7 @@ import type { CardContent, CatalogCard, CatalogView } from '../../src/catalog-co
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { parseEditorMarkdown, toggleEditorChecklist } from '../editor-checklists.ts';
-import { readCardDraft, removeCardDraft, writeCardDraft } from '../card-drafts.ts';
+import { readCardDraft, removeCardDraft, writeCardDraft, type StashedCardDraft } from '../card-drafts.ts';
 import { useScrollportFitHeight } from '../scrollport-fit.ts';
 import { readDurationMs } from '../motion.ts';
 import { Markdown } from './Markdown.tsx';
@@ -18,7 +18,6 @@ import { Button } from './ui/button.tsx';
 import { defineText, textNow, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { questionReadingTree } from './OpenQuestions.tsx';
-import '../card-editor.css';
 
 const text = defineText({
   loadFailed: 'Could not load card content.',
@@ -26,18 +25,18 @@ const text = defineText({
   conflictLoadFailed: 'The conflict is preserved. Could not load the current text; the draft remains in the editor.',
   unsaved: 'This card has unsaved changes',
   continueEditing: 'Continue editing',
-  discardChanges: 'Discard changes',
+  deleteDraft: 'Delete draft',
+  deleteDraftHint: 'Permanently delete the browser draft. The file stays unchanged.',
   draftNotKept: 'The browser could not keep the draft. Save it or cancel again to discard it.',
-  rebased: 'Your draft is unchanged. Saving will replace the file text; external changes will not be merged automatically.',
+  rebased: 'Saving this draft will replace the text in the file.',
   rebaseFailed: 'Could not load the current version. The draft and conflict are preserved.',
-  titleRequired: 'Enter the card title.',
   tooLong: 'The title is limited to 1000 characters, the content to 200000 characters.',
-  notConfirmed: 'Changes not confirmed. The draft is preserved; check the catalog message.',
+  notConfirmed: 'Changes not confirmed. The draft is preserved; see the error message in Decks.',
   saveUnconfirmed: 'Could not confirm the save. The draft remains in the editor; try again after checking the source.',
   editTitle: 'Edit title and content',
   readOnly: 'This project is read-only.',
   originalReadOnly: 'The original is read-only. Open the test copy to edit.',
-  unsavedText: 'Unsaved text — save explicitly to write to the file',
+  unsavedText: 'Unsaved changes',
   savingToFile: 'Saving to file…',
   savedToFile: 'Saved to file',
   browserDraft: 'Draft in this browser — not saved to file',
@@ -48,9 +47,9 @@ const text = defineText({
   retry: 'Retry loading',
   empty: 'Add a card description in Markdown using Edit.',
   conflict: 'Content conflict',
-  conflictDescription: 'The card file changed. Your draft is preserved. File changes will not be merged automatically. Compare and combine the text before continuing; the next save will replace the file text with your draft.',
+  conflictDescription: 'The file changed. Copy any changes you want to keep into your draft before continuing.',
   yourDraft: 'Your draft',
-  currentText: 'Current text',
+  currentText: 'Current file text',
   useCurrentBase: 'Continue with my draft',
   edit: 'Edit',
   editCard: 'Edit Card',
@@ -60,18 +59,18 @@ const text = defineText({
   conflictLoadFailed: 'Конфликт сохранён. Не удалось загрузить текущий текст; черновик остался в редакторе.',
   unsaved: 'В карточке есть несохранённые изменения',
   continueEditing: 'Продолжить правку',
-  discardChanges: 'Отменить изменения',
+  deleteDraft: 'Удалить черновик',
+  deleteDraftHint: 'Черновик в браузере будет удалён безвозвратно. Файл не изменится.',
   draftNotKept: 'Браузер не смог сохранить черновик. Сохраните его или нажмите «Отмена» ещё раз, чтобы отменить.',
-  rebased: 'Ваш черновик не изменён. Сохранение заменит текст в файле; внешние изменения не добавятся автоматически.',
+  rebased: 'При записи черновик заменит текст в файле.',
   rebaseFailed: 'Не удалось загрузить актуальную версию. Черновик и конфликт сохранены.',
-  titleRequired: 'Введите название карточки.',
   tooLong: 'Название ограничено 1000 знаками, содержимое — 200000 знаками.',
   notConfirmed: 'Сохранение не подтверждено. Черновик остался в редакторе. Проверьте карточку и сообщение об ошибке перед повтором.',
   saveUnconfirmed: 'Не удалось подтвердить сохранение. Черновик остался в редакторе; повторите после проверки источника.',
   editTitle: 'Редактировать название и содержимое',
   readOnly: 'Проект открыт только для чтения.',
   originalReadOnly: 'Оригинал открыт только для чтения. Для правки откройте тестовую копию.',
-  unsavedText: 'Есть несохранённый текст — запишите его кнопкой «Сохранить»',
+  unsavedText: 'Есть несохранённый текст',
   savingToFile: 'Сохраняем в файл…',
   savedToFile: 'Сохранено в файле',
   browserDraft: 'Черновик в этом браузере — не записан в файл',
@@ -82,10 +81,10 @@ const text = defineText({
   retry: 'Повторить загрузку',
   empty: 'Добавьте описание карточки в Markdown через «Правку».',
   conflict: 'Конфликт содержимого',
-  conflictDescription: 'Файл карточки изменился. Черновик сохранён. Изменения из файла не добавятся автоматически. Сравните и объедините текст перед продолжением: следующее сохранение заменит текст в файле вашим черновиком.',
+  conflictDescription: 'Файл изменился. Перед продолжением перенесите нужные изменения в черновик.',
   yourDraft: 'Ваш черновик',
-  currentText: 'Текущий текст',
-  useCurrentBase: 'Продолжить с моим текстом',
+  currentText: 'Текст в файле',
+  useCurrentBase: 'Продолжить с черновиком',
   edit: 'Правка',
   editCard: 'Редактировать карточку',
 });
@@ -123,6 +122,35 @@ async function fetchCardContent(cardId: string, source: WorkspaceSnapshot['sourc
     throw new Error(textNow(text).invalidResponse);
   }
   return result as CardContent;
+}
+
+// 2026-12-07: a click on a reading block opens the text box with the caret after that block's words, never in the title.
+// The rendered text has no Markdown marks, so a block is found by its last words, counted in reading order among the
+// innermost blocks that end the same way.
+const readingBlocks = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, dt, dd';
+
+function blockEnding(block: Element): string | null {
+  const words = block.textContent?.match(/[\p{L}\p{N}]+/gu)?.slice(-3);
+  return words?.length ? words.join(String.raw`[^\p{L}\p{N}]+`) : null;
+}
+
+function caretAfterBlock(clicked: EventTarget, reading: HTMLElement, draft: string, bodyStart: number): number | null {
+  const block = clicked instanceof Element ? clicked.closest(readingBlocks) : null;
+  const ending = block && reading.contains(block) ? blockEnding(block) : null;
+  if (!block || !ending) return null;
+  const alike = [...reading.querySelectorAll(readingBlocks)].filter(other => blockEnding(other) === ending);
+  const innermost = alike.filter(other => !alike.some(inner => inner !== other && other.contains(inner)));
+  const occurrence = innermost.findIndex(other => other === block || block.contains(other) || other.contains(block));
+  // 2026-12-07: only an ending that closes its line counts, so the same words inside an earlier sentence or a longer
+  // word are not taken for the block, and the matches are counted the way the blocks are.
+  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}])` + ending + String.raw`(?=[^\p{L}\p{N}\n]*(?:\n|$))`, 'gu');
+  pattern.lastIndex = bodyStart;
+  for (let index = 0, match = pattern.exec(draft); match; index++, match = pattern.exec(draft)) {
+    if (index < occurrence) continue;
+    const lineEnd = draft.indexOf('\n', match.index + match[0].length);
+    return lineEnd < 0 ? draft.length : lineEnd;
+  }
+  return null;
 }
 
 export function CardContentEditor({ card, catalog, snapshot, writable, pending, blocked, headingRef, onEdit, onEditingChange, onEditorOpenChange, onCancelEdit, titleActions, footerActions, footerTarget, bodyAfter, onOpenCard, focusMode = false, onFocusModeExit, hideJourneyStepLink = false }: {
@@ -181,6 +209,8 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   const [notice, setNotice] = useState('');
   // A draft kept by Cancel; the card shows the unsaved-changes banner until it is continued or discarded.
   const [stashed, setStashed] = useState(() => readCardDraft(snapshot.source, card.id) !== null);
+  const resumedDraft = useRef<StashedCardDraft | null>(null);
+  const savedDraft = useRef<{ cardKey: string; sourceHash: string; title: string; markdown: string; copy: StashedCardDraft } | null>(null);
   useEffect(() => { setStashed(readCardDraft(snapshot.source, card.id) !== null); }, [snapshot.source, card.id]);
   latestRevision.current = { sourceHash: card.sourceHash, manifestHash: catalog.manifestHash };
 
@@ -193,25 +223,43 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   const readingMarkdown = useMemo(() => hideJourneyStepLink ? splitJourneyStepLink(shownContent.markdown, card.journey).body : shownContent.markdown,
     [hideJourneyStepLink, shownContent.markdown, card.journey]);
   const questionsShown = !focusMode;
-  const tree = useMemo(() => {
-    const parsed = parseEditorMarkdown(readingMarkdown);
-    return questionsShown ? questionReadingTree(parsed) : parsed;
-  }, [readingMarkdown, questionsShown]);
+  const parsed = useMemo(() => parseEditorMarkdown(readingMarkdown), [readingMarkdown]);
+  const tree = useMemo(() => questionsShown ? questionReadingTree(parsed) : parsed, [parsed, questionsShown]);
   const base = baseline.current;
   const contentDirty = editing && base !== null && draft !== composeDraft(base.title, base.markdown);
   // 2026-11-14: title and body share the source file; unrelated catalog changes do not invalidate a text draft.
   const revisionChanged = editing && base !== null && base.sourceHash !== card.sourceHash;
-  const hasConflict = editing && (conflict || revisionChanged);
+  // 2026-12-07: a new revision is a conflict only once its title or body differs from the draft's base; until the
+  // file is read, a Save waits for it without the conflict panel.
+  const hasConflict = editing && conflict;
+  const revisionUnchecked = revisionChanged && !conflict;
+  const [saveQueued, setSaveQueued] = useState(false);
+  const replacingFileText = editing && !hasConflict && currentContent !== null;
   // 2026-11-10: reading already has the indexed file text; only a slow refresh deserves a visible or spoken status.
   let saveStatus = loadFailure ? '' : t.savedToFile;
   if (loadingVisible) saveStatus = t.loading;
   if (stashed) saveStatus = t.browserDraft;
-  if (contentDirty || hasConflict) saveStatus = t.unsavedText;
+  if (contentDirty) saveStatus = t.unsavedText;
+  if (replacingFileText) saveStatus = t.rebased;
   if (saving) saveStatus = t.savingToFile;
+
+  function settleSavedDraft(sourceHash: string, served?: { title: string; markdown: string }) {
+    const saved = savedDraft.current;
+    if (!saved) return;
+    savedDraft.current = null;
+    if (saved.cardKey !== cardKey || !sourceHash) return;
+    // 2026-11-22: the baseline revision already carries the saved text when the write changed no bytes, so an equal
+    // hash with matching served text confirms the save. An equal hash with different text is an unconfirmed write;
+    // the copy stays recoverable until a new revision proves it landed.
+    if (saved.sourceHash === sourceHash && served && (served.title !== saved.title || served.markdown !== saved.markdown)) return;
+    if (removeCardDraft(snapshot.source, card.id, saved.copy)) setStashed(false);
+  }
 
   useEffect(() => {
     // 2026-11-03: watcher revisions refresh reading, but never replace an open draft.
     if (editing || saving) return;
+    // 2026-11-18: the save reply can precede the catalog render. Either its new hash or the file reload can confirm the revision.
+    if (savedDraft.current && card.sourceHash !== savedDraft.current.sourceHash) settleSavedDraft(card.sourceHash);
     const controller = new AbortController();
     let active = true;
     // 2026-11-10: a Retry keeps the failure notice (and its focused button) until the new answer arrives.
@@ -225,12 +273,15 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
     }, delayMs);
     fetchCardContent(card.id, snapshot.source, controller.signal).then(result => {
       if (active) {
+        settleSavedDraft(result.sourceHash, { title: result.title, markdown: result.markdown });
         setResource({ key: resourceKey, content: result, loading: false, slow: false, failure: null });
         setSubmittedContent(null);
       }
     }).catch((failure: unknown) => {
-      if (active && !controller.signal.aborted) setResource({ key: resourceKey, content: null, loading: false, slow: false,
-        failure: failure instanceof Error ? failure : new Error(String(failure)) });
+      if (active && !controller.signal.aborted) {
+        savedDraft.current = null;
+        setResource({ key: resourceKey, content: null, loading: false, slow: false, failure: failure instanceof Error ? failure : new Error(String(failure)) });
+      }
     }).finally(() => window.clearTimeout(timer));
     return () => { active = false; window.clearTimeout(timer); controller.abort(); };
   }, [resourceKey, card.id, snapshot.source, editing, saving, loadAttempt]);
@@ -244,6 +295,28 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   const editOnFocusEntry = useRef(false);
   const wasFocusMode = useRef(focusMode);
   const wasEditing = useRef(editing);
+  const cursor = useRef<{ key: string; mode: boolean; start: number; end: number; direction: HTMLTextAreaElement['selectionDirection']; top: number } | null>(null);
+  // 2026-12-07: where a newly opened text box puts its caret; autofocus alone leaves it at the start of the title.
+  const caretOnOpen = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const field = editing && shell.current?.querySelector<HTMLTextAreaElement>('.card-edit-text');
+    const saved = cursor.current; cursor.current = null;
+    if (!field) return;
+    const caret = caretOnOpen.current; caretOnOpen.current = null;
+    // 2026-11-26: Focus Mode replaces the textarea, not the draft. Restore the selection after the new field's autofocus.
+    if (saved?.key === cardKey && saved.mode !== focusMode) {
+      field.setSelectionRange(saved.start, saved.end, saved.direction); field.scrollTop = saved.top;
+    } else if (caret !== null) {
+      field.setSelectionRange(caret, caret);
+    }
+    let top = field.scrollTop;
+    const rememberTop = () => { top = field.scrollTop; };
+    field.addEventListener('scroll', rememberTop);
+    return () => {
+      field.removeEventListener('scroll', rememberTop);
+      cursor.current = { key: cardKey, mode: focusMode, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection, top };
+    };
+  }, [cardKey, editing, focusMode, shell]);
   useLayoutEffect(() => { editOnFocusEntry.current = focusMode; }, [focusMode]);
   useLayoutEffect(() => {
     if (!focusMode || !editOnFocusEntry.current || loading) return;
@@ -267,22 +340,44 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
 
   useEffect(() => {
     if (!revisionChanged) return;
-    setConflict(true);
     const controller = new AbortController();
-    fetchCardContent(card.id, snapshot.source, controller.signal).then(setCurrentContent).catch(() => {
-      if (!controller.signal.aborted) setNotice(textNow(text).conflictLoadFailed);
+    // 2026-11-16: a newer revision can abort this request after it resolved; a stale answer must not become the
+    // conflict's «current text» (the catch branch already refuses aborted results).
+    fetchCardContent(card.id, snapshot.source, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const draftBase = baseline.current;
+      // 2026-12-07: another writer changed only the frontmatter (state, owner); the draft moves onto the new revision,
+      // and the write stays guarded by its hash.
+      if (draftBase && result.title === draftBase.title && result.markdown === draftBase.markdown) {
+        baseline.current = { ...result, manifestHash: latestRevision.current.manifestHash };
+        setContent(result);
+        setCurrentContent(shown => shown && result);
+        setConflict(false);
+        return;
+      }
+      setConflict(true);
+      setCurrentContent(result);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setConflict(true);
+      setNotice(textNow(text).conflictLoadFailed);
     });
     return () => controller.abort();
   }, [revisionChanged, card.id, card.sourceHash, snapshot.source]);
 
-  function startEditing() {
+  function startEditing(caretAt?: (draft: string, bodyStart: number) => number) {
     if (loadFailure || !writable || pending || saving || inFlight.current || blocked) return;
     // 2026-11-10: accept the intent immediately, but never build a write baseline from the catalog or another card.
     if (loading) { setEditRequest(cardKey); return; }
     if (!content) return;
     if (stashed) { continueEditing(); return; }
     baseline.current = { ...content, manifestHash: catalog.manifestHash };
-    setDraft(composeDraft(content.title, content.markdown));
+    const opened = composeDraft(content.title, content.markdown);
+    // 2026-12-07: the text box holds every line break as one character whatever the file uses, and the caret is
+    // counted in that text; counted in a file with two-character line breaks it landed a line or more too far.
+    const field = opened.replace(/\r\n?/gu, '\n');
+    caretOnOpen.current = caretAt?.(field, field.length - content.markdown.replace(/\r\n?/gu, '\n').length) ?? null;
+    setDraft(opened);
     setCurrentContent(null);
     setConflict(false);
     setNotice('');
@@ -293,7 +388,9 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
     if (event.defaultPrevented || event.button !== 0 || event.detail > 1) return;
     if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, label, summary, audio, video, [role="button"], [contenteditable]')) return;
     if (window.getSelection()?.isCollapsed === false) return;
-    startEditing();
+    const reading = event.currentTarget;
+    const clicked = event.target;
+    startEditing((opened, bodyStart) => caretAfterBlock(clicked, reading, opened, bodyStart) ?? opened.length);
   }
 
   function setContent(content: CardContent) {
@@ -301,6 +398,7 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   }
 
   function finishEditing() {
+    resumedDraft.current = null;
     baseline.current = null;
     setEditing(false);
     setConflict(false);
@@ -314,6 +412,10 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
     if (contentDirty && base && notice !== t.draftNotKept) {
       if (!writeCardDraft(snapshot.source, card.id, { draft, baseline: base })) { setNotice(t.draftNotKept); return; }
       setStashed(true);
+    } else if (resumedDraft.current) {
+      // 2026-11-22: a resumed copy the person left at the file text (or discarded with the second Cancel after the
+      // browser refused to keep it) must not survive behind the unsaved-changes banner.
+      if (removeCardDraft(snapshot.source, card.id, resumedDraft.current)) setStashed(false);
     }
     // Discard optimistic checkbox content even if reloading the source later fails.
     if (base) setContent({ cardId: base.cardId, title: base.title, markdown: base.markdown, sourceHash: base.sourceHash });
@@ -331,20 +433,18 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
     const stored = readCardDraft(snapshot.source, card.id);
     if (!stored) { setStashed(false); return; }
     if (loading || !writable || pending || saving || inFlight.current || blocked) return;
-    // The draft keeps its own base revision: a file changed meanwhile opens as the usual content conflict.
+    // 2026-11-18: resuming is not a file write; a reload still needs this copy and its original conflict baseline.
+    resumedDraft.current = stored;
     baseline.current = stored.baseline;
     setDraft(stored.draft);
     setCurrentContent(null);
     setConflict(false);
     setNotice('');
     setEditing(true);
-    removeCardDraft(snapshot.source, card.id);
-    setStashed(false);
   }
 
   function discardDraft() {
-    removeCardDraft(snapshot.source, card.id);
-    setStashed(false);
+    if (removeCardDraft(snapshot.source, card.id)) setStashed(false);
   }
 
   function leaveFocusMode() {
@@ -362,7 +462,7 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
       setContent(latest);
       setCurrentContent(latest);
       setConflict(false);
-      setNotice(t.rebased);
+      setNotice('');
     } catch {
       setNotice(t.rebaseFailed);
     }
@@ -371,12 +471,19 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   async function save() {
     const base = baseline.current;
     if (!editing || !base || !writable || pending || saving || inFlight.current || hasConflict) return;
+    if (revisionUnchecked) { setSaveQueued(true); return; }
     inFlight.current = true;
     const { title: draftTitle, markdown: draftMarkdown } = splitDraft(draft, base.markdown);
-    if (!draftTitle) { setNotice(t.titleRequired); inFlight.current = false; return; }
+    if (!draftTitle) { inFlight.current = false; return; }
     if (draftTitle.length > 1000 || draftMarkdown.length > 200000) { setNotice(t.tooLong); inFlight.current = false; return; }
     await persistContent(base, draftTitle, draftMarkdown);
   }
+
+  useEffect(() => {
+    if (!saveQueued || revisionUnchecked) return;
+    setSaveQueued(false);
+    void save();
+  }, [saveQueued, revisionUnchecked]);
 
   async function toggleTask(itemOffset: number, checked: boolean) {
     if (!content || editing || loading || loadFailure || !writable || pending || saving || inFlight.current || blocked) return;
@@ -401,6 +508,14 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
       const saved = await onEdit({ action: 'update-card-content', cardId: card.id, title: draftTitle,
         markdown: draftMarkdown, sourceHash: base.sourceHash, manifestHash: base.manifestHash });
       if (saved) {
+        // 2026-11-22: when the saved text matches its baseline, the confirmed write changed no bytes and the server
+        // keeps the old revision, so the deferred reload would never confirm it; drop the resumed copy right away.
+        // A differing text stays deferred until the reload confirms the new revision.
+        if (resumedDraft.current && draft === composeDraft(base.title, base.markdown)) {
+          if (removeCardDraft(snapshot.source, card.id, resumedDraft.current)) setStashed(false);
+        } else if (resumedDraft.current) {
+          savedDraft.current = { cardKey, sourceHash: base.sourceHash, title: draftTitle, markdown: draftMarkdown, copy: resumedDraft.current };
+        }
         finishEditing();
         // Only closing the full editor returns to Edit; saving a reading-mode checklist keeps its own focus.
         if (returnToEdit && !focusMode) returnFocusToEdit.current = true;
@@ -408,9 +523,10 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
         setSubmittedContent(null);
         // 2026-11-03: a failed quick checkbox edit becomes an explicit draft instead of disappearing.
         setEditing(true);
-        const latest = latestRevision.current;
-        if (latest.sourceHash !== base.sourceHash) setConflict(true);
-        else setNotice(t.notConfirmed);
+        // 2026-12-07: a write refused for a new revision is repeated once the draft has moved onto it; a changed title
+        // or body turns into the conflict instead.
+        if (latestRevision.current.sourceHash === base.sourceHash) setNotice(t.notConfirmed);
+        else setSaveQueued(true);
       }
     } catch {
       setSubmittedContent(null);
@@ -436,12 +552,12 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
   // 2026-11-10: at rest the file is simply saved, so that state is a quiet icon with its words for tooltips and screen
   // readers; loading, saving, an unsaved text or a browser draft say so in words.
   const calmStatus = saveStatus === t.savedToFile;
-  const readingFooter = <footer className="card-content-reading-footer">
+  const readingFooter = <footer className="card-content-reading-footer" data-reserve={t.loading}>
     <CatalogReferenceLink kind="c" id={card.id} source={snapshot.source} />
-    {saveStatus && <span className={'card-content-save-status' + (calmStatus ? ' is-calm' : '')} role="status" title={saveStatus}>
-      {calmStatus ? <><FileCheck2 size={14} aria-hidden="true" /><span className="visually-hidden">{saveStatus}</span></> : saveStatus}</span>}
+    <span className={'card-content-save-status' + (calmStatus ? ' is-calm' : '')} role="status" title={saveStatus || undefined}>
+      {calmStatus ? <><FileCheck2 size={14} aria-hidden="true" /><span className="visually-hidden">{saveStatus}</span></> : saveStatus}</span>
     <div className="card-content-reading-actions">{footerActions}
-      {writable && <Button ref={editButtonRef} type="button" size="sm" className="card-content-edit-action" aria-label={t.editCard} disabled={editDisabled} onClick={startEditing}><Pencil size={14} />{t.edit}</Button>}
+      {writable && <Button ref={editButtonRef} type="button" size="sm" className="card-content-edit-action" aria-label={t.editCard} disabled={editDisabled} onClick={() => startEditing()}><Pencil size={14} />{t.edit}</Button>}
     </div>
   </footer>;
   const comparison = currentContent ?? fallbackContent;
@@ -452,10 +568,10 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
         <p>{t.browserDraft}</p>
         <div className="card-draft-banner-actions">
           <Button type="button" size="sm" disabled={loading || !writable || pending || saving || blocked} onClick={continueEditing}><Play size={14} aria-hidden="true" />{t.continueEditing}</Button>
-          <Button type="button" size="sm" disabled={pending || saving} onClick={discardDraft}><Trash2 size={14} aria-hidden="true" />{t.discardChanges}</Button>
+          <Button type="button" variant="ghost" size="sm" title={t.deleteDraftHint} disabled={pending || saving} onClick={discardDraft}><Trash2 size={14} aria-hidden="true" />{t.deleteDraft}</Button>
         </div>
       </section>}
-      <div className="card-content-heading"><h2 className="card-preview-title" ref={headingRef} tabIndex={-1}>{writable && !loadFailure ? <button type="button" className="card-title-edit" disabled={pending || saving || blocked} onClick={startEditing} title={t.editTitle}><TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{shownContent.title}</button> : <><TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{shownContent.title}</>}</h2>
+      <div className="card-content-heading"><h2 className="card-preview-title" ref={headingRef} tabIndex={-1}>{writable && !loadFailure ? <button type="button" className="card-title-edit" disabled={pending || saving || blocked} onClick={() => startEditing(opened => opened.indexOf('\n'))} title={t.editTitle}><TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{shownContent.title}</button> : <><TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{shownContent.title}</>}</h2>
         {!focusMode && titleActions}
       </div>
       {!writable && !card.deleted && <p className="card-content-readonly">{cardReadOnlyDescription(snapshot)}</p>}
@@ -465,7 +581,7 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
         <Button type="button" variant="outline" size="sm" onClick={() => setLoadAttempt(attempt => attempt + 1)}><RefreshCw size={14} />{t.retry}</Button>
       </div>}
       <div className="card-preview-document" onClick={editFromBody}>
-        {readingMarkdown.trim() ? <Markdown projectTags={catalog.projectTags} rawMarkdown={readingMarkdown} tree={tree} source={snapshot.source} path={card.path} members={catalog.members} showChecklistCount
+        {tree.children.length > 0 ? <Markdown projectTags={catalog.projectTags} rawMarkdown={readingMarkdown} tree={tree} source={snapshot.source} path={card.path} members={catalog.members} showChecklistCount
           cards={catalog.cards} onOpenCard={onOpenCard}
           onTaskToggle={content && writable && !loadFailure ? (offset, checked) => void toggleTask(offset, checked) : undefined}
           taskToggleDisabled={loading || pending || saving || blocked} /> : <p className="card-content-empty">{t.empty}</p>}
@@ -476,15 +592,14 @@ export function CardContentEditor({ card, catalog, snapshot, writable, pending, 
     </>}
     {editing && <CardEditForm draft={draft} onDraftChange={setDraft} catalog={catalog} source={snapshot.source} path={card.path} cardId={card.id}
       writable={writable} busy={pending || saving} saving={saving} blocked={hasConflict} hintActions={focusMode ? undefined : titleActions} notice={notice}
-      saveLabel={notice === t.rebased ? t.saveMyText : undefined} footerTarget={focusMode ? undefined : footerTarget}
-       onSave={() => void save()} onCancel={() => void cancelEditing()}>
-       {saveStatus && <p className="card-content-save-status" role="status">{saveStatus}</p>}
+      comparisonLabel={hasConflict ? t.yourDraft : undefined} saveLabel={replacingFileText ? t.saveMyText : undefined} footerTarget={focusMode ? undefined : footerTarget}
+      onSave={() => void save()} onCancel={() => void cancelEditing()}>
+      {!hasConflict && saveStatus && <p className="card-content-save-status" role="status">{saveStatus}</p>}
       {hasConflict && <section className="card-content-conflict" aria-label={t.conflict}>
         <p role="alert">{t.conflictDescription}</p>
-        <div className="card-content-conflict-columns">
-          <section><h3>{t.yourDraft}</h3><pre>{draft}</pre></section>
-          <section><h3>{t.currentText}</h3><pre>{comparison.title + '\n\n' + comparison.markdown}</pre></section>
-        </div>
+        <details><summary>{t.currentText}</summary>
+          <textarea readOnly rows={5} aria-label={t.currentText} value={composeDraft(comparison.title, comparison.markdown)} />
+        </details>
         <div className="card-content-conflict-actions"><Button type="button" variant="outline" size="sm" disabled={pending || saving} onClick={() => void rebase()}><RefreshCw size={14} />{t.useCurrentBase}</Button></div>
       </section>}
     </CardEditForm>}

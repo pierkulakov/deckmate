@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isAlias, isMap, isScalar, parseDocument, stringify, visit, type YAMLMap } from 'yaml';
+import { isMap, isScalar, parseDocument, stringify, type YAMLMap } from 'yaml';
 import { sanitizeTagSvg, validateProjectTag, type ProjectTag } from '../src/project-tags.ts';
 import type { FormatLanguage } from '../src/format-vocabulary.ts';
 import { createManagedMarkdown, readProjectMarkdown, replaceProjectMarkdown } from './native-cards.ts';
 import { projectLanguage } from './project-language.ts';
 import { defineText, serverText, serverLang } from './i18n.ts';
+import { parseYamlFrontMatter } from './yaml-front-matter.ts';
 
 const tagText = defineText({
   sizeLimit: "The tag registry is larger than 4 MB.",
@@ -50,20 +51,17 @@ function record(value: unknown): value is Record<string, unknown> { return Boole
 
 function parseTags(bytes: Buffer) {
   if (bytes.length > 4 * 1024 * 1024) throw new Error(serverText(tagText).sizeLimit);
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  const match = /^(?:\uFEFF)?---(\r?\n)([\s\S]*?)^---[ \t]*(?:\r?\n|$)/mu.exec(text);
-  if (!match || match.index !== 0) throw new Error(serverText(tagText).yamlHeader);
-  const document = parseDocument(match[2]);
-  if (document.errors.length || !isMap(document.contents)) throw new Error(serverText(tagText).invalidYaml);
-  visit(document, (_key, node) => { if (isAlias(node)) throw new Error(serverText(tagText).noAliases); });
+  const { document, ...source } = parseYamlFrontMatter(bytes, {
+    file: projectTagsPath, headerError: serverText(tagText).yamlHeader, yamlError: serverText(tagText).invalidYaml,
+    aliases: 'reject', aliasError: serverText(tagText).noAliases,
+  });
   const metadata: unknown = document.toJS({ maxAliasCount: 0 });
   if (!record(metadata) || metadata.schema !== 1 || !record(metadata.tags) || Object.keys(metadata.tags).length > 1000) throw new Error(serverText(tagText).schema);
   const tags = Object.entries(metadata.tags).map(([name, properties]) => {
     if (!record(properties) || Object.keys(properties).some(key => !['color', 'emoji', 'iconSvg', 'cardId'].includes(key))) throw new Error(serverText(tagText).properties);
     return validateProjectTag({ name, ...properties }, serverLang());
   });
-  const yamlStart = text.indexOf('\n') + 1;
-  return { tags, text, yaml: match[2], yamlStart, yamlEnd: yamlStart + match[2].length, newline: match[1] };
+  return { tags, ...source };
 }
 async function readBytes(root: string) {
   try { return await readProjectMarkdown(root, projectTagsPath); }

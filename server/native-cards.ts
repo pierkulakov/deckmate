@@ -1,4 +1,5 @@
 import { defineText, serverText, serverLang } from './i18n.ts';
+import { assertNoGitMergeConflict, GitMergeConflictError } from './git-merge-conflict.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, readdir, realpath, unlink } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
@@ -79,7 +80,7 @@ const messages = defineText({
   markdownCleanupFailed: "Не удалось безопасно убрать временный Markdown-файл.",
   invalidCardMetadata: "Некорректные метаданные или UUID карточки.",
   invalidCardHeader: "Некорректная YAML-шапка карточки или ID не совпадает с именем файла.",
-  heroCannotBeChild: "Hero не может быть подкарточкой.",
+  heroCannotBeChild: "Hero не может быть Sub Card.",
   nonTaskState: "У документа нет состояния; Hero можно только отметить выполненной.",
   invalidCardIteration: "Некорректный номер итерации карточки.",
   invalidCardDependencies: "Некорректный список зависимостей карточки.",
@@ -250,9 +251,11 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parseManaged(bytes: Buffer): ManagedMarkdownFile & { yamlRange: ByteRange; newline: string } {
+function parseManaged(bytes: Buffer, cardPath?: string): ManagedMarkdownFile & { yamlRange: ByteRange; newline: string } {
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const match = /^(?:\uFEFF)?---(\r?\n)([\s\S]*?)^---[ \t]*(?:\r?\n|$)/mu.exec(text);
+  // 2026-11-22: a native card's body can quote a conflict as an example without corrupting its metadata.
+  if (cardPath) assertNoGitMergeConflict(text, cardPath, match?.index === 0 ? match[0].length : text.length);
   if (!match || match.index !== 0) throw new Error(serverText(messages).managedHeaderMissing);
   const metadata: unknown = parse(match[2]);
   if (!record(metadata)) throw new Error(serverText(messages).headerObjectRequired);
@@ -282,7 +285,10 @@ export async function readManagedMarkdown(root: string, relativePath: string): P
   const target = checkedPath(relativePath);
   const guard = await readingGuard(root, target.directory);
   if (!guard) return null;
-  try { return parseManaged(await readBytesOnce(guard, path.join(guard.root, relativePath))); }
+  try {
+    const bytes = await readBytesOnce(guard, path.join(guard.root, relativePath));
+    return parseManaged(bytes, target.directory === 'cards' ? relativePath : undefined);
+  }
   catch (error) { if (missing(error)) return null; throw error; }
 }
 
@@ -462,11 +468,12 @@ export async function readNativeCards(root: string, selectedPaths?: readonly str
       const prior = previousFiles.get(relativePath);
       const file = prior?.fileHash === fileHash ? prior
         : parseCached('native-card', JSON.stringify([relativePath, fileHash]), bytes.length,
-          () => nativeFile(relativePath, parseManaged(bytes)));
+          () => nativeFile(relativePath, parseManaged(bytes, relativePath)));
       return { file };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return selectedPaths === undefined
         ? { warning: relativePath + serverText(messages).fileDisappeared } : null;
+      if (error instanceof GitMergeConflictError) return { warning: error.message };
       return { warning: relativePath + ': ' + (error instanceof Error ? error.message : String(error)) };
     }
   }));
@@ -722,6 +729,70 @@ export async function editNativeCardProperties(root: string, cardId: string, sou
   return true;
 }
 
+/** Length of the CRLF, LF or lone CR that starts at index, or 0. */
+function lineBreakAt(text: string, index: number): number {
+  if (text[index] === '\r') return text[index + 1] === '\n' ? 2 : 1;
+  return text[index] === '\n' ? 1 : 0;
+}
+
+/** Length of the CRLF, LF or lone CR that ends at index, or 0. */
+function lineBreakEndingAt(text: string, index: number): number {
+  if (text[index - 1] === '\n') return text[index - 2] === '\r' ? 2 : 1;
+  return text[index - 1] === '\r' ? 1 : 0;
+}
+
+/** Ends of the common start of both texts, where any line break equals any other. */
+function sharedPrefix(previous: string, next: string): [number, number] {
+  let previousIndex = 0;
+  let nextIndex = 0;
+  while (previousIndex < previous.length && nextIndex < next.length) {
+    const previousBreak = lineBreakAt(previous, previousIndex);
+    const nextBreak = lineBreakAt(next, nextIndex);
+    if (Boolean(previousBreak) !== Boolean(nextBreak)) break;
+    if (!previousBreak && previous[previousIndex] !== next[nextIndex]) break;
+    previousIndex += previousBreak || 1;
+    nextIndex += nextBreak || 1;
+  }
+  return [previousIndex, nextIndex];
+}
+
+/** Starts of the common end of both texts that does not reach back into the shared prefix. */
+function sharedSuffix(previous: string, next: string, previousFloor: number, nextFloor: number): [number, number] {
+  let previousIndex = previous.length;
+  let nextIndex = next.length;
+  while (previousIndex > previousFloor && nextIndex > nextFloor) {
+    const previousBreak = lineBreakEndingAt(previous, previousIndex);
+    const nextBreak = lineBreakEndingAt(next, nextIndex);
+    if (Boolean(previousBreak) !== Boolean(nextBreak)) break;
+    if (!previousBreak && previous[previousIndex - 1] !== next[nextIndex - 1]) break;
+    if (previousIndex - (previousBreak || 1) < previousFloor || nextIndex - (nextBreak || 1) < nextFloor) break;
+    previousIndex -= previousBreak || 1;
+    nextIndex -= nextBreak || 1;
+  }
+  return [previousIndex, nextIndex];
+}
+
+/** 2026-11-16: native and legacy body edits must share the same unchanged-byte and CRLF boundaries. */
+export function replacementBody(bytes: Buffer, range: ByteRange, markdown: string, newline: string, preserveBodyNewlines: boolean): Buffer {
+  const original = bytes.subarray(range.start, range.end);
+  const previous = original.toString('utf8');
+  if (markdown === previous) return original;
+  let body = markdown;
+  if (!preserveBodyNewlines) {
+    // 2026-12-07: an editor sends LF for every line, so a line break of any kind matches the old one
+    // and the unchanged lines around the edit keep their own bytes, mixed endings included.
+    const [keptStart, start] = sharedPrefix(previous, markdown);
+    const [previousEnd, end] = sharedSuffix(previous, markdown, keptStart, start);
+    const written = markdown.slice(start, end).replace(/\r\n|\r|\n/gu, newline);
+    // A kept lone CR followed by an LF would read as one line break where the text has two; that break is written anew.
+    const fuses = previous[keptStart - 1] === '\r' && (written + previous.slice(previousEnd)).startsWith('\n');
+    body = previous.slice(0, fuses ? keptStart - 1 : keptStart) + (fuses ? newline : '') + written + previous.slice(previousEnd);
+  }
+  // 2026-11-16: a following heading belongs to another card and must always start on its own line.
+  if (range.end < bytes.length && body && !/[\r\n]$/u.test(body)) body += newline;
+  return Buffer.from(body);
+}
+
 /**
  * Replace a native card's title scalar in YAML and only bodyRange for its body.
  * Return true if the file was rewritten.
@@ -739,8 +810,7 @@ export async function editNativeCardContent(root: string, cardId: string, source
   }
   if (changes.markdown !== undefined && changes.markdown !== existing.markdown) {
     const bodyNewline = existing.markdown.includes('\r\n') ? '\r\n' : parsed.newline;
-    const body = changes.markdown.replace(/\r\n|\r|\n/gu, bodyNewline);
-    const bodyBytes = Buffer.from(body);
+    const bodyBytes = replacementBody(existing.bytes, parsed.bodyRange, changes.markdown, bodyNewline, false);
     if (!bodyBytes.equals(existing.bytes.subarray(parsed.bodyRange.start))) {
       // 2026-11-03: a title replacement changes the UTF-8 length of the YAML header.
       const currentBodyStart = parseManaged(bytes).bodyRange.start;

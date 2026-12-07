@@ -2,7 +2,7 @@
 name: deckmate
 description: "Use when a person asks to start or profile a Deckmate project, plan cards or milestones, work or ask about a card, review or audit results, organize the board, analyze a game or software area, write a GDD, run a Journey, run a playtest, or set up a team. Also handles /deckmate start | profile | plan | milestone | work | ask | review | audit | organize | analyze | gdd | journey | playtest | team."
 metadata:
-  version: "2026-11-12"
+  version: "2026-12-07"
 argument-hint: "[start · profile · plan [c-ref] · milestone · work <member|c-ref> · ask <c-ref> · review <c-ref> · audit <deck|p-ref|project> · organize [about] · analyze <area> · gdd · journey [p-ref] · playtest · team]"
 ---
 # Deckmate — router

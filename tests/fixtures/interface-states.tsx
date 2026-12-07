@@ -109,7 +109,10 @@ function render(screen: string) {
   }
   else if (screen === 'search') content = <GlobalSearch snapshot={snapshot} refreshKey={0} onOpenCard={() => {}} onOpenDeck={() => {}} />;
   else if (screen === 'notifications') content = <Notifications snapshot={state.notificationAccess ?? snapshot} refreshKey={0} onOpenCard={() => {}} />;
-  else if (screen === 'status-offline') content = <ServerStatus connection="offline" snapshot={snapshot} updatedAt={0} />;
+  // 2026-11-26: the offline chip is tested at phone width, where the app shows it in the header's own status row;
+  // only there and in the menu does the chip keep its label below 1180 px.
+  else if (screen === 'status-offline') content = <div className="phone-server-status"><ServerStatus connection="offline" snapshot={snapshot} updatedAt={0} /></div>;
+  else if (screen === 'status-reconnecting') content = <ServerStatus connection="reconnecting" snapshot={snapshot} updatedAt={0} />;
   else if (screen === 'attachments') content = <AttachmentsPanel card={card} catalog={catalog} writable onEdit={async () => true} />;
   else if (screen === 'tags') content = <DeckTagsPanel cards={[card]} pick={emptyTagPick} active onPick={() => {}} />;
   else if (screen === 'tags-empty') content = <DeckTagsPanel cards={[]} pick={emptyTagPick} active onPick={() => {}} />;

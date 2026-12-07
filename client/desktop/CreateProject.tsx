@@ -5,11 +5,11 @@ import { ReservedText } from '../ReservedText.tsx';
 
 const text = defineText({
   title: 'Create a demo project', summary: 'Deckmate will add example Markdown files and open the board in this folder:',
-  next: 'The folder must be new or empty. Start by opening a sample card; project templates and their optional samples are available later in the board’s project menu.',
+  next: 'The folder must be new or empty. Start by opening a sample card; project templates and their optional samples are available later in the board’s main menu (the Deckmate mark).',
   confirm: 'Create and open', back: 'Back',
 }, {
   title: 'Создание демо-проекта', summary: 'Deckmate добавит примеры Markdown-файлов и откроет доску в этой папке:',
-  next: 'Нужна новая или пустая папка. Начните с открытия примера карточки; шаблоны проектов и их необязательные примеры доступны затем в меню проекта на доске.',
+  next: 'Нужна новая или пустая папка. Начните с открытия примера карточки; шаблоны проектов и их необязательные примеры доступны затем в главном меню доски (значок Deckmate).',
   confirm: 'Создать и открыть', back: 'Назад',
 });
 

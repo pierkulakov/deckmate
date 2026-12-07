@@ -19,7 +19,12 @@ const text = defineText({
   exitFullScreen: 'Выйти из полного экрана',
 });
 
-// 2026-11-10: reuse Radix's Tab loop without its modal focus/pointer trap: editor menus portal into body.
+/** Below this visible height (a phone keyboard, a phone on its side) the card shell counts as short. */
+const shortShellHeight = 560;
+
+// 2026-11-18: editor popups escape the text scrollport but belong to the nearest modal's accessibility tree.
+export function cardFocusPortal(anchor: HTMLElement | null) { return anchor?.closest<HTMLElement>('.card-focus-mode') ?? undefined; }
+
 export function CardFocusMode({ title, onBack, cardLayout = false, children }: { title: string; onBack: () => void; cardLayout?: boolean; children: ReactNode }) {
   const t = useText(text);
   const layer = useRef<HTMLDivElement>(null);
@@ -44,6 +49,23 @@ export function CardFocusMode({ title, onBack, cardLayout = false, children }: {
     };
   }, []);
 
+  // 2026-12-07: a phone keyboard shrinks only the visual viewport, so the card shell ends at its bottom and Save and the
+  // text stay above the keys; a short shell lets the editor take the rows of the sheet that typing does not need.
+  useLayoutEffect(() => {
+    const shell = layer.current, visible = window.visualViewport;
+    if (!cardLayout || !shell || !visible) return;
+    const fit = () => {
+      const zoomed = visible.scale > 1.01;
+      const inset = zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - visible.height - visible.offsetTop));
+      shell.style.setProperty('--keyboard-inset', inset + 'px');
+      shell.toggleAttribute('data-short', !zoomed && visible.height < shortShellHeight);
+    };
+    fit();
+    visible.addEventListener('resize', fit);
+    visible.addEventListener('scroll', fit);
+    return () => { visible.removeEventListener('resize', fit); visible.removeEventListener('scroll', fit); };
+  }, [cardLayout]);
+
   useEffect(() => {
     const update = () => setFullScreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', update);
@@ -65,14 +87,13 @@ export function CardFocusMode({ title, onBack, cardLayout = false, children }: {
 
   function toggleFullScreen() {
     if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return; }
-    // The document, not this layer, goes full screen: the editor menus live outside the layer.
     enteredFullScreen.current = true;
     void document.documentElement.requestFullscreen().catch(() => { enteredFullScreen.current = false; });
   }
 
   const fullScreenLabel = fullScreen ? t.exitFullScreen : t.fullScreen;
   return createPortal(<FocusScope asChild loop onMountAutoFocus={event => {
-    const editor = layer.current?.querySelector<HTMLElement>('textarea:not(:disabled), [contenteditable="true"], .card-title-edit:not(:disabled)');
+    const editor = layer.current?.querySelector<HTMLElement>('textarea:not(:disabled, [readonly]), [contenteditable="true"], .card-title-edit:not(:disabled)');
     if (editor) { event.preventDefault(); moveFocus(editor, { preventScroll: true }); }
   }} onUnmountAutoFocus={event => {
     event.preventDefault();

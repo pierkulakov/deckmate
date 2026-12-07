@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiFailure, DataSource, WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 import { createRefreshBatch } from './refresh-batch.ts';
-import { affectsCatalog, catalogStore, invalidateCatalogs, prepareCatalogSession, releaseCatalogSession } from './catalog-store.ts';
+import { activityJournalPath, affectsCatalog, catalogStore, invalidateCatalogs, prepareCatalogSession } from './catalog-store.ts';
 import { defineText, textNow, useLang, useText } from './i18n.ts';
+import { fenceProjectPulse, invalidateProjectPulse } from './pulse-cache.ts';
 import { publishWorkspaceFileChange } from './workspace-file-events.ts';
 
 const text = defineText({
@@ -17,26 +18,54 @@ export type ConnectionState = 'live' | 'reconnecting' | 'offline';
 const offlineAfterMs = 8000;
 type WorkspaceFailure = ApiFailure & { textKey?: keyof typeof text.en };
 
+// 2026-11-26: the project pulse also reads the activity journal, and a journal write keeps the catalog revision.
+// After a read that can miss such writes, an unchanged indexedAt refreshes the pulse; a new one already refetched it.
+async function readWithPulse(source: DataSource, read: () => Promise<unknown>) {
+  const indexedAt = catalogStore(source).getSnapshot().catalog?.indexedAt;
+  await read();
+  if (catalogStore(source).getSnapshot().catalog?.indexedAt === indexedAt) invalidateProjectPulse(source);
+}
+
+function connectionStatus() {
+  let value: ConnectionState = 'reconnecting';
+  const listeners = new Set<() => void>();
+  return {
+    read: () => value,
+    subscribe: (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify); }; },
+    set(next: ConnectionState) {
+      if (value === next) return;
+      value = next;
+      listeners.forEach(notify => notify());
+    },
+  };
+}
+
 export function useWorkspace() {
   const lang = useLang();
   const t = useText(text);
   const previousLang = useRef(lang);
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
-  const [source, setSource] = useState<DataSource>(() => new URLSearchParams(location.search).get('catalogSource') === 'live' ? 'live' : 'sandbox');
+  const [source, selectSource] = useState<DataSource>(() => new URLSearchParams(location.search).get('catalogSource') === 'live' ? 'live' : 'sandbox');
   const [failure, setFailure] = useState<WorkspaceFailure | null>(null);
   const [stoppedWatchers, setStoppedWatchers] = useState<Partial<Record<DataSource, boolean>>>({});
-  const [connection, setConnection] = useState<ConnectionState>('reconnecting');
+  const [connection] = useState(connectionStatus);
   const [sessionToken, setSessionToken] = useState<string>();
   const [updatedAt, setUpdatedAt] = useState(0);
-  const [eventLatency, setEventLatency] = useState(0);
+  const shell = useRef<HTMLDivElement>(null);
   const token = useRef('');
   const generation = useRef(0);
   const currentSource = useRef(source);
-  currentSource.current = source;
+  const setSource = useCallback((next: DataSource) => {
+    if (currentSource.current === next) return;
+    // 2026-11-26: the new source and its empty snapshot must land together; even one stale commit can mount writable controls.
+    currentSource.current = next;
+    generation.current++;
+    setFailure(null); setSnapshot(null); selectSource(next);
+  }, []);
 
   // Card edits go through useCatalog (/api/catalog); this hook only reads snapshots and handles
   // WebSocket updates. The Docs tab and its /api/block and /api/status routes were removed (2026-11-04).
-  const refresh = useCallback(async (selected: DataSource, detectedAt?: number) => {
+  const refresh = useCallback(async (selected: DataSource, notify = true) => {
     const requestGeneration = ++generation.current;
     try {
       const response = await fetch(`/api/snapshot?source=${selected}`, { cache: 'no-store' });
@@ -56,16 +85,17 @@ export function useWorkspace() {
       token.current = data.token;
       prepareCatalogSession(data.token);
       setSessionToken(data.token);
-      setSnapshot(data); setUpdatedAt(previous => Math.max(Date.now(), previous + 1));
+      setSnapshot(data);
+      if (notify) setUpdatedAt(previous => Math.max(Date.now(), previous + 1));
       setFailure(null);
-      if (detectedAt) requestAnimationFrame(() => setEventLatency(Date.now() - detectedAt));
     } catch (error) {
       if (requestGeneration === generation.current && selected === currentSource.current) setFailure(normalizeFailure(error));
     }
-  }, []);
+  }, [setSource]);
 
   useEffect(() => {
-    setFailure(null); setSnapshot(null); void refresh(source);
+    void refresh(source);
+    void catalogStore(source).load();
     return () => { generation.current += 1; };
   }, [source, refresh]);
   useEffect(() => {
@@ -83,21 +113,28 @@ export function useWorkspace() {
     let reconnecting = false;
     let catalogChanged = false;
     let snapshotChanged = false;
+    let journalChanged = false;
     const changedFiles = createRefreshBatch((selected, detectedAt) => {
       const needsCatalog = catalogChanged;
       const needsSnapshot = snapshotChanged;
+      const needsPulse = journalChanged;
       catalogChanged = false;
       snapshotChanged = false;
-      if (disposed || selected !== currentSource.current) return;
+      journalChanged = false;
+      if (disposed || selected !== currentSource.current) {
+        if (needsPulse) invalidateProjectPulse(selected);
+        return;
+      }
       const store = catalogStore(selected, sessionToken);
-      void Promise.all([
+      const reads = () => Promise.all([
         needsCatalog ? store.load() : Promise.resolve(),
-        needsSnapshot ? refresh(selected) : Promise.resolve(),
-      ]).then(() => {
+        needsSnapshot ? refresh(selected, false) : Promise.resolve(),
+      ]);
+      void (needsPulse ? readWithPulse(selected, reads) : reads()).then(() => {
         if (disposed || selected !== currentSource.current) return;
         // 2026-11-05: boards, activity and notification consumers still receive every change batch.
         setUpdatedAt(previous => Math.max(Date.now(), previous + 1));
-        requestAnimationFrame(() => setEventLatency(Date.now() - detectedAt));
+        requestAnimationFrame(() => { if (!disposed && shell.current) shell.current.dataset.eventLatency = String(Date.now() - detectedAt); });
       });
     });
     function connect() {
@@ -106,14 +143,17 @@ export function useWorkspace() {
         if (disposed) return;
         clearTimeout(offlineTimer);
         offlineTimer = undefined;
-        setConnection('live');
-        releaseCatalogSession(sessionToken!);
-        // Initial consumers already share their first read. A reconnect must catch missed events.
+        connection.set('live');
+        const selected = currentSource.current;
+        // 2026-11-26: fence the speculative GET at subscription, including on the first handshake.
+        invalidateCatalogs();
+        fenceProjectPulse(selected);
+        const catalog = () => catalogStore(selected, sessionToken).load(!reconnecting);
+        // Journal writes missed while disconnected keep the catalog revision too.
+        void (reconnecting ? readWithPulse(selected, catalog) : catalog());
         if (reconnecting) {
-          publishWorkspaceFileChange({ source: currentSource.current });
-          invalidateCatalogs();
-          void catalogStore(currentSource.current, sessionToken).load();
-          void refresh(currentSource.current);
+          publishWorkspaceFileChange({ source: selected });
+          void refresh(selected);
         }
       };
       socket.onmessage = event => {
@@ -123,11 +163,13 @@ export function useWorkspace() {
           publishWorkspaceFileChange(message);
           // Invalidate before batching: switching source must not lose a queued change.
           if (affectsCatalog(message.relativePath)) catalogStore(message.source, sessionToken).invalidate();
+          const journal = !message.relativePath || activityJournalPath(message.relativePath);
           if (message.source === currentSource.current) {
             catalogChanged ||= affectsCatalog(message.relativePath);
             snapshotChanged ||= !message.relativePath || message.relativePath === 'tasks/iterations.md';
+            journalChanged ||= journal;
             changedFiles.queue(message.source, message.detectedAt);
-          }
+          } else if (journal) invalidateProjectPulse(message.source);
         }
         if (message.type === 'watcher-error') {
           setStoppedWatchers(previous => previous[message.source] ? previous : { ...previous, [message.source]: true });
@@ -141,10 +183,8 @@ export function useWorkspace() {
       socket.onclose = () => {
         if (disposed) return;
         // 2026-11-05: a short drop reads as reconnecting; only a server silent for 8 s, or stopped from the app, is offline.
-        setConnection(previous => previous === 'offline' ? 'offline' : 'reconnecting');
-        offlineTimer ??= setTimeout(() => { if (!disposed) setConnection('offline'); }, offlineAfterMs);
-        // Read-only browsing remains available if the socket is unavailable; reconnect revalidates it.
-        releaseCatalogSession(sessionToken!);
+        if (connection.read() !== 'offline') connection.set('reconnecting');
+        offlineTimer ??= setTimeout(() => { if (!disposed) connection.set('offline'); }, offlineAfterMs);
         reconnecting = true;
         invalidateCatalogs();
         // A restarted server has a new token; refresh it even if the old socket cannot authenticate.
@@ -154,22 +194,21 @@ export function useWorkspace() {
     }
     connect();
     return () => { disposed = true; clearTimeout(timer); clearTimeout(offlineTimer); changedFiles.cancel(); socket?.close(); };
-  }, [sessionToken, refresh]);
+  }, [sessionToken, refresh, connection]);
 
   async function shutdown() {
     try {
       const response = await fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-deckmate-token': token.current }, body: '{}' });
       if (!response.ok) throw await response.json();
-      setConnection('offline');
+      connection.set('offline');
       return true;
     } catch (error) { setFailure(normalizeFailure(error)); return false; }
   }
 
   return { snapshot, source, setSource, failure: failure?.textKey ? { ...failure, message: t[failure.textKey] } : failure,
-    clearFailure: () => setFailure(null), watcherStopped: Boolean(stoppedWatchers[source]), connected: connection === 'live', connection,
-    updatedAt, eventLatency, refresh: async () => {
-      await Promise.all([catalogStore(source, token.current || undefined).refresh(), refresh(source)]);
-    }, shutdown };
+    clearFailure: () => setFailure(null), watcherStopped: Boolean(stoppedWatchers[source]), connection,
+    updatedAt, shell, refresh: () => readWithPulse(source, () => Promise.all([catalogStore(source, token.current || undefined).refresh(), refresh(source)])),
+    shutdown };
 }
 
 function normalizeFailure(error: unknown): WorkspaceFailure {

@@ -1,13 +1,41 @@
-/* 2026-11-09: the stage is opaque until the cover reaches the shelf; tools never show through the departing gallery. */
-.deck-transition-layer { position: fixed; z-index: 25; overflow: hidden; pointer-events: none; background: var(--ground); }
+/* 2026-11-26: the stage stays opaque over the moving row; the last fifth of travel uncovers the tools below the shelf. */
+.deck-transition-layer { position: fixed; z-index: 41; overflow: hidden; contain: strict; background: var(--ground); }
+.deck-view[data-transition-pending] { opacity: 0; }
+/* 2026-11-26: the section column and divider share the reader's height. The grid never consumes it;
+   stop that inherited custom-property change at the grid boundary instead of restyling every tile. */
+.catalog-results-body { --preview-height: initial; }
 .deck-transition-ghost { position: absolute; margin: 0; will-change: transform; }
+.deck-transition-live { position: fixed; z-index: 42; }
 /* 2026-11-13: page light stays in viewport coordinates while the frozen covers scale above the opaque stage. */
 .deck-transition-light { position: absolute; inset: 0; background-color: var(--canvas); background-image: var(--gallery-light); background-repeat: no-repeat; background-attachment: fixed; }
-/* The cover's shared light layer handles is-transition-hover; its settings button follows the same handoff. */
-.deck-transition-ghost .catalog-cover-item.is-transition-hover .catalog-cover-settings { opacity: 1; }
+/* 2026-11-26: the drawing carries the source opacities, even when a click interrupts a reveal. On return
+   the live gallery flies: finish its entrance without changing the name and restarting it at landing. */
+.deck-transition-layer > .deck-gallery[data-state] > .gallery-body,
+.deck-transition-layer .project-pulse :is(.project-pulse-value, .project-pulse-detail, .project-pulse-days, .project-pulse-run-bottom) { animation: none; }
+.deck-gallery:is(.deck-transition-live, [data-transition-pending])[data-state] > .gallery-body,
+.deck-gallery:is(.deck-transition-live, [data-transition-pending]) .project-pulse :is(.project-pulse-value, .project-pulse-detail, .project-pulse-days, .project-pulse-run-bottom) { animation-delay: calc(-1 * var(--motion-feedback)); }
 /* 2026-11-09: the row leaves its panel: the glass and the light on it go out while the boxes travel, so the open deck's
    shelf, which has neither, receives exactly what arrives. */
-.deck-transition-ghost .catalog-space::before { animation: deck-shelf-leave var(--motion-feedback) var(--ease-scroll) forwards; }
-/* 2026-11-10: closing uses the same frozen stage, but its panels return instead of leaving. */
-.deck-transition-ghost.is-transition-returning .catalog-space::before { animation-direction: reverse; }
-@keyframes deck-shelf-leave { to { opacity: 0; } }
+.deck-transition-ghost .catalog-space::before { opacity: var(--deck-glass-opacity, 1); }
+/* 2026-11-28: the face rides the glass fade, but lands at the shelf's tint rather than disappearing.
+   A reversed flight starts at its sampled paint; only opacity changes between the two handoffs. */
+.deck-transition-ghost .catalog-cover-item .catalog-cover-backdrop::after { opacity: var(--deck-face-opacity, 1); --deck-return-opacity: var(--shelf-neighbor-opacity); transition: none; }
+.deck-transition-ghost.is-traveling .catalog-cover-item:not(.is-transition-open) .catalog-cover-backdrop::after,
+.deck-transition-ghost.is-traveling .catalog-space::before,
+.deck-transition-ghost.is-traveling :is(.catalog-add-deck, .catalog-cover-settings, .catalog-space-heading) { animation: deck-shelf-leave var(--motion-feedback) var(--ease-scroll) forwards; }
+/* 2026-11-26: a reversed row starts with the glass already painted at the point of interruption. */
+.deck-transition-ghost.is-transition-returning .is-transition-neighbor .catalog-cover-backdrop::after { opacity: 1; --deck-return-opacity: var(--deck-face-opacity); }
+.deck-transition-ghost.is-transition-returning .is-transition-neighbor .catalog-cover-backdrop::after,
+.deck-transition-ghost.is-transition-returning .catalog-space::before,
+.deck-transition-ghost.is-transition-returning :is(.catalog-add-deck, .catalog-space-heading) { animation: deck-shelf-leave var(--motion-feedback) var(--ease-scroll) reverse both; }
+@keyframes deck-shelf-leave { to { opacity: var(--deck-return-opacity, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  /* 2026-11-18: if the preference changes while a stage exists, snap the panels to their destination.
+     Keep the stage itself visible until the navigation hands off focus and interactivity. */
+  .deck-transition-ghost { will-change: auto; }
+  .deck-transition-ghost .catalog-space::before { animation: none; opacity: 0; }
+  .deck-transition-ghost.is-transition-returning .catalog-space::before { opacity: 1; }
+  .deck-transition-ghost.is-traveling .catalog-cover-item:not(.is-transition-open) .catalog-cover-backdrop::after { animation: none; opacity: var(--shelf-neighbor-opacity); }
+  .deck-transition-ghost.is-transition-returning .is-transition-neighbor .catalog-cover-backdrop::after { animation: none; }
+}

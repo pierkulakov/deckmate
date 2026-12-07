@@ -24,11 +24,16 @@ export function EditorMediaInsert({ files, disabled, onInsert, onCancel }: {
   const t = useText(text);
   const valid = paths.every(path => path.trim() && !/[<>\r\n]/u.test(path) && !/^(?!https?:)[a-z][a-z\d+.-]*:/iu.test(path) && !path.startsWith('//'));
   return <section className="editor-media-insert" aria-label={t.section} onKeyDown={event => {
+    // 2026-11-16: Enter or Escape during IME composition commits or cancels the composition, not this dialog.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
-    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }
+    if (event.key === 'Enter') {
+      event.stopPropagation();
+      if (event.target instanceof HTMLInputElement) event.preventDefault();
+    }
   }}>
     <p>{t.help}</p>
-    {files.map((file, index) => <label key={index}>{file.name || t.image}<input autoFocus={index === 0} value={paths[index]} disabled={disabled}
+    {files.map((file, index) => <label key={index}>{file.name || t.image}<input className="control-well" autoFocus={index === 0} value={paths[index]} disabled={disabled}
       aria-label={t.path(file.name || t.image)} onChange={event => setPaths(current => current.map((path, itemIndex) => itemIndex === index ? event.target.value : path))} /></label>)}
     <div><button type="button" disabled={disabled || !valid} onClick={() => onInsert(files.map((file, index) => {
       const label = (file.name || t.image).replace(/([\\\[\]])/gu, '\\$1');

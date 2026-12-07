@@ -5,11 +5,16 @@
 .planning-popover-close { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; margin: -5px -5px -5px 0; padding: 0; cursor: pointer; }
 @media (hover: hover) { .planning-popover-close:hover:not(:disabled) { background: var(--hover); } }
 /* 2026-11-10: the shared dialog frame keeps the anchored forms and their existing columns consistent. */
-.planning-popover { position: fixed; z-index: 120; display: flex; flex-direction: column; width: min(418px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; outline: none; }
+/* 2026-11-26: the form comes out of its anchor like the other popovers. 2026-12-07: its parent keeps it in HeldLayer
+   while it closes, so it also leaves the way they do. */
+.planning-popover { position: fixed; z-index: 120; display: flex; flex-direction: column; width: min(418px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; outline: none; animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.planning-popover[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .planning-popover { animation: none; } }
 .planning-popover-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .planning-popover-body > form { display: flex; flex-direction: column; min-height: 0; }
 .planning-form-content { min-height: 0; overflow: auto; }
 .planning-popover-body .dialog-foot { flex: 0 0 auto; }
+.run-schedule-list + .dialog-foot .action-mint { width: auto; padding-inline: var(--space-3); }
 .planning-popover.is-wide { width: min(869px, calc(100vw - 32px)); }
 .planning-popover > header { flex: 0 0 auto; }
 .planning-popover > header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -43,12 +48,10 @@
 .planning-color-custom input::-webkit-color-swatch-wrapper { padding: 0; }
 .planning-color-custom input::-webkit-color-swatch { border: 0; border-radius: 2px; }
 .planning-color-custom:not(.is-selected) input::-webkit-color-swatch { opacity: 0; }
-/* Run schedule form inside the wide popover: three columns, the schedule list below. */
 .planning-popover .run-configuration-form { margin: 0; padding: 0; }
 .planning-popover .run-configuration-form > .planning-form-content > fieldset { gap: 0; }
 .planning-popover .run-form-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 48px; padding: 16px 24px 0; }
 .planning-popover .run-configuration-form .planning-form-content > :not(fieldset) { margin-left: var(--space-6); margin-right: var(--space-6); }
-.planning-popover .run-schedule-list { flex-shrink: 0; max-height: 25dvh; overflow: auto; margin: 0 var(--space-6) var(--space-4); }
 @media (max-width: 760px) {
   .planning-popover-columns, .planning-popover .run-form-columns { grid-template-columns: minmax(0, 1fr); }
 }

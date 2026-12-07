@@ -407,3 +407,16 @@ it.skipIf(process.platform !== 'win32')('retries transient manifest renames and 
   expect(await readFile(path.join(root, 'tasks/deckmate.md'), 'utf8')).toBe(renameFault.external);
   expect((await readdir(path.join(root, 'tasks'))).filter(name => name.endsWith('.tmp'))).toEqual([]);
 });
+
+it('does not blame a missing Journey on examples of a template that has none', async () => {
+  const { root } = await fixture();
+  const fixtureRoots = { templatesRoot: fixturePaths.templatesRoot, journeysRoot: fixturePaths.journeysRoot };
+  Object.assign(fixturePaths, { templatesRoot: `${process.cwd()}/assets/project-templates`, journeysRoot: `${process.cwd()}/assets/journey-templates` });
+  try {
+    for (const id of ['pet-project', 'data-ml']) {
+      const samples = (await planProjectTemplate(root, id, fixturePaths)).items.filter(item => item.kind === 'sample');
+      expect(samples.length).toBeGreaterThan(0);
+      expect(samples.every(item => item.status === 'create' && item.reason === undefined)).toBe(true);
+    }
+  } finally { Object.assign(fixturePaths, fixtureRoots); }
+});

@@ -221,6 +221,105 @@ describe.skipIf(!browserPath)('card scope views', () => {
     await until(`Boolean(document.querySelector('.deck-gallery .catalog-spaces'))`);
   });
 
+  it('preserves the title, urgent marks and one keyboard disclosure on both sides of 460px', async () => {
+    await open(browserFixtureUrl('card-scope') + '?tableRow=1&scope=all&lang=ru&layout=table');
+    const row = '.deck-table-row:has(.card-due-indicator)';
+    const button = row + ' .deck-table-disclose';
+    await until(`Boolean(document.querySelector('${button}'))`);
+    for (const width of [761, 760, 624, 461, 460, 293]) {
+      const layout = await page.callFunction(`(width, selector) => {
+        const scroller = document.querySelector('.deck-table-scroll'), row = document.querySelector(selector);
+        scroller.style.width = width + 'px';
+        const box = s => row.querySelector(s).getBoundingClientRect();
+        const title = row.querySelector('.catalog-table-title > span');
+        return { fits: scroller.scrollWidth === scroller.clientWidth && title.scrollWidth <= title.clientWidth,
+          urgent: box('.is-urgent').width > 0 && box('.is-blocked').width > 0,
+          twoLines: box('.catalog-table-title').bottom <= box('.card-family-trigger').top,
+          disclosure: box('.deck-table-disclose').width > 0 };
+      }`, width, row);
+      expect(layout, String(width)).toEqual({ fits: true, urgent: true, twoLines: width <= 760, disclosure: width <= 760 });
+    }
+    await page.evaluate(`document.querySelector('${row} .catalog-table-title').focus()`);
+    await key('Tab');
+    expect(await page.evaluate(`document.activeElement.matches('${button}')`)).toBe(true);
+    await key('Enter');
+    await until(`document.querySelector('.deck-table-facts [data-autofocus]') === document.activeElement`);
+    expect(await text('.deck-table-facts .panel-title')).toBe(await text(row + ' .catalog-table-title'));
+    expect(await text('.deck-table-facts .card-tags')).toContain('#уточнить-освещение');
+    expect(await text('.deck-table-facts .tag-badge.is-project .tag-badge-name')).toBe('production');
+    expect(await text('.deck-table-facts .deck-table-checklist')).toBe('1/2');
+    expect(await page.evaluate(`document.querySelector('.deck-table-facts .card-hand-indicator').getAttribute('aria-label')`)).toContain('слот 1');
+    expect(await page.evaluate(`document.querySelector('.deck-table-facts .is-urgent').getAttribute('aria-label')`)).toContain('просрочен');
+    await key('Escape');
+    await until(`!document.querySelector('.deck-table-facts') && document.activeElement.matches('${button}')`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-preview, .is-multi-selected'))`)).toBe(false);
+    await type('.deck-gallery-search input', 'zzzz');
+    await until(`Boolean(document.querySelector('.ui-empty-filtered'))`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-table'))`)).toBe(false);
+  });
+
+  it('selects and drags from the edges of separate touch targets in a table row', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await open(browserFixtureUrl('card-scope') + '?tableRow=1&scope=all&layout=table');
+      const row = '.deck-table-row:has(.card-due-indicator)';
+      const point = async (selector: string) => {
+        await page.evaluate(`document.querySelector('${selector}').scrollIntoView({block:'center', behavior:'instant'})`);
+        await waitForLayout(page.evaluate, selector);
+        return page.callFunction(`selector => { const r = document.querySelector(selector).getBoundingClientRect();
+          return { x: r.left + 3, y: r.top + 3, id: 1 }; }`, selector);
+      };
+      const tap = async (selector: string) => {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await point(selector)] });
+        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await until(`Boolean(document.querySelector('${row}'))`);
+      const separate = await page.callFunction(`selector => { const row = document.querySelector(selector), bounds = row.getBoundingClientRect();
+        const boxes = ['.deck-table-select label', '.card-family-trigger', '.deck-table-disclose', '.card-transfer-handle'].map(s => row.querySelector(s).getBoundingClientRect());
+        return boxes.every((a,i) => a.width >= 44 && a.height >= 44 && a.top >= bounds.top && a.bottom <= bounds.bottom &&
+          boxes.slice(i+1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); }`, row);
+      expect(separate).toBe(true);
+      await tap(row + ' .deck-table-select label');
+      await until(`document.querySelector('${row} .deck-table-check').checked`);
+      await tap(row + ' .deck-table-disclose');
+      await until(`Boolean(document.querySelector('.deck-table-facts'))`);
+      expect(await page.evaluate(`document.querySelectorAll('.deck-table-row.is-multi-selected').length`)).toBe(1);
+      await tap('.deck-table-facts button');
+      await until(`!document.querySelector('.deck-table-facts')`);
+      await tap(row + ' .deck-table-select label');
+      const start = await point(row + ' .card-transfer-handle');
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...start, x: start.x - 18 }] });
+      await until(`Boolean(document.querySelector('.card-transfer-targets'))`);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await until(`!document.querySelector('.card-transfer-targets')`);
+      expect(await page.evaluate(`Boolean(document.querySelector('.card-preview, .deck-table-row.is-multi-selected'))`)).toBe(false);
+    } finally {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await page.send('Emulation.clearDeviceMetricsOverride');
+    }
+  }, 20000);
+
+  it('names an initial catalog read failure and returns to the same scope on retry', async () => {
+    await page.evaluate(`localStorage.setItem('deckmate-language', 'en')`);
+    await page.send('Page.navigate', { url: browserFixtureUrl('decks-loading') + '?view=deck&scope=unassigned&scenario=error' });
+    await until(`window.decksLoadingTest?.requests.length === 1`);
+    await page.evaluate('decksLoadingTest.release()');
+    const recovery = '.card-scope-view .ui-error-recovery:not([hidden])';
+    await until(`Boolean(document.querySelector('.first-screen[data-state="ready"] ${recovery}'))`);
+    expect(await text(recovery + ' h2')).toBe('Couldn’t load decks and cards');
+    await click(recovery + ' summary');
+    expect(await text(recovery + ' details[open] p')).toContain('Deckmate is not responding');
+    await page.evaluate(`decksLoadingTest.beginRetry(); document.querySelector('${recovery} button').focus()`);
+    await key('Enter');
+    await until(`document.querySelector('${recovery} button')?.getAttribute('aria-disabled') === 'true'`);
+    await page.evaluate('decksLoadingTest.releaseRetry()');
+    await until(`document.querySelector('.card-scope-empty') && !document.querySelector('${recovery}')`);
+    expect(await text('.card-scope-empty h2')).toBe('Every card is in a deck');
+    expect(await page.evaluate(`new URLSearchParams(location.search).get('scope')`)).toBe('unassigned');
+  });
+
   it('opens the home pulse in the shared control row and restores all cards and focus on removal', async () => {
     await home('&theme=dark');
     await pointer('[data-pulse="started"]');
@@ -264,12 +363,12 @@ describe.skipIf(!browserPath)('card scope views', () => {
     expect(await text('.card-filter-count')).toBe('3 of 30 cards');
     expect(await page.evaluate(`new URLSearchParams(location.search).get('scope')`)).toBe('all');
     await page.evaluate('history.back()');
-    await until(`Boolean(document.querySelector('[data-pulse="review"]'))`);
+    await until(`document.querySelector('[data-pulse="review"]')?.checkVisibility()`);
     await page.evaluate('history.forward()');
     await cards(3);
     expect(await text('.card-filter-remove')).toBe('State: Review');
     await key('Escape');
-    await until(`Boolean(document.querySelector('[data-pulse="review"]'))`);
+    await until(`document.querySelector('[data-pulse="review"]')?.checkVisibility()`);
     expect(await page.evaluate(`document.activeElement?.getAttribute('data-pulse')`)).toBe('review');
     await pointer('[data-pulse="unassigned"]');
     await cards(1);
@@ -403,7 +502,8 @@ describe.skipIf(!browserPath)('card scope views', () => {
     await click('.card-preview .markdown li:last-child input[type="checkbox"]');
     await until(`document.querySelector('.card-preview-owner-shortcut').title === ${JSON.stringify(label(3))}`);
     expect(await title(medallion)).toBe(label(3));
-    await until(`!document.querySelector('.card-preview-tools button').disabled`);
+    // 2026-11-18: the checklist releases its local lock before the parent sees the clean draft; wait for deck navigation too.
+    await until(`!document.querySelector('.card-preview-tools button').disabled && !document.querySelector('.deck-action-rail button').disabled`);
     await click('.card-preview-tools button');
     await until(`!document.querySelector('.card-preview')`);
     await click(tile(2) + ' .deck-card-open');
@@ -411,7 +511,7 @@ describe.skipIf(!browserPath)('card scope views', () => {
     expect(await title('.card-preview-owner-shortcut')).toBe(lang === 'en' ? 'Owner: Maya Chen' : 'Исполнитель: Maya Chen');
     await click('.card-preview-tools button');
     await until(`!document.querySelector('.card-preview')`);
-    await click('.deck-action-rail button:first-child');
+    await click(`.deck-action-rail button[aria-label="${lang === 'en' ? 'Ordering' : 'Порядок'}"]`);
     await until(`Boolean(document.querySelector('.deck-narrow-panel [role="switch"]'))`);
     await page.evaluate(`[...document.querySelectorAll('.card-ordering .control-segmented button')].find(item => item.textContent === ${JSON.stringify(lang === 'en' ? 'Table' : 'Таблица')}).click()`);
     await until(`document.querySelectorAll('.deck-table-row').length === 4`);

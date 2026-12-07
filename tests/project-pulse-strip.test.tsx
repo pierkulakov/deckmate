@@ -88,8 +88,8 @@ describe('ProjectPulseStrip stale-while-revalidate cache', () => {
 
   it('keeps the same disclosure for empty activity, nonzero counts and a current Run', () => {
     rememberProjectPulse('sandbox', pulse(0));
-    expect(renderStrip('sandbox')).toContain('data-expanded="false"');
-    expect(renderStrip('sandbox')).toContain('project-pulse-value">0');
+    expect(renderStrip('sandbox')).toContain('No activity to show yet');
+    expect(renderStrip('sandbox')).not.toContain('Sort into decks');
     const withoutDeck = { ...pulse(0), withoutDeck: 1 };
     rememberProjectPulse('sandbox', withoutDeck);
     expect(renderStrip('sandbox')).toContain('data-pulse="unassigned"');
@@ -99,5 +99,40 @@ describe('ProjectPulseStrip stale-while-revalidate cache', () => {
     const accepted = { ...pulse(0), accepted: { days: [...Array(13).fill(0), 1], total: 1 } };
     rememberProjectPulse('sandbox', accepted);
     expect(renderStrip('sandbox')).toContain('project-pulse-accepted');
+  });
+
+  it('does not round incomplete Runs up to 100 and exposes their title and daily details', () => {
+    const accepted = { days: [...Array(12).fill(0), 2, 0], total: 2 };
+    rememberProjectPulse('sandbox', { ...pulse(1), accepted, run: { id: 'run', title: 'A very long Run title', end: '2026-11-20', done: 9999, total: 10000 } });
+    const html = renderStrip('sandbox');
+    // The Run's value, not a day bar, which may be 100% tall.
+    expect(html).toContain('99%<small>');
+    expect(html).not.toContain('100%<small>');
+    // 2026-11-29: the Run names itself in its own segment, with the whole title on hover.
+    expect(html).toContain('title="A very long Run title"');
+    expect(html).toContain('Open in Timeline');
+    // The chart keeps every day for screen readers; the disclosure lists only the days that accepted something.
+    const details = /<details[^>]*>.*?<\/details>/s.exec(html)?.[0] ?? '';
+    expect(details).toContain('Daily details');
+    expect(details).toContain('Yesterday: 2 accepted tasks');
+    expect(details).not.toContain('0 accepted tasks');
+    expect(html).not.toContain('project-pulse-run-title');
+  });
+
+  it('declines the task noun after the Run total in both languages', () => {
+    for (const [total, english, russian] of [[1, '0 of 1 task accepted', 'принято 0 из 1 задачи'], [21, '0 of 21 tasks accepted', 'принято 0 из 21 задачи'], [5, '0 of 5 tasks accepted', 'принято 0 из 5 задач']] as const) {
+      rememberProjectPulse('sandbox', { ...pulse(0), run: { id: 'run', title: 'Run', end: '2026-11-20', done: 0, total } });
+      setLang('en');
+      expect(renderStrip('sandbox')).toContain(`Run: ${english}`);
+      setLang('ru');
+      expect(renderStrip('sandbox')).toContain(`Run: ${russian}`);
+    }
+  });
+
+  it('has no daily details and no today count for a fortnight without accepted tasks', () => {
+    rememberProjectPulse('sandbox', pulse(1));
+    const html = renderStrip('sandbox');
+    expect(html).not.toContain('Daily details');
+    expect(html).not.toContain('+0 today');
   });
 });

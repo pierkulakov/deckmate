@@ -1146,6 +1146,9 @@ pub(crate) mod tests {
             &shell,
             &url("http://127.0.0.1:3141/board?deck=one")
         ));
+        let blob = url("blob:http://127.0.0.1:3141/12345678-1234-1234-1234-123456789abc");
+        assert_eq!(blob.origin(), url("http://127.0.0.1:3141").origin());
+        assert!(!window::is_server_url(&shell, &blob));
         assert!(!window::is_server_url(
             &shell,
             &url("http://localhost:3141/board")

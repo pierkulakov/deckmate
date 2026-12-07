@@ -70,9 +70,12 @@ function validTagCardId(value: unknown): value is string {
     && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// 2026-11-27: constructing a segmenter loads its break data, the largest single cost of evaluating the board's startup
+// bundle, which includes this module; the segmenter waits for the first emoji to check.
+let graphemeSegmenter: Intl.Segmenter | undefined;
 function validTagEmoji(value: unknown): value is string {
   if (typeof value !== 'string' || !value || value.length > 16) return false;
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   const segments = Array.from(graphemeSegmenter.segment(value));
   return segments.length === 1;
 }

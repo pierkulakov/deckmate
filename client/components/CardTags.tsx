@@ -4,14 +4,14 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ArrowUpRight } from 'lucide-react';
 import { tagDecoration, tagIconDataUrl, type ProjectTag } from '../../src/project-tags.ts';
 import { contrastRatio, rgbOf } from '../color-contrast.ts';
-import { defineText, useText } from '../i18n.ts';
+import { defineText, englishPlural, useText } from '../i18n.ts';
 import { DecodedImage } from './DecodedImage.tsx';
 import '../card-tags.css';
 
 const text = defineText({
   tags: 'Tags', projectTags: 'Project tags',
   tagged: (names: string) => `Tags: ${names}`,
-  more: (count: number) => `${count} more tags`,
+  more: (count: number) => `${count} more ${englishPlural(count, 'tag', 'tags')}`,
   missingCard: 'Card not found',
   projectTag: 'Project tag', outsideRegistry: 'Outside registry', tagCard: 'Tag card',
 }, {

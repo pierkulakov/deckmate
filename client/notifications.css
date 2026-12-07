@@ -1,10 +1,13 @@
 /* 2026-11-11: news owns no workspace area until its header entry is opened. One panel owns scrolling. */
 .notifications-trigger.ui-button { position: relative; width: 30px; min-width: 30px; padding: 0; }
 /* 2026-11-13: arrivals and errors occupy the control's corner without changing the header's flex widths. */
-.notifications-trigger .page-number { position: absolute; top: -3px; right: -5px; padding: 0 2px; border-radius: var(--control-radius); background: var(--chrome); font-size: 10px; line-height: 12px; }
+.notifications-trigger .page-number { position: absolute; top: -3px; right: -5px; padding: 0 2px; border-radius: var(--control-radius); background: var(--chrome); font-size: 11px; line-height: 16px; }
 .notifications-failure-mark { position: absolute; bottom: -2px; right: 0; color: var(--danger); }
+/* 2026-11-26: the panel comes out of the bell like Quick capture from its «+» and goes back the same way. */
 .notifications-panel.dialog-panel { position: fixed; z-index: 90; top: calc(var(--topbar-height, 52px) + var(--space-2)); right: var(--space-3);
-  display: flex; flex-direction: column; width: min(400px, calc(100vw - 24px)); height: min(480px, calc(100dvh - var(--topbar-height, 52px) - 24px)); max-height: calc(100dvh - var(--topbar-height, 52px) - 24px); }
+  display: flex; flex-direction: column; width: min(400px, calc(100vw - 24px)); max-height: min(480px, calc(100dvh - var(--topbar-height, 52px) - 24px));
+  animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.notifications-panel.dialog-panel[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .notifications-panel > .dialog-head { flex: 0 0 auto; }
 .notifications-body { display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* 2026-11-13: a slow revalidation must not insert a row above stacks that are already being read. */
@@ -13,17 +16,21 @@
 .notification-stack { display: flex; flex: 0 0 auto; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 
 .notification-stack-header.panel-head { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; margin: 0; color: var(--muted); }
+/* 2026-11-29: the hold and collapse controls end the row as one group and wrap together. As separate items the Russian
+   hold label left the collapse chevron alone on a second row. */
+.notification-stack-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); max-width: 100%; margin-left: auto; }
 .notification-stack-header h3 { min-width: 0; overflow-wrap: anywhere; margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; }
 .notification-stack-header > svg, .notification-stack-count, .notification-stack-hint, .notification-hold-wrap { flex-shrink: 0; }
 .notification-stack-count { min-width: 18px; padding: 1px 5px; border-radius: var(--control-radius); background: var(--hover); text-align: center; }
 .notification-stack-hint { order: 1; flex-basis: 100%; font-size: 12px; line-height: 16px; }
 
 /* The button clips its fill, so the hint bubble lives beside it in the wrapper. */
-.notification-hold-wrap { position: relative; display: inline-flex; margin-left: auto; }
+.notification-hold-wrap { position: relative; display: inline-flex; flex-wrap: wrap; gap: var(--space-1); max-width: 100%; margin-left: auto; }
+.notification-confirm { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .notification-hold.control { position: relative; overflow: hidden; height: 30px; padding: 0 9px; font: inherit; font-size: 12px; font-weight: 500; min-height: 30px; cursor: pointer; touch-action: none; user-select: none; }
 @media (hover: hover) { .notification-hold:hover:not(:disabled), .notification-collapse:hover, .notification-pill:hover { border-color: var(--muted); color: var(--ink); } }
 .notification-hold:disabled { opacity: .45; cursor: default; }
-.notification-hold-fill { position: absolute; inset: 0; background: var(--accent-soft); transform: scaleX(0); transform-origin: left center; transition: transform var(--motion-feedback) ease-out; }
+.notification-hold-fill { position: absolute; inset: 0; background: var(--accent-soft); transform: scaleX(0); transform-origin: left center; transition: transform var(--motion-feedback) var(--ease-out); }
 .notification-hold.is-holding .notification-hold-fill { transform: scaleX(1); transition: transform var(--hold-ms, 800ms) linear; }
 .notification-hold.is-holding { color: var(--ink); border-color: var(--accent); }
 .notification-hold-label { position: relative; }
@@ -33,7 +40,7 @@
 .notification-hold-hint:empty { display: none; }
 .notification-hold-hint::before { content: ''; position: absolute; bottom: 100%; right: 20px; width: 8px; height: 8px; border-top: .67px solid var(--line); border-left: .67px solid var(--line);
   background: var(--hover); transform: translateY(4px) rotate(45deg); }
-@media (prefers-reduced-motion: reduce) { .notification-hold-hint { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .notification-hold-hint, .notifications-panel.dialog-panel { animation: none; } }
 
 /* Each stack folds into a pill with its count; the choice is kept per viewer. */
 .notification-collapse.control { display: inline-grid; flex-shrink: 0; place-items: center; width: 30px; height: 30px; min-height: 30px; margin-left: auto; padding: 0; }
@@ -50,17 +57,17 @@
 .notification-stack-due .notification-stack-header > svg { color: var(--warning-ink); }
 .notification-card-head { display: grid; gap: 2px; min-width: 0; }
 .notification-card-head strong { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.notification-card-head small { color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.notification-card-head small { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
 .notification-change { display: grid; gap: 2px; padding-left: 8px; border-left: 2px solid var(--line); }
-.notification-meta { color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.notification-meta { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
 .notification-line { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .notification-line-muted { color: var(--muted); }
-.notification-more { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.notification-more { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 
 .notifications-error { margin: 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.notifications-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.notifications-note { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
 .notifications-member { display: flex; flex-direction: column; gap: var(--space-1); color: var(--muted); font-size: 12px; line-height: 16px; }
-.notifications-member select { width: 100%; min-width: 0; font-size: 14px; }
+.notifications-member select { width: 100%; min-width: 0; padding-inline: var(--space-2); font-size: 14px; }
 @media (pointer: coarse) {
   .notifications-trigger.ui-button, .notification-hold.control, .notification-collapse.control, .notification-pill.control, .notifications-close.ui-button { min-height: var(--control-target-touch, 44px); min-width: var(--control-target-touch, 44px); }
   .notification-stack-header.panel-head { gap: var(--space-2); }

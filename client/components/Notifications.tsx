@@ -1,20 +1,23 @@
 import { moveFocus } from '../focus.ts';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, CalendarClock, ChevronDown, ChevronUp, Eye, UserRound, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronDown, ChevronUp, Eye, UserRound } from 'lucide-react';
 import type { NotificationCard, NotificationStack, NotificationStackId, NotificationsView } from '../../src/notification-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { onMemberChange, rememberMember, storedMemberId } from '../current-member.ts';
-import { defineText, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, locale, russianPlural, textNow, useLang, useText } from '../i18n.ts';
 import { relativeTimeAgo } from '../relative-time.ts';
 import { stateLabel } from '../locales/common.ts';
 import { failureMessage } from '../failure-message.ts';
 import { ErrorState } from './ErrorState.tsx';
 import { LoadingState } from './LoadingState.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
+import { EmptyState } from './EmptyState.tsx';
 import { Button } from './ui/button.tsx';
 import { readOnlyDescription } from '../source-access.ts';
 import { prepareEntrance } from '../prepared-motion.ts';
 import { useSelectEscapeGuard } from '../select-escape.ts';
+import { useWarmupRead } from '../first-screen-warmup.ts';
 import '../notifications.css';
 
 const text = defineText({
@@ -29,15 +32,18 @@ const text = defineText({
   noneFor: (name: string) => `No notifications for ${name}`,
   none: 'No notifications',
   dueHint: 'A due reminder cannot be dismissed with the button: the card leaves when it is accepted, archived, given another due date or Owner; otherwise it leaves tomorrow.',
-  dueAccepted: 'leaves when the card is accepted',
   noDeck: 'No deck',
   dueToday: 'Due today',
-  moreChanges: (count: number) => `and ${count.toLocaleString(locale())} more ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'change' : 'changes'}`,
-  moreCards: (count: number) => `${count.toLocaleString(locale())} more ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'card' : 'cards'} — shown after you dismiss these.`,
-  dismissStack: (label: string) => `Dismiss the “${label}” stack: press and hold`,
+  moreChanges: (count: number) => `and ${count.toLocaleString(locale())} more ${englishPlural(count, 'change', 'changes')}`,
+  moreCards: (shown: number, total: number) => `Showing ${shown.toLocaleString(locale())} of ${total.toLocaleString(locale())} ${englishPlural(total, 'card', 'cards')}. The remaining cards are not available here.`,
+  dismissStack: (label: string, count: number) => `Dismiss all ${count.toLocaleString(locale())} cards in “${label}”: press and hold`,
   holdTitle: 'Press and hold to dismiss the whole stack',
-  dismiss: 'Dismiss',
-  keepHolding: 'Keep holding to dismiss',
+  dismiss: 'Hold to dismiss all',
+  keepHolding: 'Press again and hold to dismiss all',
+  confirmDismiss: 'Confirm dismiss all',
+  cancel: 'Cancel',
+  dismissed: (label: string) => `Dismissed “${label}”.`,
+  entryError: (count: number) => `Notifications: ${count.toLocaleString(locale())}. Could not load notifications.`,
   collapseStack: (label: string) => `Collapse “${label}”`,
   expandStack: (label: string, count: string) => `Show “${label}”: ${count}`,
 }, {
@@ -52,15 +58,18 @@ const text = defineText({
   noneFor: (name: string) => `Нет уведомлений для ${name}`,
   none: 'Нет уведомлений',
   dueHint: 'Напоминание о сроке кнопкой не убирается: карточка уйдёт, когда её примут, уберут в архив, сменят срок или исполнителя; иначе — завтра.',
-  dueAccepted: 'уйдёт, когда карточка принята',
   noDeck: 'Без колоды',
   dueToday: 'Срок сегодня',
-  moreChanges: (count: number) => `и ещё изменений: ${count.toLocaleString(locale())}`,
-  moreCards: (count: number) => `Ещё карточек: ${count.toLocaleString(locale())} — покажутся, когда уберёте эти.`,
-  dismissStack: (label: string) => `Убрать стек «${label}»: нажмите и удерживайте`,
+  moreChanges: (count: number) => `и ещё ${count.toLocaleString(locale())} ${russianPlural(count, 'изменение', 'изменения', 'изменений')}`,
+  moreCards: (shown: number, total: number) => `Показано ${shown.toLocaleString(locale())} из ${total.toLocaleString(locale())} ${russianPlural(total, 'карточки', 'карточек', 'карточек')}. Остальные здесь недоступны.`,
+  dismissStack: (label: string, count: number) => `Убрать все карточки (${count.toLocaleString(locale())}) из стека «${label}»: нажмите и удерживайте`,
   holdTitle: 'Нажмите и удерживайте, чтобы убрать весь стек',
-  dismiss: 'Убрать',
-  keepHolding: 'Удерживайте, чтобы убрать',
+  dismiss: 'Удерживайте, чтобы убрать всё',
+  keepHolding: 'Нажмите снова и удерживайте, чтобы убрать всё',
+  confirmDismiss: 'Подтвердить удаление всех',
+  cancel: 'Отмена',
+  dismissed: (label: string) => `Стек «${label}» убран.`,
+  entryError: (count: number) => `Уведомления: ${count.toLocaleString(locale())}. Не удалось загрузить уведомления.`,
   collapseStack: (label: string) => `Свернуть «${label}»`,
   expandStack: (label: string, count: string) => `Показать «${label}»: ${count}`,
 });
@@ -130,7 +139,10 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
   const [collapsedBy, setCollapsedBy] = useState<Record<string, Partial<Record<NotificationStackId, boolean>>>>({});
   // The toggled control unmounts, so focus moves to its counterpart instead of falling to the page.
   const focusAfterToggle = useRef<{ stack: NotificationStackId; target: 'pill' | 'collapse' } | null>(null);
-  currentView.current = view;
+  const focusAfterDismiss = useRef<{ id: NotificationStackId; label: string } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const matchesMember = !memberId || !view?.members.some(member => member.id === memberId) || view.member?.id === memberId;
+  currentView.current = matchesMember ? view : null;
   const token = (snapshot as WorkspaceSnapshot & { token?: string }).token;
 
   const load = useCallback(async () => {
@@ -152,7 +164,8 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
     }
   }, [snapshot.source, memberId, lang]);
 
-  useEffect(() => { void load(); return () => { requestNumber.current++; }; }, [load, refreshKey]);
+  const initialRead = useWarmupRead('notifications', load, refreshKey, 2);
+  useEffect(() => () => { requestNumber.current++; }, [initialRead]);
   useEffect(() => {
     const timer = setInterval(() => void load(), dueRefreshMs);
     return () => clearInterval(timer);
@@ -171,7 +184,8 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
         body: JSON.stringify({ source: shown.source, memberId: shown.member.id, ...target, at }),
       });
       if (!response.ok) throw await response.json();
-      if (selectedRequest === requestNumber.current) { await load(); setError(null); }
+      // 2026-11-16: the reload reports its own outcome; clearing here wiped the error of a failed reload.
+      if (selectedRequest === requestNumber.current) await load();
     } catch (failure) {
       if (selectedRequest === requestNumber.current) setError(failureMessage(failure, textNow(text).failure));
     } finally { setBusy(false); }
@@ -195,6 +209,7 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
   }, [dismiss]);
 
   function changeOpen(next: boolean) {
+    if (next) void initialRead.load();
     restoreFocus.current = !next && !interactedOutside.current;
     if (next) interactedOutside.current = false;
     if (onOpenChange) onOpenChange(next);
@@ -214,6 +229,7 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
   // 2026-11-05: one cursor covers hidden cards too, without marking the other journal stack as seen.
   function dismissStack(stack: NotificationStack) {
     if (!stack.latestAt || stack.id === 'due') return;
+    focusAfterDismiss.current = { id: stack.id, label: stack.title };
     void dismiss({ stack: stack.id }, stack.latestAt);
   }
 
@@ -230,40 +246,51 @@ export function Notifications({ snapshot, refreshKey, onOpenCard, open: controll
     moveFocus(element);
   };
 
-  const visibleStacks = view?.stacks.filter(stack => stack.total > 0) ?? [];
+  const visibleStacks = matchesMember ? view?.stacks.filter(stack => stack.total > 0) ?? [] : [];
   const total = visibleStacks.reduce((count, stack) => count + stack.total, 0);
+  useEffect(() => {
+    const dismissed = focusAfterDismiss.current;
+    if (!dismissed || busy || loading) return;
+    if (error) { focusAfterDismiss.current = null; return; }
+    if (visibleStacks.some(stack => stack.id === dismissed.id)) return;
+    focusAfterDismiss.current = null;
+    setAnnouncement(t.dismissed(dismissed.label));
+    const next = document.querySelector<HTMLButtonElement>('.notifications-body .notification-pill, .notifications-body .notification-collapse');
+    moveFocus(next ?? document.querySelector<HTMLSelectElement>('.notifications-member select'));
+  }, [busy, loading, error, view, memberId]);
   return <Dialog.Root modal={false} open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild><Button ref={trigger} variant="ghost" size="icon" className="notifications-trigger"
-      aria-label={t.entry(total)} title={t.notifications + (view?.member ? ` · ${t.for} ${view.member.label}` : '')}>
+    <Dialog.Trigger asChild><Button ref={trigger} variant="ghost" size="icon" className="notifications-trigger" onPointerEnter={() => void initialRead.load()} onFocus={() => void initialRead.load()}
+      aria-label={error ? t.entryError(total) : t.entry(total)} title={t.notifications + (matchesMember && view?.member ? ` · ${t.for} ${view.member.label}` : '')}>
       <Bell size={18} aria-hidden="true" />{total > 0 && <span className="page-number">{total.toLocaleString(locale(lang))}</span>}
       {error && <span className="notifications-failure-mark" aria-hidden="true">!</span>}
     </Button></Dialog.Trigger>
-    <Dialog.Portal><Dialog.Content ref={prepareEntrance} className={'notifications-panel dialog-panel' + (view ? ' has-data' : '')} aria-describedby={undefined}
+    <span className="visually-hidden" role="status">{error ? t.entryError(total) : announcement}</span>
+    <Dialog.Portal><Dialog.Content ref={prepareEntrance} className={'notifications-panel dialog-panel' + (matchesMember && view ? ' has-data' : '')} aria-describedby={undefined}
       onInteractOutside={() => { interactedOutside.current = true; restoreFocus.current = false; }}
       onCloseAutoFocus={event => {
         event.preventDefault();
         if (restoreFocus.current) moveFocus(trigger.current, { preventScroll: true });
         restoreFocus.current = false;
       }}>
-      <header className="dialog-head"><Dialog.Title className="dialog-title">{t.notifications}</Dialog.Title>
-        <Dialog.Close asChild><Button variant="ghost" size="icon" className="notifications-close" aria-label={t.close}><X size={18} /></Button></Dialog.Close>
-      </header>
+      <DialogHeader title={t.notifications}>
+        <Dialog.Close asChild><DialogCloseButton className="notifications-close" iconSize={18} aria-label={t.close} /></Dialog.Close>
+      </DialogHeader>
       <div className="notifications-body dialog-body">
     {view && view.members.length > 0 && <label className="notifications-member"><span>{t.member}</span>
-      <select className="control-field" value={view.member?.id ?? ''} onChange={event => rememberMember(event.target.value)} aria-label={t.member}>
+      <select className="control-field" value={view.members.some(member => member.id === memberId) ? memberId : view.member?.id ?? ''} onChange={event => { focusAfterDismiss.current = null; rememberMember(event.target.value); }} aria-label={t.member}>
         {view.members.map(member => <option key={member.id} value={member.id}>{member.label}</option>)}
       </select>
     </label>}
     <ErrorState variant="inline" className="notifications-error" message={error} onRetry={load} pending={loading} />
-    {!view && loading ? <LoadingState message={t.loading} /> : <LoadingState variant="keep-data" active={loading} message={t.loading} />}
+    {(!view || !matchesMember) && loading ? <LoadingState message={t.loading} /> : <LoadingState variant="keep-data" active={loading} message={t.loading} />}
     {visibleStacks.map(stack => viewerId && (collapsedBy[viewerId]?.[stack.id] ?? storedCollapsed(viewerId, stack.id) ?? compact)
       ? <CollapsedStack key={stack.id} stack={stack} buttonRef={focusOnMount(stack.id, 'pill')} onExpand={() => collapseStack(stack.id, false)} />
       : <NotificationStackView key={stack.id} stack={stack} canDismiss={Boolean(view?.writable && token) && !busy}
         onOpen={openCard} onDismiss={() => dismissStack(stack)}
         collapse={viewerId ? { ref: focusOnMount(stack.id, 'collapse'), onCollapse: () => collapseStack(stack.id, true) } : undefined} />)}
-    {!visibleStacks.length && !error && (view || !loading) && <p className="notifications-note" role="status">{view?.member ? t.noneFor(view.member.label) : t.none}</p>}
-    {view && !view.writable && visibleStacks.some(stack => stack.dismissible) && <p className="notifications-note">{readOnlyDescription(snapshot)} {t.readOnly}</p>}
-    {view?.warnings.map(warning => <p key={warning} className="notifications-note" role="status">{warning}</p>)}
+    {matchesMember && !visibleStacks.length && !error && (view || !loading) && <EmptyState compact live className="notifications-note" message={view?.member ? t.noneFor(view.member.label) : t.none} />}
+    {matchesMember && view && !view.writable && visibleStacks.some(stack => stack.dismissible) && <p className="notifications-note">{readOnlyDescription(snapshot)} {t.readOnly}</p>}
+    {matchesMember && view?.warnings.map(warning => <p key={warning} className="notifications-note" role="status">{warning}</p>)}
       </div>
     </Dialog.Content></Dialog.Portal>
   </Dialog.Root>;
@@ -285,14 +312,15 @@ function NotificationStackView({ stack, canDismiss, onOpen, onDismiss, collapse 
       <Icon size={14} aria-hidden="true" />
       <h3 id={headingId}>{stack.title}</h3>
       <span className="notification-stack-count page-number">{stack.total.toLocaleString(locale(lang))}</span>
-      {stack.dismissible
-        ? <HoldToDismiss label={stack.title} disabled={!canDismiss || !stack.latestAt} onDismiss={onDismiss} />
-        // 2026-11-05: name the condition that removes a due card to avoid implying it will disappear shortly.
-        : <span className="notification-stack-hint" title={t.dueHint}>{t.dueAccepted}</span>}
-      {collapse && <button ref={collapse.ref} type="button" className="notification-collapse control control-ghost" aria-expanded={true}
-        aria-label={t.collapseStack(stack.title)} title={t.collapseStack(stack.title)} onClick={collapse.onCollapse}>
-        <ChevronDown size={14} aria-hidden="true" />
-      </button>}
+      {/* 2026-11-05: name the condition that removes a due card to avoid implying it will disappear shortly. */}
+      {!stack.dismissible && <span className="notification-stack-hint">{t.dueHint}</span>}
+      <span className="notification-stack-actions">
+        {stack.dismissible && <HoldToDismiss label={stack.title} count={stack.total} disabled={!canDismiss || !stack.latestAt} onDismiss={onDismiss} />}
+        {collapse && <button ref={collapse.ref} type="button" className="notification-collapse control control-ghost" aria-expanded={true}
+          aria-label={t.collapseStack(stack.title)} title={t.collapseStack(stack.title)} onClick={collapse.onCollapse}>
+          <ChevronUp size={14} aria-hidden="true" />
+        </button>}
+      </span>
     </header>
     <ul className="notification-cards">
       {stack.cards.map(card => <li key={card.cardId}>
@@ -308,7 +336,7 @@ function NotificationStackView({ stack, canDismiss, onOpen, onDismiss, collapse 
         </button>
       </li>)}
     </ul>
-    {stack.hidden > 0 && <p className="notification-more">{t.moreCards(stack.hidden)}</p>}
+    {stack.hidden > 0 && <p className="notification-more">{t.moreCards(stack.cards.length, stack.total)}</p>}
   </section>;
 }
 
@@ -326,31 +354,49 @@ function CollapsedStack({ stack, buttonRef, onExpand }: {
     <Icon size={14} aria-hidden="true" />
     <span className="notification-pill-title">{stack.title}</span>
     <span className="notification-stack-count page-number">{count}</span>
-    <ChevronUp size={12} aria-hidden="true" />
+    <ChevronDown size={12} aria-hidden="true" />
   </button>;
 }
 
 /** Hold to dismiss a whole stack, so a stray click never clears it.
  *  2026-11-05: releasing early shows a hold hint instead of appearing unresponsive. */
-function HoldToDismiss({ label, disabled, onDismiss }: { label: string; disabled: boolean; onDismiss: () => void }) {
+function HoldToDismiss({ label, count, disabled, onDismiss }: { label: string; count: number; disabled: boolean; onDismiss: () => void }) {
   const [holding, setHolding] = useState(false);
   const t = useText(text);
   const [hint, setHint] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [confirming, setConfirming] = useState(false);
+  const pressed = useRef(false);
+  const fill = useRef<HTMLSpanElement>(null);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancel = useCallback(() => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
+    pressed.current = false;
     setHolding(false);
   }, []);
   const releaseEarly = useCallback(() => {
-    if (!timer.current) return;
+    if (!pressed.current) return;
     cancel();
     clearTimeout(hintTimer.current);
     setHint(true);
     hintTimer.current = setTimeout(() => setHint(false), holdHintMs);
   }, [cancel]);
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(hintTimer.current); }, []);
+  useEffect(() => () => { clearTimeout(hintTimer.current); }, []);
+  const finishHold = useEffectEvent(() => {
+    if (!pressed.current || disabled) return;
+    cancel(); onDismiss();
+  });
+  useLayoutEffect(() => {
+    if (!holding || disabled) return;
+    let active = true;
+    const finish = () => { if (active) finishHold(); };
+    // 2026-11-26: the visible fill owns confirmation; a delayed commit must not shorten the hold.
+    // Reduced motion has no fill transition but keeps the same confirmation threshold.
+    const motion = fill.current?.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'transform'
+      && Number(a.effect?.getComputedTiming().activeDuration) >= holdToDismissMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (motion) void motion.finished.then(finish, () => { if (active) cancel(); });
+    else timer = setTimeout(finish, holdToDismissMs);
+    return () => { active = false; clearTimeout(timer); };
+  }, [holding, disabled, cancel]);
   useEffect(() => { if (disabled) cancel(); }, [disabled, cancel]);
   useEffect(() => {
     const hidden = () => { if (document.hidden) cancel(); };
@@ -359,22 +405,24 @@ function HoldToDismiss({ label, disabled, onDismiss }: { label: string; disabled
     return () => { window.removeEventListener('blur', cancel); document.removeEventListener('visibilitychange', hidden); };
   }, [cancel]);
   function start() {
-    if (disabled || timer.current) return;
+    if (disabled || pressed.current) return;
+    pressed.current = true;
     clearTimeout(hintTimer.current);
     setHint(false);
     setHolding(true);
-    timer.current = setTimeout(() => { timer.current = undefined; setHolding(false); onDismiss(); }, holdToDismissMs);
   }
   return <span className="notification-hold-wrap">
     <button type="button" className={`notification-hold control${holding ? ' is-holding' : ''}`} disabled={disabled}
       style={{ '--hold-ms': `${holdToDismissMs}ms` } as CSSProperties}
-      aria-label={t.dismissStack(label)} title={t.holdTitle}
+      aria-label={t.dismissStack(label, count)} title={t.holdTitle}
+      onClick={event => { if (event.detail === 0 && !holding) setConfirming(true); }}
       onPointerDown={event => { if (event.button === 0) start(); }} onPointerUp={releaseEarly} onPointerLeave={cancel} onPointerCancel={cancel} onBlur={cancel}
       onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); start(); } }}
       onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') releaseEarly(); }}>
-      <span className="notification-hold-fill" aria-hidden="true" />
+      <span ref={fill} className="notification-hold-fill" aria-hidden="true" />
       <span className="notification-hold-label">{t.dismiss}</span>
     </button>
+    {confirming && <span className="notification-confirm"><button type="button" className="control" disabled={disabled} onClick={() => { setConfirming(false); onDismiss(); }}>{t.confirmDismiss}</button><button type="button" className="control" onClick={() => setConfirming(false)}>{t.cancel}</button></span>}
     <span className="notification-hold-hint" role="status">{hint ? t.keepHolding : ''}</span>
   </span>;
 }

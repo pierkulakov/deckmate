@@ -25,3 +25,22 @@ export function parseLang(value: string | null | undefined): Lang {
 export function localeOf(lang: Lang): string {
   return lang === 'ru' ? 'ru-RU' : 'en-US';
 }
+
+const russianRules = new Intl.PluralRules('ru-RU');
+const englishRules = new Intl.PluralRules('en-US');
+
+/**
+ * The Russian noun form that agrees with a count: `one` for 1, 21, 101; `few` for 2–4, 22–24; `many` for 0, 5–20, 25.
+ * Fractions take the `few` form, the genitive singular (2026-11-16): one shared rule instead of a form table per module.
+ */
+export function russianPlural(count: number, one: string, few: string, many: string): string {
+  const rule = russianRules.select(count);
+  if (rule === 'one') return one;
+  if (rule === 'many') return many;
+  return few;
+}
+
+/** The English noun form for a count: `one` for exactly 1, `other` otherwise. */
+export function englishPlural(count: number, one: string, other: string): string {
+  return englishRules.select(count) === 'one' ? one : other;
+}

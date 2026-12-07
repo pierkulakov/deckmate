@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { failureMessage } from './failure-message.ts';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowRight, Check, Crown, Layers, Link2, LoaderCircle, RefreshCw, Search, UserRound, X } from 'lucide-react';
@@ -6,7 +6,8 @@ import type { CatalogCard, CatalogView } from '../src/catalog-contracts.ts';
 import { cardReferenceQuery, shortReference } from '../src/references.ts';
 import { StatusBadge } from './components/StatusMenu.tsx';
 import { Button } from './components/ui/button.tsx';
-import { defineText, locale, useLang, useText } from './i18n.ts';
+import { HeldWhileClosing, useHeldLayer } from './components/ui/held-while-closing.tsx';
+import { defineText, englishPlural, locale, useLang, useText } from './i18n.ts';
 import { moveFocus } from './focus.ts';
 import './attach-subcards.css';
 
@@ -25,7 +26,8 @@ const text = defineText({
   searchPlaceholder: 'Title, link, deck or owner',
   cardDeck: 'Card deck',
   noDeck: 'No deck',
-  allShown: 'All shown',
+  allAvailable: 'All available',
+  excluded: (attached: number, locked: number) => `Unavailable: ${attached + locked} (${[attached && `${attached} already attached`, locked && `${locked} linked by Journey`].filter(Boolean).join(', ')}).`,
   selected: (count: number, hidden: number) => `Selected ${count}${hidden > 0 ? ` · ${hidden} outside the filter` : ''}`,
   clear: 'Clear selection',
   sandboxOnly: 'Attaching is available in the project test copy.',
@@ -42,7 +44,7 @@ const text = defineText({
   changeQuery: 'Try another title, link or deck.',
   availableHint: 'An active Task or Doc Card without its own Sub Cards can be attached.',
   reparenting: 'Parent change',
-  confirmReparenting: (count: number, hero: string) => `Move these ${count} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'card' : 'cards'} from their current parents to “${hero}”`,
+  confirmReparenting: (count: number, hero: string) => `Move these ${count} ${englishPlural(count, 'card', 'cards')} from their current parents to “${hero}”`,
   tooMany: 'Choose no more than 1000 cards per operation.',
   attachTitle: 'Attach Sub Cards',
   allDecks: 'All decks',
@@ -53,7 +55,7 @@ const text = defineText({
 }, {
   parentUnavailable: 'Родитель недоступен',
   noParent: 'Без родителя',
-  refreshedRemoved: (count: number) => `Выбор обновлён. Убрано ${count} уже прикреплённых или недоступных карточек. Проверьте оставшиеся.`,
+  refreshedRemoved: (count: number) => `Выбор обновлён. Убраны уже прикреплённые или недоступные карточки (${count}). Проверьте оставшиеся.`,
   refreshed: 'Выбор обновлён. Проверьте текущих Hero перед прикреплением.',
   attached: (attached: number, total: number, remaining: number) => `Прикреплено ${attached} из ${total}. Осталось в выборе: ${remaining}.`,
   incomplete: 'Прикрепление завершилось не полностью. Обновите выбор перед повтором.',
@@ -65,7 +67,8 @@ const text = defineText({
   searchPlaceholder: 'Название, ссылка, колода или исполнитель',
   cardDeck: 'Колода карточек',
   noDeck: 'Без колоды',
-  allShown: 'Все показанные',
+  allAvailable: 'Все доступные',
+  excluded: (attached: number, locked: number) => `Недоступно: ${attached + locked} (${[attached && `уже прикреплено: ${attached}`, locked && `связь задаёт Journey: ${locked}`].filter(Boolean).join('; ')}).`,
   selected: (count: number, hidden: number) => `Выбрано ${count}${hidden > 0 ? ` · ${hidden} вне фильтра` : ''}`,
   clear: 'Снять выбор',
   sandboxOnly: 'Прикрепление доступно в тестовой копии проекта.',
@@ -113,10 +116,16 @@ interface AttachSubCardsProps {
 }
 
 const isChildCard = (card: CatalogCard) => (card.kind === 'task' || card.kind === 'doc') && !card.archived && !card.deleted;
+function attachmentRestriction(card: CatalogCard, heroId: string) {
+  if (card.parentId === heroId) return 'alreadyAttached';
+  return card.journey ? 'journeyLocked' : null;
+}
 const unassignedDeck = '__unassigned__';
 
 export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onClose }: AttachSubCardsProps) {
+  const layer = useHeldLayer();
   const searchField = useRef<HTMLInputElement>(null);
+  const exclusionsId = useId();
   const t = useText(text);
   const lang = useLang();
   const languageTag = locale(lang);
@@ -141,9 +150,10 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
     && !currentHero.parentId && !currentHero.journey && !currentHero.archived && !currentHero.deleted);
   const heroTitle = currentHero?.title ?? hero.title;
   const parentTitle = (id: string | null) => id ? cardById.get(id)?.title ?? t.parentUnavailable : t.noParent;
-  const attachable = (card: CatalogCard) => isChildCard(card) && card.id !== hero.id && card.parentId !== hero.id && !card.journey && !parentsWithChildren.has(card.id);
+  const attachable = (card: CatalogCard) => isChildCard(card) && card.id !== hero.id && !parentsWithChildren.has(card.id) && !attachmentRestriction(card, hero.id);
   const candidates = useMemo(() => catalog.cards.filter(card => isChildCard(card) && card.id !== hero.id && !parentsWithChildren.has(card.id)).map(card => ({
     card,
+    restriction: attachmentRestriction(card, hero.id),
     reference: shortReference('c', card.id),
     search: [card.title, card.id, shortReference('c', card.id), card.owner, deckById.get(card.deckId ?? '')?.title,
       cardById.get(card.parentId ?? '')?.title].join(' ').toLocaleLowerCase(languageTag),
@@ -152,7 +162,9 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
   const tokens = cardReferenceQuery(query).split(/\s+/u).filter(Boolean);
   const shown = candidates.filter(({ card, search: text }) => (!deckId || (deckId === unassignedDeck ? card.deckId === null : card.deckId === deckId))
     && (!withoutHero || card.parentId === null) && tokens.every(token => text.includes(token)));
-  const selectableShown = shown.filter(({ card }) => attachable(card));
+  const selectableShown = shown.filter(({ restriction }) => !restriction);
+  const excludedCount = shown.length - selectableShown.length;
+  const attachedShown = shown.filter(({ restriction }) => restriction === 'alreadyAttached').length;
   const selectedShown = selectableShown.filter(({ card }) => selected.has(card.id)).length;
   const shownIds = new Set(shown.map(({ card }) => card.id));
   const hiddenSelected = [...selected.keys()].filter(id => !shownIds.has(id)).length;
@@ -251,10 +263,10 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
     }
   }
 
-  return <Dialog.Root open onOpenChange={next => { if (!next) close(); }}>
+  return <Dialog.Root open={layer.open} onOpenChange={next => { if (!next) close(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="attach-subcards-overlay" />
-      <Dialog.Content className="attach-subcards-dialog" aria-busy={busy}
+      <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="attach-subcards-dialog" aria-busy={busy}
         onOpenAutoFocus={event => { event.preventDefault(); moveFocus(searchField.current); }}
         onCloseAutoFocus={event => { event.preventDefault(); if (opener.current?.isConnected) moveFocus(opener.current); }}
         onEscapeKeyDown={event => { if (busy || inFlight.current) event.preventDefault(); }}
@@ -266,14 +278,15 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
         </header>
         <form className="attach-subcards-form" onSubmit={event => { event.preventDefault(); void attach(); }}>
           <fieldset className="attach-subcards-filters" disabled={busy}>
-            <label className="attach-subcards-search"><Search size={17} /><span className="visually-hidden">{t.search}</span><input ref={searchField} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t.searchPlaceholder} /></label>
-            <div><label className="attach-subcards-deck"><Layers size={14} /><span className="visually-hidden">{t.cardDeck}</span><select value={deckId} onChange={event => setDeckId(event.target.value)}><option value="">{t.allDecks}</option><option value={unassignedDeck}>{t.noDeck}</option>{catalog.decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label>
+            <label className="attach-subcards-search control-well"><Search size={17} /><span className="visually-hidden">{t.search}</span><input ref={searchField} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t.searchPlaceholder} /></label>
+            <div><label className="attach-subcards-deck"><Layers size={14} /><span className="visually-hidden">{t.cardDeck}</span><select className="control-well" value={deckId} onChange={event => setDeckId(event.target.value)}><option value="">{t.allDecks}</option><option value={unassignedDeck}>{t.noDeck}</option>{catalog.decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}</select></label>
               <label className="attach-subcards-without"><input type="checkbox" checked={withoutHero} onChange={event => setWithoutHero(event.target.checked)} />{t.noParent}</label></div>
           </fieldset>
           <div className="attach-subcards-selection">
-            <label><input type="checkbox" checked={selectableShown.length > 0 && selectedShown === selectableShown.length} ref={input => { if (input) input.indeterminate = selectedShown > 0 && selectedShown < selectableShown.length; }} disabled={busy || !writable || !validHero || !selectableShown.length} onChange={toggleShown} />{t.allShown} <span>{shown.length}</span></label>
+            <label><input type="checkbox" checked={selectableShown.length > 0 && selectedShown === selectableShown.length} ref={input => { if (input) input.indeterminate = selectedShown > 0 && selectedShown < selectableShown.length; }} aria-describedby={excludedCount ? exclusionsId : undefined} disabled={busy || !writable || !validHero || !selectableShown.length} onChange={toggleShown} />{t.allAvailable} <span>{selectableShown.length}</span></label>
             <span role="status">{t.selected(selected.size, hiddenSelected)}</span>
             {selected.size > 0 && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setSelected(new Map()); setConfirmation(null); }}>{t.clear}</Button>}
+            {excludedCount > 0 && <p id={exclusionsId}>{t.excluded(attachedShown, excludedCount - attachedShown)}</p>}
           </div>
           <div className="attach-subcards-scroll">
             {!writable && <p className="attach-subcards-message" role="status">{t.sandboxOnly}</p>}
@@ -281,9 +294,9 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
             {needsRefresh && <div className="attach-subcards-refresh" role="status"><div><strong>{t.refreshTitle}</strong><p>{t.refreshDescription}</p></div><Button type="button" variant="outline" size="sm" disabled={busy || !validHero} onClick={refreshSelection}><RefreshCw size={14} />{t.refresh}</Button></div>}
             {notice && <p className="attach-subcards-message" role="status">{notice}</p>}
             {error && <p className="attach-subcards-message is-error" role="alert">{error}</p>}
-            <div className="attach-subcards-list" role="group" aria-label={t.existing}>{shown.map(({ card, reference }) => {
-              const alreadyAttached = card.parentId === hero.id;
-              const journeyLocked = Boolean(card.journey) && !alreadyAttached;
+            <div className="attach-subcards-list" role="group" aria-label={t.existing}>{shown.map(({ card, reference, restriction }) => {
+              const alreadyAttached = restriction === 'alreadyAttached';
+              const journeyLocked = restriction === 'journeyLocked';
               const checked = alreadyAttached || selected.has(card.id);
               return <label key={card.id} className={'attach-subcards-row' + (checked ? ' is-selected' : '') + (alreadyAttached || journeyLocked ? ' is-unavailable' : '')}>
                 <input type="checkbox" checked={checked} disabled={busy || !writable || alreadyAttached || journeyLocked || !validHero} onChange={() => toggle(card)} aria-label={t.attach(card.title)} />
@@ -302,7 +315,7 @@ export function AttachSubCards({ hero, catalog, pending, writable, onAttach, onC
             <div className="attach-subcards-actions"><span><Crown size={14} /><strong>{heroTitle}</strong></span><Button type="button" variant="ghost" disabled={busy} onClick={close}>{t.cancel}</Button><Button type="submit" disabled={!canAttach}>{busy ? <LoaderCircle size={15} className="spin" /> : <Link2 size={15} />}{t.attachButton}{selected.size > 0 && ` ${selected.size}`}</Button></div>
           </footer>
         </form>
-      </Dialog.Content>
+      </Dialog.Content></HeldWhileClosing>
     </Dialog.Portal>
   </Dialog.Root>;
 }

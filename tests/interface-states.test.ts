@@ -44,6 +44,8 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await until(`document.documentElement.lang === '${lang}'`);
     await until(`Boolean(document.querySelector('.ui-loading-plate [role=status]'))`);
     expect(await page.evaluate(`document.querySelectorAll('.ui-empty[role=status]').length`)).toBe(3);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('.ui-empty-first-run p'), p => p.textContent)`)).toEqual(['+']);
+    expect(await page.evaluate(`document.querySelector('.ui-empty-quiet p').textContent`)).toBe(lang === 'en' ? 'Nothing here yet.' : 'Здесь пока пусто.');
     expect(await page.evaluate(`document.querySelectorAll('.ui-error[role=alert]').length`)).toBe(3);
     const body = await page.evaluate('document.body.innerText');
     expect(body).toContain(lang === 'en' ? 'Nothing found.' : 'Ничего не найдено.');
@@ -79,9 +81,15 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
 
   it('marks a slow Retry as busy: one run for click and Enter, spinner and retrying message, focus back on the saved surface', async () => {
     await reset();
-    await page.evaluate(`statesTest.state.retryFail=false;window.retryButton=document.querySelector('.ui-error-banner button');retryButton.focus();retryButton.click()`);
-    await until(`retryButton.getAttribute('aria-disabled') === 'true'`);
-    expect(await page.evaluate(`Boolean(retryButton.querySelector('.spin'))`)).toBe(true);
+    // 2026-11-26: the label's width is compared across states, so take it with the interface face applied,
+    // not with the fallback metrics a still-loading font leaves for the first measure.
+    await page.evaluate(`(async () => { document.body.offsetWidth; await document.fonts.ready; return true; })()`);
+    const restingWidth = await page.evaluate(`statesTest.state.retryFail=false;window.retryButton=document.querySelector('.ui-error-banner button');retryButton.focus();const width=retryButton.offsetWidth;retryButton.click();width`);
+    await until(`retryButton.getAttribute('aria-disabled') === 'true' && !retryButton.querySelector('.spin')`);
+    expect(await page.evaluate(`retryButton.offsetWidth`)).toBe(restingWidth);
+    expect(await page.evaluate(`document.querySelector('.ui-error-banner [role=status]').textContent`)).toBe('');
+    await until(`Boolean(retryButton.querySelector('.spin'))`);
+    expect(await page.evaluate(`retryButton.offsetWidth`)).toBe(restingWidth);
     expect(await page.evaluate(`document.querySelector('.ui-error-banner [role=status]').textContent`)).toBe('Retrying…');
     await page.evaluate(`retryButton.click()`);
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -99,11 +107,12 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
   it('does not dim or announce a short retry', async () => {
     await reset();
     try {
-      await page.evaluate(`statesTest.state.retryFail=false;statesTest.state.fastRetry=true;window.retryButton=document.querySelector('.ui-error-banner button');retryButton.focus();retryButton.click()`);
+      await page.evaluate(`statesTest.state.retryFail=false;statesTest.state.fastRetry=true;window.retryButton=document.querySelector('.ui-error-banner button');window.retryFeedback=false;new MutationObserver((records)=>{retryFeedback ||= records.some(record=>[...record.addedNodes].some(node=>node.nodeType===1&&node.matches('.spin'))) || !!document.querySelector('.ui-error-banner [role=status]')?.textContent}).observe(retryButton.closest('.ui-error-banner'),{subtree:true,childList:true,characterData:true});retryButton.focus();retryButton.click()`);
       await until(`retryButton.getAttribute('aria-disabled') === 'false'`);
       await delay(100);
       expect(await page.evaluate(`getComputedStyle(retryButton).opacity`)).toBe('1');
       expect(await page.evaluate(`Boolean(document.querySelector('.ui-error-banner [role=status]'))`)).toBe(false);
+      expect(await page.evaluate('retryFeedback')).toBe(false);
       expect(await page.evaluate('statesTest.state.retries')).toBe(1);
       expect(await page.evaluate(`!document.querySelector('.ui-error-banner[role=alert]')`)).toBe(true);
     } finally {
@@ -116,15 +125,27 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     try {
       await reset();
       await page.evaluate(`statesTest.state.retryFail=false;window.retryButton=document.querySelector('.ui-error-banner button');retryButton.focus();retryButton.click()`);
-      await until(`retryButton.getAttribute('aria-disabled') === 'true'`);
-      expect(await page.evaluate(`Boolean(retryButton.querySelector('.spin'))`)).toBe(true);
-      expect(await page.evaluate(`Boolean(document.querySelector('.ui-error-banner [role=status]'))`)).toBe(true);
+      await until(`Boolean(retryButton.querySelector('.spin'))`);
+      expect(await page.evaluate(`retryButton.querySelector('.spin').getAnimations().length`)).toBe(0);
+      expect(await page.evaluate(`document.querySelector('.ui-error-banner [role=status]').textContent`)).toBe('Retrying…');
+      await until(`Boolean(document.querySelector('.ui-loading-keep-data .spin'))`);
+      expect(await page.evaluate(`document.querySelector('.ui-loading-keep-data .spin').getAnimations().length`)).toBe(0);
+      expect(await page.evaluate(`document.querySelector('.ui-loading-keep-data [role=status]').textContent`)).toBe('Updating…');
       await page.evaluate('statesTest.state.releaseRetry()');
       await until(`!document.querySelector('.ui-error-banner[role=alert]')`);
       expect(await page.evaluate('document.activeElement !== document.body')).toBe(true);
     } finally {
       await page.send('Emulation.setEmulatedMedia', { features: [] });
     }
+  });
+
+  it.each([false, true])('does not reclaim focus after the user leaves Retry (blur to body: %s)', async blurDraft => {
+    await reset();
+    await page.evaluate(`window.draft=document.querySelector('input[aria-label="Draft"]');const b=document.querySelector('.ui-error-banner button');b.focus();b.click()`);
+    await until('statesTest.state.retries === 1');
+    await page.evaluate(`draft.focus();if (${blurDraft}) draft.blur();statesTest.state.releaseRetry()`);
+    await until(`!document.querySelector('.ui-error-banner[role=alert]')`);
+    expect(await page.evaluate(`document.activeElement === ${blurDraft ? 'document.body' : 'draft'}`)).toBe(true);
   });
 
   it('fits a long Russian error message with its Retry at 375 px', async () => {
@@ -153,12 +174,14 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await reset(screen, ['/api/catalog']);
     if (screen === 'search') await page.evaluate(`statesTest.input('.global-search input','Recovered')`);
     await until(`Boolean(document.querySelector('.ui-error[role=alert]'))`);
+    if (screen === 'timeline') expect(await page.evaluate(`document.querySelectorAll('.timeline-actions button:enabled').length`)).toBe(0);
     await page.evaluate(`statesTest.state.fail=[];statesTest.state.hold=['/api/catalog'];window.retryButton=document.querySelector('.ui-error[role=alert] button');retryButton.focus();retryButton.click();retryButton.click()`);
     await until(`statesTest.state.reads['/api/catalog'] === 2`);
     expect(await page.evaluate('document.activeElement === retryButton')).toBe(true);
     await page.evaluate(`statesTest.state.releases['/api/catalog']()`);
     await until(`!document.querySelector('.ui-error[role=alert]')`);
     expect(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(content)}))`)).toBe(true);
+    if (screen === 'timeline') expect(await page.evaluate(`document.querySelectorAll('.timeline-actions button:enabled').length`)).toBe(3);
     expect(await page.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(surface)})`)).toBe(true);
   });
 
@@ -177,12 +200,13 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await reset('activity');
     await until(`Boolean(document.querySelector('.deck-activity-chip'))`);
     await page.evaluate(`Array.from(document.querySelectorAll('.deck-activity-chip')).find(button => button.textContent === 'Links').click()`);
-    await until(`Boolean(document.querySelector('.deck-activity .ui-empty-filtered button'))`);
-    expect(await page.evaluate(`document.querySelector('.deck-activity .ui-empty-filtered').textContent`)).toContain('No loaded events match the filters.');
+    // 2026-11-18: the activity panel keeps one reset, in its filter row; the empty result only explains what to do.
+    await until(`Boolean(document.querySelector('.deck-activity-empty'))`);
+    expect(await page.evaluate(`document.querySelector('.deck-activity-empty').textContent`)).toContain('No loaded events match the filters.');
     expect(await page.evaluate(`document.querySelector('.deck-activity-more').textContent`)).toContain('Show more');
-    await page.evaluate(`document.querySelector('.deck-activity .ui-empty-filtered button').click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('.deck-activity-filters .deck-activity-chip')).find(button => button.textContent === 'Reset').click()`);
     await until(`Boolean(document.querySelector('.deck-activity-event'))`);
-    expect(await page.evaluate(`Boolean(document.querySelector('.deck-activity .ui-empty-filtered'))`)).toBe(false);
+    expect(await page.evaluate(`Boolean(document.querySelector('.deck-activity-empty'))`)).toBe(false);
   });
 
   it('explains when no cards are shown in the tags panel', async () => {
@@ -523,8 +547,8 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await reset(screen);
     if (screen === 'editor') {
       await until(`Boolean(document.querySelector('textarea'))`);
-      expect(await page.evaluate(`document.querySelector('textarea').getAttribute('role')`)).toBe('combobox');
-      expect(await page.evaluate(`document.querySelector('textarea').getAttribute('aria-expanded')`)).toBe('false');
+      expect(await page.evaluate(`document.querySelector('textarea').hasAttribute('role')`)).toBe(false);
+      expect(await page.evaluate(`document.querySelector('textarea').hasAttribute('aria-controls')`)).toBe(false);
       await page.evaluate(`document.querySelector('textarea').focus()`);
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
@@ -537,7 +561,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
     }
     await until(`Boolean(document.querySelector('.ui-empty-filtered'))`);
-    if (screen === 'editor') expect(await page.evaluate(`document.querySelector('textarea').getAttribute('aria-expanded')`)).toBe('true');
+    if (screen === 'editor') expect(await page.evaluate(`document.getElementById(document.querySelector('textarea').getAttribute('aria-controls')).contains(document.querySelector('.ui-empty-filtered'))`)).toBe(true);
     if (screen === 'quick') {
       expect(await page.evaluate(`document.querySelector('.ui-empty-filtered button').getBoundingClientRect().bottom <= document.querySelector('.deck-choice-list').getBoundingClientRect().bottom`)).toBe(true);
     }
@@ -565,10 +589,10 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     expect(await page.evaluate(`document.querySelector('.global-search input').value`)).toBe('');
   });
 
-  it('R23 removes one trailing filter with Backspace and preserves free text, selection and IME', async () => {
+  it('R23 removes a committed filter with Backspace and edits unfinished values one character at a time', async () => {
     await reset('search');
     await until(`Boolean(document.querySelector('.global-search input'))`);
-    for (const [query, expected] of [['words !kind:task', 'words'], ['#tag @builder', '#tag'], ['kind:task ', ''], ['kind:task', '']]) {
+    for (const [query, expected] of [['words !kind:task ', 'words'], ['#tag @builder ', '#tag'], ['kind:task ', ''], ['kind:task', 'kind:tas'], ['deck:production state:опечатка', 'deck:production state:опечатк']]) {
       await page.evaluate(`statesTest.input('.global-search input',${JSON.stringify(query)})`);
       await until(`document.querySelector('.global-search input').value === ${JSON.stringify(query)}`);
       await page.evaluate(`(()=>{const input=document.querySelector('.global-search input');input.focus();input.setSelectionRange(input.value.length,input.value.length)})()`);
@@ -600,6 +624,15 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     }
   });
 
+  it('shows Live on the first paint of a reconnecting workspace and only then the 700 ms delay', async () => {
+    await reset('status-reconnecting');
+    await until(`Boolean(document.querySelector('.server-status'))`);
+    expect(await page.evaluate(`document.querySelector('.server-status').classList.contains('is-live')`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('.server-status').classList.contains('is-reconnecting')`)).toBe(false);
+    await delay(800);
+    expect(await page.evaluate(`document.querySelector('.server-status').classList.contains('is-reconnecting')`)).toBe(true);
+  });
+
   it('A10 reveals offline recovery instructions on a touch tap with a 44px target', async () => {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
@@ -613,7 +646,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
       await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
       await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await until(`Boolean(document.querySelector('.server-status-card'))`);
-      expect(await page.evaluate(`document.querySelector('.server-status-detail').textContent`)).toContain('npx deckmate');
+      expect(await page.evaluate(`document.querySelector('.server-status-detail').textContent`)).toContain('out of date');
       expect(await page.evaluate(`document.querySelector('.server-status').getAttribute('aria-expanded')`)).toBe('true');
       expect(await page.evaluate(`getComputedStyle(document.querySelector('.server-status-labels')).display`)).toBe('grid');
     } finally {
@@ -705,10 +738,52 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await page.evaluate(`window.action=document.createElement('button');action.type='button';action.className='deck-gallery-add';action.textContent='Create space';document.body.append(action)`);
     await page.evaluate(`document.querySelector('.level-quest-hint .ui-button').click()`);
     await until(`Boolean(document.querySelector('.deck-gallery-add.show-me-ring'))`);
+    expect(await page.evaluate(`document.activeElement === action`)).toBe(true);
+    // 2026-11-26: the panel lies over the page. It stays open beside the element it points at and gives way only
+    // when it would cover that element.
+    expect(await page.evaluate(`document.querySelector('.level-panel')?.dataset.state`)).toBe('open');
+    await page.evaluate(`action.classList.remove('show-me-ring');action.style.cssText='position:fixed;right:8px;top:200px';document.querySelector('.level-quest-hint .ui-button').click()`);
+    await until(`!document.querySelector('.level-panel') && action.classList.contains('show-me-ring')`);
+    expect(await page.evaluate(`document.activeElement === action`)).toBe(true);
+    await page.evaluate(`document.querySelector('.level-badge').click()`);
+    await until(`Boolean(document.querySelector('.level-quest-hint p'))`);
+    // A target scrolled off to the left comes back under a panel as wide as the window, so the panel gives way too.
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 500, height: 900, deviceScaleFactor: 1, mobile: false });
+    try {
+      await until(`document.querySelector('.level-panel').getBoundingClientRect().left === 0`);
+      await page.evaluate(`action.classList.remove('show-me-ring');action.style.cssText='position:fixed;left:-300px;top:200px;width:120px';document.querySelector('.level-quest-hint .ui-button').click()`);
+      await until(`!document.querySelector('.level-panel') && action.classList.contains('show-me-ring')`);
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    }
+    await page.evaluate(`document.querySelector('.level-badge').click()`);
+    await until(`Boolean(document.querySelector('.level-quest-hint p'))`);
     await page.evaluate(`action.remove()`);
     await page.evaluate(`statesTest.setLang('ru')`);
     await until(`document.documentElement.lang === 'ru'`);
     expect(await page.evaluate(`document.querySelector('.level-quest-hint p').textContent`)).toContain('Создать пространство');
+  });
+
+  it('keeps the quest open and explains when its target cannot be found', async () => {
+    await reset('quests');
+    await until(`Boolean(document.querySelector('.level-badge'))`);
+    await page.evaluate(`document.querySelector('.level-badge').click()`);
+    await until(`Boolean(document.querySelector('.level-quest-hint .ui-button:not(:disabled)'))`);
+    await page.evaluate(`document.querySelector('.level-quest-hint .ui-button').click()`);
+    await until(`document.querySelector('.level-quest-hint [role=status]')?.textContent.includes('not available')`);
+    expect(await page.evaluate(`Boolean(document.querySelector('.level-panel'))`)).toBe(true);
+  }, 15000);
+
+  it('allows completed quests to be reread without changing progress', async () => {
+    await reset('quests');
+    await until(`Boolean(document.querySelector('.level-badge'))`);
+    await page.evaluate(`localStorage.setItem('deckmate-onboarding:Interface states', JSON.stringify({'open-deck':'2026-11-18'})); window.dispatchEvent(new StorageEvent('storage', {key:'deckmate-onboarding:Interface states'})); document.querySelector('.level-badge').click()`);
+    await until(`Boolean(document.querySelector('.level-quest.is-done .level-quest-row'))`);
+    expect(await page.evaluate(`document.querySelector('.level-quest.is-done .level-quest-row').textContent`)).toContain('Completed');
+    await page.evaluate(`document.querySelector('.level-quest.is-done .level-quest-row').click()`);
+    expect(await page.evaluate(`document.querySelector('.level-quest.is-done .level-quest-hint p').textContent`)).toContain('open a deck');
+    expect(await page.evaluate(`JSON.parse(localStorage.getItem('deckmate-onboarding:Interface states'))['open-deck']`)).toBe('2026-11-18');
+    await page.evaluate(`localStorage.removeItem('deckmate-onboarding:Interface states'); window.dispatchEvent(new StorageEvent('storage', {key:'deckmate-onboarding:Interface states'}))`);
   });
 
   it('retains the notification focus surface when a retry returns no notifications', async () => {

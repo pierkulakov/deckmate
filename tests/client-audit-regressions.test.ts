@@ -72,6 +72,22 @@ describe.skipIf(!browserPath)('client audit regressions (browser)', () => {
     await waitForLayout(evaluate, '.hand-slot');
   });
 
+  it('titles the Hand position picker as one phrase in both languages', async () => {
+    for (const [lang, title] of [['ru', 'Выберите позицию для «Card 1»'], ['en', 'Choose a position for “Card 1”']] as const) {
+      await evaluate(`audit.setLang('${lang}'); audit.render('hand')`);
+      await until(`document.querySelectorAll('.hand-slot-handle').length === 2`);
+      const point = await evaluate(`(()=>{const r=document.querySelector('.hand-slot-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      await until(`Boolean(document.querySelector('.deck-choice-title'))`);
+      expect(await evaluate(`document.querySelector('.deck-choice-title').textContent`)).toBe(title);
+      await key('Escape');
+      // 2026-12-07: the picker plays its exit before it leaves the DOM.
+      await until(`!document.querySelector('.deck-choice-title')`);
+    }
+  });
+
   it('cycles Tab both ways, accepts editor portals, respects their Escape, and restores the opener', async () => {
     await evaluate(`audit.render('focus')`);
     await until(`Boolean(document.querySelector('#opener'))`);

@@ -7,7 +7,7 @@ import type { CatalogCard, CatalogMember, CatalogView } from '../src/catalog-con
 vi.stubGlobal('document', { documentElement: { lang: '' }, cookie: '' });
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 
-const { chapters } = await import('../client/onboarding/quests.ts');
+const { chapters, questText } = await import('../client/onboarding/quests.ts');
 const { chapterStatuses, levelOf, questsCompletedBy, totalXp } = await import('../client/onboarding/model.ts');
 
 const team: CatalogMember[] = [
@@ -184,7 +184,7 @@ describe('onboarding quests', () => {
   it('gives every quest but install-skill a Show me destination', () => {
     for (const quest of chapters.flatMap(chapter => chapter.quests)) {
       expect(Boolean(quest.view || quest.target), quest.id).toBe(quest.id !== 'install-skill');
-      for (const selector of [quest.target, quest.targetWithoutDecks]) {
+      for (const selector of [quest.target, quest.targetWithoutDecks, quest.targetWithoutMembers]) {
         if (!selector) continue;
         for (const part of selector.split(',')) {
           expect(part.trim(), quest.id).not.toBe('');
@@ -195,14 +195,35 @@ describe('onboarding quests', () => {
   });
 
   // 2026-11-11: a project with no decks has no cover to click, so the first quest must offer wording and a target
-  // that exist there: the gallery «+» action and the template start button.
+  // that exist there: the gallery «+» action and, 2026-12-07, the template action of the empty gallery's first-run state.
   it('redirects the open-deck quest to deck-creating actions when the project has no decks', () => {
     const quest = questById.get('open-deck')!;
     expect(quest.bodyWithoutDecks).toBeDefined();
-    expect(quest.targetWithoutDecks!.split(',').map(part => part.trim())).toEqual(['.deck-gallery-add', '.project-template-start > .ui-button']);
+    expect(quest.targetWithoutDecks!.split(',').map(part => part.trim())).toEqual(['.deck-gallery-add', '.gallery-resolution:not(.ui-error) .ui-button']);
     for (const other of chapters.flatMap(chapter => chapter.quests)) {
       if (other.id === 'open-deck') continue;
       expect(other.bodyWithoutDecks, other.id).toBeUndefined();
+    }
+  });
+
+  // 2026-12-07: a Hand belongs to a member; in a project without members the Hand quest must say so and point at the
+  // main menu, where Members… adds one, instead of a selection bar that has no Hand button.
+  it('sends the hand-add quest to the members registry when the project has no members', () => {
+    const quest = questById.get('hand-add')!;
+    expect(quest.bodyWithoutMembers).toBe('handAddNoMembersBody');
+    expect(quest.targetWithoutMembers).toBe('.mission-control-trigger');
+    expect(questText.en.handAddNoMembersBody).toContain('`Members…`');
+    expect(questText.ru.handAddNoMembersBody).toContain('`Участники…`');
+  });
+
+  // 2026-12-07: the menu behind the Deckmate mark has one name, the one its button announces.
+  it('names the menu behind the Deckmate mark the main menu in every quest', () => {
+    for (const lang of ['en', 'ru'] as const) {
+      const bodies = Object.values(questText[lang]).filter((value): value is string => typeof value === 'string');
+      const mentions = bodies.filter(body => /Deckmate mark|значок Deckmate|значком Deckmate/u.test(body));
+      expect(mentions.length, lang).toBeGreaterThan(0);
+      for (const body of mentions) expect(body, lang).toMatch(lang === 'en' ? /main menu \(the Deckmate mark\)/u : /главн\S+ меню \(значок Deckmate\)/u);
+      expect(bodies.join(' '), lang).not.toMatch(/app menu|меню приложения|Ten game genres|Десять игровых/u);
     }
   });
 });

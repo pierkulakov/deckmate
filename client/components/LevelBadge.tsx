@@ -8,6 +8,7 @@ import { useQuestProgress } from '../onboarding/progress.ts';
 import { chapters } from '../onboarding/quests.ts';
 import type { AppView } from '../onboarding/signals.ts';
 import { useCatalog } from '../useCatalog.ts';
+import { usePanelExit } from '../usePanelExit.ts';
 import { LevelPanel, levelShare } from './LevelPanel.tsx';
 
 interface LevelBadgeProps {
@@ -36,6 +37,9 @@ export function LevelBadge({ snapshot, refreshKey, onNavigate, open, onOpenChang
   const [localOpen, setLocalOpen] = useState(false);
   const panelOpen = open ?? localOpen;
   const setPanelOpen = onOpenChange ?? setLocalOpen;
+  // 2026-11-26: the panel plays its exit before it unmounts.
+  const panelRef = useRef<HTMLElement>(null);
+  const panelExit = usePanelExit(panelOpen, panelRef);
   // One toast per burst: several quests at once show the sum; a later burst adds to a still-visible toast.
   const [gain, setGain] = useState<{ total: number } | null>(null);
   // Counts level rises and never resets: the card <span> is never replaced (2026-11-05). A keyed remount
@@ -51,7 +55,7 @@ export function LevelBadge({ snapshot, refreshKey, onNavigate, open, onOpenChang
   const { refreshFacts, factsFailed, factsLoading } = useQuestEngine(projectKey, refreshKey, onCompleted);
   // The same per-source store the views read: while it is still loading the panel keeps the default wording, and a
   // catalog with zero decks switches the first quest to the actions that create a deck (2026-11-11).
-  const { catalog } = useCatalog(snapshot, refreshKey);
+  const { catalog } = useCatalog(snapshot, refreshKey, 'data');
 
   const progress = useQuestProgress(projectKey);
   const done = useMemo(() => new Set(Object.keys(progress)), [progress]);
@@ -101,7 +105,8 @@ export function LevelBadge({ snapshot, refreshKey, onNavigate, open, onOpenChang
       {gain !== null && <span className="level-badge-toast" role="status"
         onAnimationEnd={() => setGain(null)}>+{format(gain.total)} XP</span>}
     </button>
-    {panelOpen && <LevelPanel projectKey={projectKey} withoutDecks={catalog !== null && catalog.decks.length === 0}
+    {panelExit.mounted && <LevelPanel ref={panelRef} exit={panelExit} projectKey={projectKey} withoutDecks={catalog !== null && catalog.decks.length === 0}
+      withoutMembers={catalog !== null && (catalog.members ?? []).length === 0} catalogLoading={catalog === null}
       onClose={closePanel} onNavigate={onNavigate}
       factsFailed={factsFailed} factsLoading={factsLoading} onRefreshFacts={refreshFacts} />}
   </>;

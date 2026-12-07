@@ -80,6 +80,12 @@ interface SearchOutcome {
   navigation: NavigationTarget[];
   cards: CatalogCard[];
   total: number;
+  invalidFilters?: InvalidFilter[];
+}
+
+interface InvalidFilter {
+  token: FilterToken;
+  examples: string;
 }
 
 type NavKind = 'card-ref' | 'deck' | 'card-title';
@@ -147,6 +153,25 @@ export interface TagFilterSuggestion {
   end: number;
 }
 
+const tagIndexes = new WeakMap<CatalogView, { name: string; normalized: string; count: number }[]>();
+
+function suggestionIndex(catalog: CatalogView) {
+  const cached = tagIndexes.get(catalog);
+  if (cached) return cached;
+  const cards = catalog.cards.filter(card => !card.archived && !card.deleted);
+  const counts = new Map<string, number>();
+  for (const card of cards) {
+    const names = new Set((card.tags ?? []).map(name => name.toLocaleLowerCase('ru')));
+    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const index = collectProjectTags(cards, catalog.projectTags).map(({ name }) => {
+    const normalized = name.toLocaleLowerCase('ru');
+    return { name, normalized, count: counts.get(normalized) ?? 0 };
+  });
+  tagIndexes.set(catalog, index);
+  return index;
+}
+
 /** Only the token/OR alternative at the caret is completed; the rest of the query remains byte-for-byte. */
 export function suggestTagFilters(catalog: CatalogView, raw: string, caret = raw.length): TagFilterSuggestion[] {
   const token = parseSearch(raw).find(part => caret > part.start && caret <= part.end);
@@ -158,19 +183,14 @@ export function suggestTagFilters(catalog: CatalogView, raw: string, caret = raw
   if (body.endsWith('|')) parts.push({ raw: '', start: body.length, end: body.length });
   const part = parts.find(entry => caret >= offset + entry.start && caret <= offset + entry.end);
   if (!part) return [];
-  const prefix = decodeTagName(part.raw.slice(0, caret - offset - part.start));
-  const cards = catalog.cards.filter(card => !card.archived && !card.deleted);
-  // 2026-11-11: one pass over the cards counts every suggestion's tag; a per-tag filter walked the catalog again on each keystroke.
-  const counts = new Map<string, number>();
-  for (const card of cards) {
-    const names = new Set((card.tags ?? []).map(name => name.toLocaleLowerCase('ru')));
-    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const prefix = decodeTagName(part.raw.slice(0, caret - offset - part.start)).toLocaleLowerCase('ru');
+  const suggestions: TagFilterSuggestion[] = [];
+  for (const { name, normalized, count } of suggestionIndex(catalog)) {
+    if (!normalized.startsWith(prefix) || token.kind === 'tag' && normalized === prefix) continue;
+    suggestions.push({ name, count, start: offset + part.start, end: offset + part.end });
+    if (suggestions.length === 8) break;
   }
-  return collectProjectTags(cards, catalog.projectTags).filter(tag => matchesTagName(tag.name, prefix, 'prefix')
-    && (token.kind !== 'tag' || !matchesTagName(tag.name, prefix)))
-    .slice(0, 8).map(tag => ({ name: tag.name,
-      count: counts.get(tag.name.toLocaleLowerCase('ru')) ?? 0,
-      start: offset + part.start, end: offset + part.end }));
+  return suggestions;
 }
 
 export function completeTagFilter(raw: string, suggestion: TagFilterSuggestion): string {
@@ -179,6 +199,41 @@ export function completeTagFilter(raw: string, suggestion: TagFilterSuggestion):
 }
 
 /** The tag that explained a match must not disappear behind the compact badge limit. */
+/** Lowercase text terms of a query: positive words and `t:` title filters, the parts a result can highlight. */
+export function searchWords(raw: string): string[] {
+  return parseSearch(raw).filter((token): token is FilterToken => token.kind !== 'nav' && !token.negated && (token.kind === 'word' || token.kind === 'title'))
+    .map(token => token.value).filter(Boolean);
+}
+
+const excerptReach = 60;
+
+/**
+ * 2026-11-22: when a word matched only in the card's text, the result shows where: a short run of plain text around
+ * the first such match. Markdown marks are dropped by pattern, since the run starts and ends inside arbitrary blocks.
+ */
+export function searchExcerpt(card: Pick<CatalogCard, 'title' | 'markdown'>, words: readonly string[]): string | null {
+  const title = card.title.toLocaleLowerCase('ru');
+  const lower = card.markdown.toLocaleLowerCase('ru');
+  // Lowercasing can change a string's length for a few letters; then the offsets belong to the lowered text.
+  const body = lower.length === card.markdown.length ? card.markdown : lower;
+  for (const word of words) {
+    if (title.includes(word)) continue;
+    const at = lower.indexOf(word);
+    if (at < 0) continue;
+    let start = Math.max(0, at - excerptReach);
+    let end = Math.min(body.length, at + word.length + excerptReach);
+    if (start > 0) { const space = body.indexOf(' ', start); if (space >= 0 && space < at) start = space + 1; }
+    if (end < body.length) { const space = body.lastIndexOf(' ', end); if (space > at + word.length) end = space; }
+    const text = body.slice(start, end)
+      .replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1')
+      .replace(/^\s*(?:#{1,6}|[-*+]|\d+\.|>)\s+(?:\[[ xX]\]\s+)?/gmu, '')
+      .replace(/[*_`~]+/gu, '').replace(/\s+/gu, ' ').trim();
+    if (!text.toLocaleLowerCase('ru').includes(word)) continue;
+    return (start > 0 ? '… ' : '') + text + (end < body.length ? ' …' : '');
+  }
+  return null;
+}
+
 export function matchedTagsFirst(tags: readonly string[] = [], raw: string): string[] {
   const tokens = parseSearch(raw).filter((token): token is FilterToken => token.kind !== 'nav' && !token.negated && (token.kind === 'tag' || token.kind === 'word'));
   const matches = (name: string) => tokens.some(token => token.kind === 'word'
@@ -234,14 +289,19 @@ export function parseSearch(raw: string): SearchToken[] {
       tokens.push({ ...span, kind: filterKind, value: filterValue, negated });
       continue;
     }
-    tokens.push({ ...span, kind: 'word', value: body, negated });
+    // 2026-11-16: a quoted phrase searches the phrase itself, as tag names already do; quotes alone match no token.
+    const word = body.startsWith('"') ? decodeTagName(body) : body;
+    if (!word) continue;
+    tokens.push({ ...span, kind: 'word', value: word, negated });
   }
   return tokens;
 }
 
 /** Clicking a filter pill removes its token by source position. */
 export function withoutToken(raw: string, token: SearchToken): string {
-  return (raw.slice(0, token.start) + ' ' + raw.slice(token.end)).replace(/\s+/gu, ' ').trim();
+  const before = raw.slice(0, token.start).trimEnd();
+  const after = raw.slice(token.end).trimStart();
+  return (before && after ? `${before} ${after}` : before || after).trim();
 }
 
 /**
@@ -300,9 +360,10 @@ interface SearchContext {
 
 /**
  * A single filter predicate. null means a positive filter cannot match (unknown deck, kind, state, or Run).
- * Negated filters never return null: "not in a nonexistent deck" is true for every card.
+ * 2026-11-18: finite operators report invalid values separately, so typos don't look like a valid empty intersection.
+ * A string gives recovery examples. It preserves the previous no-match/match-all behavior for positive/negated typos.
  */
-function matcherFor(token: FilterToken, context: SearchContext): ((card: CatalogCard) => boolean) | null {
+function matcherFor(token: FilterToken, context: SearchContext): ((card: CatalogCard) => boolean) | string | null {
   switch (token.kind) {
     case 'word': {
       const word = token.value;
@@ -333,7 +394,7 @@ function matcherFor(token: FilterToken, context: SearchContext): ((card: Catalog
     }
     case 'kind': {
       const kinds = searchKinds.filter(kind => kind.startsWith(token.value));
-      if (kinds.length === 0 && !token.negated) return null;
+      if (kinds.length === 0) return searchKinds.join(', ');
       return (card) => kinds.includes(card.kind) !== token.negated;
     }
     case 'state': {
@@ -341,14 +402,14 @@ function matcherFor(token: FilterToken, context: SearchContext): ((card: Catalog
       const matchingIds = cardStates.filter(state => cardStateWords(state).some(word => word.startsWith(token.value)));
       const shelves = shelfStates.filter(state => state.startsWith(token.value));
       const states: readonly string[] = requested ? [requested] : shelves.length ? shelves : matchingIds;
-      if (states.length === 0 && !token.negated) return null;
+      if (states.length === 0) return 'started, review, done';
       return (card) => states.includes(shelfOf(card) ?? card.state ?? '') !== token.negated;
     }
     case 'effort': {
       // effort:3 is exact; effort:3+ means at least 3; effort:3- means at most 3.
       const match = /^(\d+(?:\.\d+)?|\.\d+)([+-]?)$/u.exec(token.value);
       // Unknown values match nothing in a positive filter and everything in a negated filter.
-      if (!match || !Number.isFinite(Number(match[1]))) return () => token.negated;
+      if (!match || !Number.isFinite(Number(match[1]))) return '3, 3+, 3-';
       const target = Number(match[1]);
       const pass = (card: CatalogCard) => {
         if (card.effort == null) return false;
@@ -360,7 +421,7 @@ function matcherFor(token: FilterToken, context: SearchContext): ((card: Catalog
       // priority:high is exact; priority:medium+ includes higher priorities; priority:low- includes lower ones.
       const match = /^([a-z]+)([+-]?)$/u.exec(token.value);
       const anchor = match && (Object.keys(priorityRank) as CardPriority[]).find(priority => priority.startsWith(match[1]));
-      if (!anchor || !match) return token.negated ? () => true : () => false;
+      if (!anchor || !match) return Object.keys(priorityRank).join(', ');
       const rank = priorityRank[anchor];
       const direction = match[2];
       const pass = (card: CatalogCard) => {
@@ -393,20 +454,20 @@ function matcherFor(token: FilterToken, context: SearchContext): ((card: Catalog
     }
     case 'hand': {
       // hand:in / hand:not means currently in my Hand / outside my Hand.
-      if (token.value !== 'in' && token.value !== 'not') return token.negated ? () => true : () => false;
+      if (token.value !== 'in' && token.value !== 'not') return 'in, not';
       const inHand = (card: CatalogCard) => (card.handMemberIds ?? []).includes(context.handMemberId ?? '');
       const pass = token.value === 'in' ? inHand : (card: CatalogCard) => !inHand(card);
       return (card) => pass(card) !== token.negated;
     }
     case 'due': {
       // due:today includes overdue cards; due:soon covers the next 7 days; due:any requires a due date.
+      if (token.value !== 'today' && token.value !== 'soon' && token.value !== 'any') return 'today, soon, any';
       const pass = (card: CatalogCard) => {
         const due = card.dueDate;
         if (!due) return false;
         if (token.value === 'any') return true;
         if (token.value === 'today') return due <= context.today;
-        if (token.value === 'soon') return due > context.today && due <= context.soonLimit;
-        return false;
+        return due > context.today && due <= context.soonLimit;
       };
       return (card) => pass(card) !== token.negated;
     }
@@ -474,11 +535,18 @@ export function runSearch(catalog: CatalogView, rawQuery: string, handMemberId: 
     handMemberId,
   };
   const matchers: Array<(card: CatalogCard) => boolean> = [];
+  const invalidFilters: InvalidFilter[] = [];
+  let noMatches = false;
   for (const token of filters) {
     const matcher = matcherFor(token, context);
-    if (!matcher) return { navigation, cards: [], total: 0 };
-    matchers.push(matcher);
+    if (typeof matcher === 'string') {
+      invalidFilters.push({ token, examples: matcher });
+      if (!token.negated) noMatches = true;
+    } else if (matcher === null) noMatches = true;
+    else matchers.push(matcher);
   }
+  const diagnostics = invalidFilters.length ? { invalidFilters } : {};
+  if (noMatches) return { navigation, cards: [], total: 0, ...diagnostics };
   // Archive and Trash stay hidden until a positive state:archived/deleted filter explicitly includes them.
   const shelves = new Set(filters.flatMap(token => {
     if (token.kind !== 'state' || token.negated) return [] as string[];
@@ -494,5 +562,5 @@ export function runSearch(catalog: CatalogView, rawQuery: string, handMemberId: 
     total += 1;
     if (cards.length < RESULT_LIMIT) cards.push(card);
   }
-  return { navigation, cards, total };
+  return { navigation, cards, total, ...diagnostics };
 }

@@ -6,6 +6,7 @@ import { useSaveActivity } from '../save-activity.ts';
 import type { ConnectionState } from '../useWorkspace.ts';
 import { X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
+import { currentSourceLabels } from '../source-access.ts';
 import '../server-status.css';
 
 const text = defineText({
@@ -18,19 +19,18 @@ const text = defineText({
   saving: 'Saving changes…',
   saved: 'Saved',
   reconnecting: 'Reconnecting…',
-  offline: 'Server stopped',
+  offline: 'Updates unavailable',
   liveDetail: 'Changes in the project folder appear here within a second.',
   savingDetail: 'Writing the edited block into the project file.',
   savedDetail: 'The change is in the project file.',
-  reconnectingDetail: 'The server stopped answering for a moment. Deckmate keeps retrying; open cards stay as they are.',
-  offlineDetail: 'Changes no longer arrive and edits will not save. Start Deckmate again with npx deckmate.',
+  reconnectingDetail: 'The live updates connection was interrupted. Deckmate is reconnecting; open cards may be out of date.',
+  offlineDetail: 'Live updates are unavailable, so the board may be out of date. Deckmate will keep trying to reconnect.',
   project: 'Project',
   editing: 'Editing',
-  lastChange: 'Last change',
+  lastChange: 'Data updated',
   server: 'Server',
   noChangeYet: 'None yet',
   direct: 'In the project folder',
-  sandbox: 'Test copy',
   readOnly: 'Read only',
   close: 'Close connection details',
 }, {
@@ -43,19 +43,18 @@ const text = defineText({
   saving: 'Сохраняю изменения…',
   saved: 'Сохранено',
   reconnecting: 'Переподключение…',
-  offline: 'Сервер остановлен',
+  offline: 'Обновления недоступны',
   liveDetail: 'Изменения в папке проекта появляются здесь за секунду.',
   savingDetail: 'Записываю изменённый блок в файл проекта.',
   savedDetail: 'Изменение уже в файле проекта.',
-  reconnectingDetail: 'Сервер на миг перестал отвечать. Deckmate переподключается сам, открытые карточки остаются как есть.',
-  offlineDetail: 'Изменения не приходят, правки не сохранятся. Запустите Deckmate снова: npx deckmate.',
+  reconnectingDetail: 'Соединение для обновлений прервано. Deckmate переподключается; открытые карточки могут устареть.',
+  offlineDetail: 'Обновления недоступны, поэтому данные доски могут устареть. Deckmate продолжит попытки подключения.',
   project: 'Проект',
   editing: 'Правка',
-  lastChange: 'Последнее изменение',
+  lastChange: 'Данные обновлены',
   server: 'Сервер',
   noChangeYet: 'Пока нет',
   direct: 'Прямо в папке проекта',
-  sandbox: 'Тестовая копия',
   readOnly: 'Только чтение',
   close: 'Закрыть сведения о соединении',
 });
@@ -75,13 +74,20 @@ export function ServerStatus({ connection, snapshot, updatedAt }: { connection: 
   const settled = useSettled(connection);
   const { saving, savedAt } = useSaveActivity();
   const recentlySaved = useRecent(savedAt, savedForMs);
-  const state: ShownState = settled !== 'live' ? settled : saving ? 'saving' : recentlySaved ? 'saved' : 'live';
+  let state: ShownState = settled;
+  if (state === 'live') {
+    if (saving) state = 'saving';
+    else if (recentlySaved) state = 'saved';
+  }
   const pinged = usePing(state);
   const labelsRef = useHuggedFace(state, lang);
   const chip: Record<ShownState, string> = { live: t.chipLive, saving: t.chipSaving, saved: t.chipSaved, reconnecting: t.chipReconnecting, offline: t.chipOffline };
   const title: Record<ShownState, string> = { live: t.live, saving: t.saving, saved: t.saved, reconnecting: t.reconnecting, offline: t.offline };
   const detail: Record<ShownState, string> = { live: t.liveDetail, saving: t.savingDetail, saved: t.savedDetail, reconnecting: t.reconnectingDetail, offline: t.offlineDetail };
-  const editing = !snapshot ? '—' : snapshot.editMode === 'direct' ? t.direct : snapshot.editMode === 'sandbox' ? t.sandbox : t.readOnly;
+  const sourceLabels = currentSourceLabels();
+  const editing = !snapshot ? '—' : snapshot.editMode === 'sandbox'
+    ? `${snapshot.source === 'sandbox' ? sourceLabels.testCopy : sourceLabels.original} · ${snapshot.writable ? sourceLabels.editable : sourceLabels.readOnly}`
+    : snapshot.writable ? t.direct : t.readOnly;
   const lastChange = updatedAt > 0 ? new Intl.DateTimeFormat(locale(lang), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(updatedAt) : t.noChangeYet;
   return <span className="server-status-slot">
     <span className="visually-hidden" role="status">{title[state]}</span>
@@ -137,25 +143,35 @@ function useHuggedFace(state: string, lang: string) {
     if (chip.style.getPropertyValue('--status-cap-shift') !== shift) chip.style.setProperty('--status-cap-shift', shift);
     if (chip.style.getPropertyValue('--status-middle-scale') !== scale) chip.style.setProperty('--status-middle-scale', scale);
   }, []);
-  useLayoutEffect(measure, [measure, state, lang]);
-  useEffect(() => {
+  // 2026-11-27: the observer's first delivery, after the browser's own layout and before paint, measures a new chip.
+  // Measuring in the mount commit forced the first style and layout of the whole new board inside React's task.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    if (mounted.current) measure();
+    mounted.current = true;
+  }, [measure, state, lang]);
+  useLayoutEffect(() => {
     // 2026-11-10: the label stack disappears on narrow windows; measure its return without polling animation frames.
     const observer = new ResizeObserver(measure);
     if (ref.current) {
       observer.observe(ref.current);
       if (ref.current.parentElement) observer.observe(ref.current.parentElement);
     }
-    void document.fonts?.ready.then(measure);
-    return () => observer.disconnect();
+    // 2026-11-27: late fonts change the active label, not the observed boxes. Reading document.fonts.ready once they
+    // have loaded brings the whole document's style and layout up to date, so the hook listens for the load instead.
+    document.fonts?.addEventListener('loadingdone', measure);
+    return () => { observer.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); };
   }, [measure]);
   return ref;
 }
 
 /** Live shows at once; another connection state only after 700 ms, so the first connect and a short drop do not flash. */
 function useSettled(state: ConnectionState): ConnectionState {
-  const [shown, setShown] = useState<ConnectionState>('live');
+  // 2026-11-22: the workspace starts as 'reconnecting' until the socket opens; only a later change waits 700 ms,
+  // so the first paint must start from the settled face rather than the current connection state.
+  const [shown, setShown] = useState<ConnectionState>(state === 'offline' ? 'offline' : 'live');
   useEffect(() => {
-    if (state === 'live') { setShown('live'); return; }
+    if (state === 'live' || state === 'offline') { setShown(state); return; }
     const timer = setTimeout(() => setShown(state), 700);
     return () => clearTimeout(timer);
   }, [state]);

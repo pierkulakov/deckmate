@@ -1,6 +1,8 @@
 import { isAlias, isMap, parseDocument, visit } from 'yaml';
+import { assertNoGitMergeConflict } from './git-merge-conflict.ts';
 
 type FrontMatterOptions = {
+  file?: string;
   headerError: string;
   yamlError: string;
 } & ({ aliases: 'reject'; aliasError: string } | { aliases: 'preserve' });
@@ -12,6 +14,8 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
 
 export function parseYamlFrontMatter(bytes: Buffer, options: FrontMatterOptions) {
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  // 2026-11-22: check the whole registry because a merge can split or surround its YAML delimiters.
+  assertNoGitMergeConflict(text, options.file);
   const match = /^(?:\uFEFF)?---(\r?\n)([\s\S]*?)^---[ \t]*(?:\r?\n|$)/mu.exec(text);
   if (!match || match.index !== 0) throw new Error(options.headerError);
   const yaml = match[2];

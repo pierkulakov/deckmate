@@ -12,8 +12,9 @@ const card: CatalogCard = { id, kind: 'task', title: 'Attachments', path: 'tasks
   state: 'not-started', owner: null, markdown: '', sourceHash: 'source-hash', range: null, deckId: null, trackIds: [], parentId: null };
 const catalog: CatalogView = { rootIdentity: 'attachments-refresh', documents: [], cards: [card], spaces: [], decks: [], tracks: [],
   warnings: [], formatLanguage: 'en', manifestHash: '', configured: true, indexedAt: '', members: [] };
+const pendingReads: Array<() => void> = [];
 const state = { reads: 0, files: [file], fail: false, holdEdit: false, holdRead: false, actions: [] as unknown[], releaseEdit: () => {},
-  releaseRead: () => {}, socketCount: 0 };
+  releaseRead: () => { for (const release of pendingReads.splice(0)) release(); }, socketCount: 0 };
 let deliver: ((event: { data: string }) => void) | undefined;
 class TestSocket {
   static OPEN = 1;
@@ -31,7 +32,7 @@ window.fetch = async input => {
     state.reads++;
     if (state.fail) throw new TypeError('Network unavailable');
     const response = Response.json({ hash: 'hash-' + state.reads, files: state.files, warnings: [] });
-    if (state.holdRead) await new Promise<void>(resolve => { state.releaseRead = resolve; });
+    if (state.holdRead) await new Promise<void>(resolve => { pendingReads.push(resolve); });
     return response;
   }
   if (url.pathname === '/api/snapshot') return Response.json({ source: 'sandbox', token: 'refresh-token', projectName: 'Test', writable: true });

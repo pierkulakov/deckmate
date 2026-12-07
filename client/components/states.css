@@ -2,7 +2,9 @@
 .ui-empty p { margin: 0; }
 .ui-empty.ui-empty-first-run { padding: var(--space-6) var(--space-4); gap: var(--space-3); }
 .ui-empty-filtered { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.ui-empty-quiet { padding: var(--space-3) 0; font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.ui-empty-quiet { padding: var(--space-3) 0; }
+.ui-empty-quiet, :where(.ui-empty-line) { font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+:where(.ui-empty-line) { margin: 0; color: var(--muted); }
 /* 2026-11-10: a large empty area shows its gray pixel scene (EmptyArt), a 17/600 title, one line and at most one action,
    centered in the upper part of the area; small nested lists stay quiet. */
 .ui-empty.ui-empty-scene { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); max-width: 420px; min-height: 0; margin: 0 auto; padding: var(--space-10) var(--space-4) var(--space-6); text-align: center; }
@@ -10,6 +12,8 @@
 .ui-empty.ui-empty-scene > h2 { margin: 0; color: var(--ink); font-size: 17px; font-weight: 600; line-height: 24px; text-wrap: balance; }
 .ui-empty.ui-empty-scene > p { max-width: 42ch; margin: 0; text-align: center; text-wrap: pretty; }
 .ui-empty.ui-empty-scene > .ui-button { margin-top: var(--space-2); }
+/* 2026-11-22: a centred scene keeps every wrapped line centred; the reserved cell's start alignment is for controls. */
+.ui-empty.ui-empty-scene .reserved-text { text-align: center; }
 @media (max-width: 600px) {
   .ui-empty.ui-empty-scene, .ui-empty.ui-empty-first-run { padding: var(--space-6) var(--space-3); }
 }
@@ -25,7 +29,9 @@
 .ui-error[hidden] { display: none; }
 .ui-error > span { min-width: 0; overflow-wrap: anywhere; }
 .ui-error > button { flex-shrink: 0; }
-/* 2026-11-10: a busy Retry is dimmed like a disabled control (after --busy-dim-delay, so short retries do not flicker)
-   and carries a spinner; the button itself stays in place and keeps focus, the handler stays guarded. */
+/* 2026-11-18: reserve the icon slot at rest; one delay gates dimming and the spinner, even with motion reduced. */
+.ui-error-retry-icon { display: grid; flex: none; place-items: center; }
+.ui-error-retry[aria-disabled="true"] { --control-opacity-delay: 0ms; }
+.ui-error-retry[aria-disabled="true"]:not([data-feedback]) { opacity: 1; }
 .ui-error-inline, .ui-error-saved-input { color: var(--danger); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); padding-block: var(--space-2); }
 .ui-error.ui-error-quiet { color: var(--muted); }

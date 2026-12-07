@@ -114,6 +114,18 @@ async function run(fixture: Fixture, args: string[]): Promise<{ value: any; prob
   return { value: JSON.parse(result.stdout), probe: JSON.parse(await readFile(probeFile, 'utf8')) as Probe };
 }
 
+/** Like run, but keeps the raw stdout and the exit code, so --strict exit codes and byte-identical JSON are checkable. */
+async function runRaw(fixture: Fixture, args: string[]): Promise<{ code: number; stdout: string; stderr: string; probe: Probe }> {
+  const probeFile = path.join(fixture.base, 'probe-' + randomUUID() + '.json');
+  const attempt = await execute(process.execPath, ['--import', pathToFileURL(fixture.preload).href, cliFile, ...args], {
+    cwd: workspace, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+    env: { ...process.env, DECKMATE_DATA: fixture.root, DECKMATE_WRITE: '', DECKMATE_PROJECT_NAME: 'CLI fixture',
+      DECKMATE_CLI_PROBE: probeFile, NODE_OPTIONS: '' },
+  }).then(result => ({ code: 0, stdout: result.stdout, stderr: result.stderr }),
+    (error: { code: number; stdout: string; stderr: string }) => ({ code: error.code, stdout: error.stdout, stderr: error.stderr }));
+  return { ...attempt, probe: JSON.parse(await readFile(probeFile, 'utf8')) as Probe };
+}
+
 it.each(['pending', 'conflict', 'invalid'])('exposes the %s Journey operation in pipelines, pipeline and step without writing', async state => {
   const project = await fixture();
   const directory = `tasks/journeys/${journeyId}`;
@@ -170,6 +182,14 @@ it('runs attach/detach from the project CLI without copying the file and respect
   expect(await readFile(path.join(project.root, 'features/audio.md'))).toEqual(before);
 }, 30000);
 
+it('creates a card with --tracks from the project CLI', async () => {
+  const project = await fixture();
+  const created = await run(project, ['create', 'Проверить трек', '--tracks', 'sound', '--member', 'glm']);
+  expect(created.value).toMatchObject({ created: [{ title: 'Проверить трек' }], existing: [], failed: [] });
+  const shown = await run(project, ['show', created.value.created[0].ref]);
+  expect(shown.value).toMatchObject({ title: 'Проверить трек', trackIds: ['sound'], kind: 'task' });
+}, 30000);
+
 afterEach(async () => {
   for (const base of fixtures.splice(0)) {
     if (path.dirname(base) !== path.resolve(tmpdir()) || !path.basename(base).startsWith('deckmate-cli-')) throw new Error('Unsafe CLI fixture cleanup');
@@ -205,6 +225,34 @@ it('reads map/show/summary/pipeline commands without opening SQLite or tokenizin
   expect(step).toMatchObject({ id: 'step-01', version: 1, owner: 'GLM', deckId: 'audio', dependsOn: [] });
   expect(step.markdown).toContain('Listen to the result.');
   expect(await files(fixtureValue.root)).toEqual(before);
+}, 20000);
+
+// 2026-11-22: CI runs `map --strict` so a PR with catalog warnings fails without changing the JSON output.
+it('exits 1 on map --strict only when the catalog has warnings, with identical JSON either way', async () => {
+  const clean = await fixture();
+  const cleanRun = await runRaw(clean, ['map', '--strict', '--read-only']);
+  expect(cleanRun.code).toBe(0);
+  expect(JSON.parse(cleanRun.stdout).warnings).toEqual([]);
+  expect(cleanRun.probe).toEqual({ opened: [], closed: 0, ftsRows: 0 });
+  const project = await fixture();
+  await mkdir(path.join(project.root, 'cards'));
+  const missing = 'card:00000000-0000-0000-0000-000000000000';
+  await writeFile(path.join(project.root, 'cards/11111111-2222-3333-4444-555555555555.md'), '---\n' + stringify({
+    deckmate: 'card', schema: 1, id: '11111111-2222-3333-4444-555555555555', kind: 'task', title: 'Проверить строгость',
+    state: null, owner: null, deckId: null, parentId: null, trackIds: [], dependsOn: [missing],
+  }) + '---\nТело карточки.\n');
+  const before = await files(project.root);
+  const lenient = await runRaw(project, ['map']);
+  expect(lenient.code).toBe(0);
+  expect(lenient.probe).toEqual({ opened: [], closed: 0, ftsRows: 0 });
+  expect(JSON.parse(lenient.stdout).warnings).toEqual([expect.stringContaining(missing)]);
+  for (const args of [['map', '--strict'], ['map', '--strict', '--read-only']]) {
+    const strict = await runRaw(project, args);
+    expect(strict.code).toBe(1);
+    expect(strict.stderr).toBe('');
+    expect(strict.stdout).toBe(lenient.stdout);
+  }
+  expect(await files(project.root)).toEqual(before);
 }, 20000);
 
 it('reads boards independently of a malformed card catalog and without SQLite', async () => {

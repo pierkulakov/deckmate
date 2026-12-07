@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { RefCallback } from 'react';
 import { readMotionTokens } from './motion.ts';
+import { trackMotion } from './running-motion.ts';
 import './card-motion.css';
 
 interface CardLayoutMotionOptions {
@@ -79,25 +80,19 @@ function layoutOffset(element: HTMLElement) {
   return { left, top };
 }
 
-// 2026-11-05 (Add zone ran over the cards leaving under My cards): a heading or an Add control never travels across
-// content. It steps out where it was, waits until removed cards have faded (220 ms) and the rest have landed, then appears
-// in its new place. Keyframe easing is per segment; the animation itself runs linear so the offsets stay in real time.
-const followerDuration = 440;
-const followerShown = .6;
+// 2026-11-18: headings and Add controls step out in place and jump only while invisible. Begin the last fade
+// before the cards land, so the labels are readable at landing and never travel across the cards.
+const followerHidden = .2;
 
-function followerMove(horizontal: number, vertical: number): Keyframe[] {
-  const from = `translate(${horizontal}px, ${vertical}px)`;
+function followerFrames(shown: number, easing: string, from?: string): Keyframe[] {
+  const arrival = [{ offset: shown, opacity: 0, easing }, { offset: 1, opacity: 1 }];
+  if (!from) return [{ offset: 0, opacity: 0 }, ...arrival];
   return [
-    { offset: 0, transform: from, opacity: 1, easing: 'ease-out' },
-    { offset: .2, transform: from, opacity: 0 },
-    { offset: .2, transform: 'none', opacity: 0 },
-    { offset: followerShown, transform: 'none', opacity: 0, easing: 'ease-out' },
-    { offset: 1, transform: 'none', opacity: 1 },
+    { offset: 0, transform: from, opacity: 1, easing },
+    { offset: followerHidden, transform: from, opacity: 0 },
+    { offset: followerHidden, transform: 'none', opacity: 0 },
+    ...arrival.map(frame => ({ ...frame, transform: 'none' })),
   ];
-}
-
-function followerArrival(): Keyframe[] {
-  return [{ offset: 0, opacity: 0 }, { offset: followerShown, opacity: 0, easing: 'ease-out' }, { offset: 1, opacity: 1 }];
 }
 
 function createLayoutMotion(container: HTMLElement): LayoutMotionController {
@@ -111,12 +106,12 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   let containerWidth = 0;
   let initialized = false;
   let disposed = false;
-  let resetFrame: number | null = null;
+  let rebasePending = false;
+  let fallbackFrame = 0;
   let captureOnRelease = false;
   // Cards that left the layout keep fading where they were while the others close the gap (2026-11-05).
   const leaving = new Map<HTMLElement, Animation>();
-  const fadeEasing = getComputedStyle(document.documentElement).getPropertyValue('--ease-spring-firm').trim() || 'ease-out';
-  const moveMotion = readMotionTokens('--motion-material');
+  let tokens: { move: ReturnType<typeof readMotionTokens>; feedback: ReturnType<typeof readMotionTokens> } | undefined;
 
   function measure(visual = false) {
     const bounds = container.getBoundingClientRect();
@@ -136,11 +131,11 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
         visible: rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth,
       });
     }
-    return { positions: next, width: bounds.width };
+    return { positions: next, bounds };
   }
 
   /** A removed card is copied back over its old place, out of flow and inert, and fades while the others close the gap. */
-  function fadeOut(position: CardPosition, shift: { left: number; top: number }) {
+  function fadeOut(position: CardPosition, shift: { left: number; top: number }, timing: EffectTiming) {
     // 2026-11-09: a fixed table row loses its subgrid tracks and stacks cells over each other; only standalone tiles can leave as copies.
     if (position.element.tagName === 'TR') return;
     if (typeof position.element.animate !== 'function') return;
@@ -156,7 +151,7 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       width: position.width + 'px', height: position.height + 'px',
     });
     (position.parent?.isConnected ? position.parent : container).append(ghost);
-    const animation = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: fadeEasing, fill: 'forwards' });
+    const animation = trackMotion(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' }));
     leaving.set(ghost, animation);
     const remove = () => { leaving.delete(ghost); ghost.remove(); };
     animation.onfinish = remove;
@@ -187,19 +182,43 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   }
 
   function rebase() {
+    rebasePending = false;
+    baselineObserver?.disconnect();
+    if (disposed || reducedMotion.matches) return;
+    const arriving = container.closest('.deck-gallery:is(.deck-transition-live, [data-transition-pending])');
+    if (arriving) {
+      // 2026-11-26: fixed positioning changes the offset chain as well as the painted scale. Neither
+      // a width correction nor a scroll snapshot in flight describes the gallery back in normal flow.
+      rebasePending = true;
+      landingObserver.observe(arriving, { attributes: true, attributeFilter: ['class', 'data-transition-pending'] });
+      return;
+    }
     const measured = measure();
     positions = measured.positions;
-    containerWidth = measured.width;
+    containerWidth = measured.bounds.width;
   }
+
+  // 2026-11-26: a new root or column needs a baseline, not a FLIP. Its first resize delivery comes
+  // after natural layout; a rAF from a navigation commit could still force layout before that first paint.
+  const baselineObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(rebase) : null;
+  const landingObserver = new MutationObserver(() => {
+    if (container.closest('.deck-gallery:is(.deck-transition-live, [data-transition-pending])')) return;
+    landingObserver.disconnect(); rebasePending = false; scheduleRebase();
+  });
 
   function scheduleRebase() {
     stopAll();
     clearLeaving();
-    if (resetFrame !== null) return;
-    resetFrame = requestAnimationFrame(() => {
-      resetFrame = null;
-      if (!disposed) rebase();
-    });
+    // 2026-11-18: reduced motion needs no snapshots; rebase only on return to animated mode.
+    if (reducedMotion.matches) {
+      cancelAnimationFrame(fallbackFrame); baselineObserver?.disconnect(); landingObserver.disconnect(); rebasePending = false;
+      positions.clear();
+      return;
+    }
+    if (rebasePending) return;
+    rebasePending = true;
+    if (baselineObserver) baselineObserver.observe(container);
+    else fallbackFrame = requestAnimationFrame(rebase);
   }
 
   function captureRelease(event: Event) {
@@ -209,13 +228,13 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     // then continues from the painted position, rather than replaying a full slide or snapping its remaining half.
     const measured = measure(true);
     positions = measured.positions;
-    containerWidth = measured.width;
+    containerWidth = measured.bounds.width;
   }
 
-  function animate(id: string, element: HTMLElement, keyframes: Keyframe[], duration: number, easing = 'cubic-bezier(.16, 1, .3, 1)') {
+  function animate(id: string, element: HTMLElement, keyframes: Keyframe[], timing: EffectTiming) {
     if (typeof element.animate !== 'function') return;
     element.setAttribute('data-card-layout-moving', '');
-    const animation = element.animate(keyframes, { duration, easing, fill: 'both' });
+    const animation = trackMotion(element.animate(keyframes, { ...timing, fill: 'both' }));
     const motion = { element, animation };
     running.set(id, motion);
     const finish = () => {
@@ -227,11 +246,23 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     animation.oncancel = finish;
   }
 
+  function showFocusedFollower(event: FocusEvent) {
+    // 2026-11-18: Tab can reach a live control during its fade; reveal it at the new position immediately.
+    if (!(event.target instanceof Element)) return;
+    const element = event.target.closest<HTMLElement>('[data-layout-follow][data-card-layout-moving]');
+    if (!element) return;
+    const id = 'follow:' + element.dataset.layoutFollow;
+    const motion = running.get(id);
+    if (motion?.element !== element) return;
+    running.delete(id);
+    stopMotion(motion);
+  }
+
   function update(options: CardLayoutMotionOptions) {
     if (disposed) return;
     captureOnRelease = Boolean(options.dragging && options.settleDrag);
     const mayAnimate = initialized && previousKey !== options.layoutKey && previousReset === options.resetKey
-      && !options.dragging && !reducedMotion.matches && resetFrame === null;
+      && !options.dragging && !reducedMotion.matches && !rebasePending;
     previousKey = options.layoutKey;
     previousReset = options.resetKey;
     initialized = true;
@@ -256,27 +287,34 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     stopAll();
     clearLeaving();
     const next = measure();
-    const shouldAnimate = Math.abs(next.width - containerWidth) < 1;
+    const shouldAnimate = Math.abs(next.bounds.width - containerWidth) < 1;
     positions = next.positions;
-    containerWidth = next.width;
+    containerWidth = next.bounds.width;
     if (!shouldAnimate) return;
 
+    const { move, feedback } = tokens ??= { move: readMotionTokens('--motion-material'), feedback: readMotionTokens('--motion-feedback') };
+    const followerTiming = { duration: move.duration, easing: 'linear' }; // Real-time offsets; only the visible segments ease.
+    const followerShown = Math.max(followerHidden, 1 - feedback.duration / move.duration);
+    const followerExit = { duration: move.duration * followerHidden, easing: feedback.easing };
     // Reads above, animation writes below; never alternate layout reads and
     // writes per card. Only visible, stable-size cards need spatial motion.
     // Layout to viewport for this frame, read once before the copies are written.
     const origin = layoutOffset(container);
-    const bounds = container.getBoundingClientRect();
+    const { bounds } = next;
     const shift = { left: bounds.left - origin.left, top: bounds.top - origin.top };
     for (const [id, position] of previous) {
-      if (!next.positions.has(id) && position.visible && !position.element.isConnected) fadeOut(position, shift);
+      if (!next.positions.has(id) && position.visible && !position.element.isConnected) {
+        fadeOut(position, shift, id.startsWith('follow:') ? followerExit : move);
+      }
     }
     for (const [id, nextPosition] of next.positions) {
       const previousPosition = previous.get(id);
       const follower = id.startsWith('follow:');
+      if (follower && nextPosition.element.matches(':focus-within, :active')) continue;
       if (!previousPosition) {
         if (!nextPosition.visible) continue;
-        if (follower) animate(id, nextPosition.element, followerArrival(), followerDuration, 'linear');
-        else animate(id, nextPosition.element, [{ opacity: .65 }, { opacity: 1 }], 150);
+        if (follower) animate(id, nextPosition.element, followerFrames(followerShown, feedback.easing), followerTiming);
+        else animate(id, nextPosition.element, [{ opacity: .65 }, { opacity: 1 }], feedback);
         continue;
       }
       if (!previousPosition.visible && !nextPosition.visible) continue;
@@ -287,18 +325,18 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       // Do not fly cards through multiple screens after a large filter change.
       if (Math.abs(horizontal) > window.innerWidth || Math.abs(vertical) > window.innerHeight) continue;
       if (follower) {
-        animate(id, nextPosition.element, followerMove(horizontal, vertical), followerDuration, 'linear');
+        animate(id, nextPosition.element, followerFrames(followerShown, feedback.easing, `translate(${horizontal}px, ${vertical}px)`), followerTiming);
         continue;
       }
       animate(id, nextPosition.element, [
         { transform: `translate(${horizontal}px, ${vertical}px)` },
         { transform: 'translate(0px, 0px)' },
-      ], moveMotion.duration, moveMotion.easing);
+      ], move);
     }
   }
 
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-    if (Math.abs(container.getBoundingClientRect().width - containerWidth) >= 1) scheduleRebase();
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
+    if (!reducedMotion.matches && Math.abs(entry.borderBoxSize[0].inlineSize - containerWidth) >= 1) scheduleRebase();
   }) : null;
   observer?.observe(container);
   // 2026-11-05: virtual rows commit after the scroll callback; rebase on that commit, never animate windowing.
@@ -306,10 +344,14 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   windowObserver.observe(container, { attributes: true, subtree: true, attributeFilter: ['data-card-window'] });
   // Page/ancestor scrolling must not replay a stale viewport position. Cancel
   // immediately and coalesce measurements; no per-frame animation polling.
-  window.addEventListener('scroll', scheduleRebase, true);
+  const onScroll = (event: Event) => {
+    if (event.target === document || (event.target instanceof Element && event.target.contains(container))) scheduleRebase();
+  };
+  window.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', scheduleRebase);
   window.addEventListener('pointerup', captureRelease, true);
   window.addEventListener('keydown', captureRelease, true);
+  container.addEventListener('focusin', showFocusedFollower);
   reducedMotion.addEventListener('change', scheduleRebase);
 
   return {
@@ -318,13 +360,15 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       disposed = true;
       stopAll();
       clearLeaving();
-      if (resetFrame !== null) cancelAnimationFrame(resetFrame);
+      cancelAnimationFrame(fallbackFrame); baselineObserver?.disconnect();
+      landingObserver.disconnect();
       observer?.disconnect();
       windowObserver.disconnect();
-      window.removeEventListener('scroll', scheduleRebase, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', scheduleRebase);
       window.removeEventListener('pointerup', captureRelease, true);
       window.removeEventListener('keydown', captureRelease, true);
+      container.removeEventListener('focusin', showFocusedFollower);
       reducedMotion.removeEventListener('change', scheduleRebase);
       if (originalRoot === null) container.removeAttribute('data-card-motion-root');
       else container.setAttribute('data-card-motion-root', originalRoot);

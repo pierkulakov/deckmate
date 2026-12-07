@@ -15,7 +15,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
     const url = new URL('?view=deck&catalogSource=sandbox&deck=audio&order=priority', browserFixtureUrl('card-scale'));
     for (const [key, value] of new URLSearchParams(parameters.replace(/^&/, ''))) url.searchParams.set(key, value);
     await page.send('Page.navigate', { url: url.href });
-    await page.until(`Boolean(document.querySelector(${JSON.stringify(ready)}))`);
+    await page.until(`Boolean(document.querySelector('.first-screen[data-state="ready"]') && document.querySelector(${JSON.stringify(ready)}))`);
     await waitForLayout(page.evaluate, ready);
   }
   async function selectCard(id = 'card:scale-1') {
@@ -54,7 +54,8 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
         if (icon) expect(Math.abs((result.icon.top + result.icon.bottom - result.text.top - result.text.bottom) / 2)).toBeLessThanOrEqual(1);
         expect(result.faceTop).toBeGreaterThanOrEqual(result.band.bottom);
         if (result.gripTop != null) expect(result.gripTop).toBeGreaterThanOrEqual(result.band.bottom);
-        if (title.startsWith('Длинное') && size === 115) expect(result.text.height).toBe(28);
+        // 2026-11-16: a long Hero name stays on one line and ends with an ellipsis instead of wrapping.
+        if (title.startsWith('Длинное') && size === 115) expect(result.text.height).toBe(14);
         if (process.env.DECKMATE_TITLE_AUDIT && icon && size === 115 && title !== 'English title 123') {
           const out = path.resolve('.deckmate/audit/card-title-center');
           await mkdir(out, { recursive: true });
@@ -96,7 +97,8 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
         rail: box('.card-preview-action-rail'), railButton: box('.card-preview-action-rail button'),
         readingInset: getComputedStyle(document.querySelector('.card-preview-reading')).padding,
         panelsOverflow: getComputedStyle(document.querySelector('.card-preview-panels')).overflowY,
-        scrollable: document.querySelector('.card-preview-panels').scrollHeight - document.querySelector('.card-preview-panels').clientHeight,
+        rowsOverflow: getComputedStyle(document.querySelector('.card-preview-scroll')).overflowY,
+        scrollable: (reader => reader.scrollHeight - reader.clientHeight)(document.querySelector(getComputedStyle(document.querySelector('.card-preview-scroll')).overflowY === 'auto' ? '.card-preview-scroll' : '.card-preview-panels')),
         journey: box('.card-preview-dock-journey'),
         dockControlsOutside: [...document.querySelectorAll('.card-preview-dock :is(button, .card-indicator, .tag-badge-link)')].flatMap(element => {
           const r = element.getBoundingClientRect(), dock = box('.card-preview-dock');
@@ -133,14 +135,14 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
     })()`);
   }
   function expectColumn(measurements: Awaited<ReturnType<typeof measure>>, desktop: boolean) {
-    expect(measurements.previewTitle).toEqual(['22px', '600', '26px']);
+    expect(measurements.previewTitle).toEqual(measurements.preview.width <= 400 ? ['22px', '600', '26px'] : ['24px', '600', '28px']);
     expect(measurements.body).toEqual(['16px', '400', '22px']);
     expect(measurements.checklist).toEqual(measurements.body);
     expect(measurements.checklistPitch).toBe(34);
     expect(measurements.readingInset).toBe('16px');
-    expect(measurements.previewBand.height).toBe(64);
-    expect(measurements.previewOwner).toMatchObject({ width: 56, height: 56 });
-    expect(measurements.previewOwner.y + 28).toBe(measurements.previewBand.y);
+    expect(measurements.previewBand.height).toBe(52);
+    expect(measurements.previewOwner).toMatchObject({ width: 44, height: 44 });
+    expect(measurements.previewOwner.y + 22).toBe(measurements.previewBand.y);
     expect(measurements.footerTextFits).toBe(true);
     expect(measurements.railIcon).toMatchObject({ width: 20, height: 20 });
     expect(measurements.dock.bottom).toBe(measurements.previewBand.y);
@@ -158,7 +160,8 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       expect(measurements.divider.bottom).toBe(measurements.preview.bottom);
       expect(measurements.panelsOverflow).toBe('auto');
     } else {
-      expect(measurements.panelsOverflow).toBe('auto');
+      // 2026-12-07: the phone shell scrolls every row above the band while reading; only the band stays pinned.
+      expect([measurements.panelsOverflow, measurements.rowsOverflow]).toEqual(['visible', 'auto']);
       expect(measurements.preview.y).toBeLessThanOrEqual(300);
       expect(measurements.preview.bottom).toBeLessThanOrEqual(measurements.viewport[1]);
       expect(measurements.railButton.y).toBeLessThan(measurements.preview.y);
@@ -192,7 +195,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       if (width === 1440) expect(measurements.column.width).toBe(502);
       if (width === 2560) expect(measurements.column.width).toBe(746);
       expect(measurements.context.height).toBe(22);
-      expect(measurements.contextFont).toEqual(['12px', '600', '14px']);
+      expect(measurements.contextFont).toEqual(['12px', '500', '14px']);
       // 2026-11-10: the state row's height belongs to the state actions rework (card-state-actions.ts) and its own tests.
       expect(measurements.stateIcon).toMatchObject({ width: 16, height: 16 });
       expect(measurements.edit.height).toBe(30);
@@ -203,7 +206,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       expect(measurements.previewLabelVisible).toBe(measurements.preview.width > 400);
       expect(measurements.previewPropertyIcon).toMatchObject({ width: 22, height: 22 });
       expect(measurements.previewPropertyName).toMatch(/^Оценка:/u);
-      expect(measurements.previewValue).toEqual(['20px', '500', '24px']);
+      expect(measurements.previewValue).toEqual(['16px', '500', '20px']);
       // 2026-11-10: tile dimensions remain shared across views.
       expect(measurements.tile).toMatchObject({ width: 115, height: 147 });
       expect(measurements.gap).toBe('16px');
@@ -229,14 +232,56 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       expect(measurements.statusFits).toBe(true);
       expect(measurements.lane).toEqual(['13px', '500', '14px']); // 2026-11-10: 13px lane labels and a 500 control label follow the Foil Rule.
       if (width >= 1440) {
-        expect(measurements.laneTextToTile).toBe(24);
-        expect(measurements.nextLaneText).toBe(28);
+        expect(measurements.laneTextToTile).toBe(20);
+        expect(measurements.nextLaneText).toBe(32);
         expect(measurements.rule.width).toBe(225);
       }
       expect(measurements.titlesFit).toBe(true);
       expect(page.errors).toEqual([]);
     }, 20000);
   }
+
+  it.each(['cards', 'table'])('reveals the lane checkbox without moving the heading in %s', async layout => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    const away = { type: 'mouseMoved', x: 0, y: 0 };
+    await page.send('Input.dispatchMouseEvent', away);
+    await open('&card=card:scale-2&layout=' + layout, '.card-preview-sheet');
+    const heading = '.catalog-card-group-heading:has(.priority-icon)';
+    const read = () => page.callFunction(`selector => {
+      const h = document.querySelector(selector), row = h.closest('tbody')?.querySelector('.deck-table-row');
+      const box = s => h.querySelector(s).getBoundingClientRect().toJSON();
+      const center = el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; };
+      const input = h.querySelector('.catalog-group-check');
+      return { heading: h.getBoundingClientRect().toJSON(), filter: box('.catalog-group-filter'), count: box('.catalog-group-count'),
+        rule: box('.catalog-group-rule'), target: box('.catalog-group-select'), add: box('.catalog-group-add'),
+        axes: [center(input), center(h.querySelector('.priority-icon svg'))],
+        rowAxes: row && [center(row.querySelector('.deck-table-check')), center(row.querySelector('.deck-table-priority'))],
+        opacity: Number(getComputedStyle(input.parentElement).opacity) * Number(getComputedStyle(input).opacity) };
+    }`, heading);
+    const rest = await read();
+    expect(rest.opacity).toBe(0);
+    expect(rest.filter.right).toBeLessThanOrEqual(rest.count.left);
+    if (layout === 'cards') {
+      expect(rest.count.right).toBeLessThanOrEqual(rest.target.left);
+      expect(rest.target.left).toBeLessThanOrEqual(rest.rule.left);
+      expect(rest.target.right).toBeGreaterThan(rest.rule.left);
+      expect(rest.target.right).toBeLessThanOrEqual(rest.add.left);
+      expect(await page.evaluate(`document.querySelector('.deck-card').getBoundingClientRect().top
+        - document.querySelector('.card-preview-sheet').getBoundingClientRect().top`)).toBe(0);
+    } else {
+      expect(rest.axes).toEqual(rest.rowAxes);
+      expect(rest.target.right).toBeLessThanOrEqual(rest.filter.left);
+    }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rest.heading.right - 2, y: rest.heading.y + rest.heading.height / 2 });
+    await waitForLayout(page.evaluate, heading);
+    expect(await read()).toEqual({ ...rest, opacity: 1 });
+    await page.send('Input.dispatchMouseEvent', away);
+    await page.evaluate(`document.querySelector('${heading} .catalog-group-filter').focus({ preventScroll: true })`);
+    await waitForLayout(page.evaluate, heading);
+    expect(await read()).toEqual({ ...rest, opacity: 1 });
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', modifiers: 8, windowsVirtualKeyCode: 9 });
+    expect(await page.evaluate(`document.activeElement === document.querySelector('${heading} .catalog-group-check')`)).toBe(true);
+  });
 
   for (const [width, height] of [[1440, 900], [2560, 1440]]) for (const theme of ['dark', 'light']) {
     it(`fills short and long sheets and pins the Journey dock at ${width}×${height} in ${theme}`, async () => {
@@ -360,12 +405,13 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Home' ? 36 : 35 });
       await waitForLayout(page.evaluate, '.card-preview-sheet');
       expect((await measure()).column.width).toBe(value);
+      expect((await measure()).previewTitle).toEqual(key === 'Home' ? ['22px', '600', '26px'] : ['24px', '600', '28px']);
       expect(await page.evaluate(`localStorage.getItem('deckmate-left-panel-width-v6')`)).toBe(String(value));
     }
     expect(page.errors).toEqual([]);
   }, 20000);
 
-  it.each([760, 375])('pins short and long sheets in the phone focus shell at %spx', async width => {
+  it.each([760, 375])('scrolls short and long sheets whole in the phone focus shell at %spx', async width => {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await open();
     await selectCard();
@@ -374,12 +420,15 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
     await open('&long=1');
     await selectCard();
     const long = await measure();
-    expectColumn(long, false);
     expect(long.preview).toEqual(short.preview);
     expect(long.scrollable).toBeGreaterThan(1000);
-    await page.evaluate(`document.querySelector('.card-preview-panels').scrollTop = 10000`);
-    expect(await page.evaluate(`document.querySelector('.card-preview-panels').scrollTop`)).toBeGreaterThan(1000);
-    expect((await measure()).dock).toEqual(long.dock);
+    expect(long.dock.y).toBeGreaterThanOrEqual(long.previewBand.bottom);
+    expect(long.previewBand.bottom).toBe(long.preview.bottom);
+    await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop = 10000`);
+    expect(await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop`)).toBeGreaterThan(1000);
+    const end = await measure();
+    expectColumn(end, false);
+    expect(end.previewBand).toEqual(long.previewBand);
     expect(page.errors).toEqual([]);
   }, 20000);
 
@@ -415,7 +464,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
         const title = getComputedStyle(root.querySelector('.card-preview-title'));
         const body = getComputedStyle(root.querySelector('.markdown'));
         return [band.height, owner.width, owner.height, title.fontSize, title.fontWeight, body.fontSize, body.lineHeight];
-      })()`)).toEqual([64, 56, 56, '22px', '600', '16px', '22px']);
+      })()`)).toEqual([52, 44, 44, '24px', '600', '16px', '22px']);
       if (process.env.DECKMATE_SCALE_CAPTURE) {
         const destination = path.resolve('.deckmate/inbox/ux/card-scale', 'column-' + process.env.DECKMATE_SCALE_CAPTURE + '-hero-' + width + '-' + theme + '.png');
         await mkdir(path.dirname(destination), { recursive: true });
@@ -425,6 +474,116 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
     }
     expect(page.errors).toEqual([]);
   }, 20000);
+
+  it('gives the phone editor the rows typing does not need when the keyboard leaves 420px', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    try {
+      await open('&card=card:scale-0&lang=ru', '.card-focus-mode .card-preview-dock:not([hidden]) .card-content-edit-action');
+      await page.evaluate(`document.querySelector('.card-focus-mode .card-content-edit-action').click()`);
+      await page.until(`document.activeElement === document.querySelector('.card-focus-mode .card-edit-text') || Boolean(document.querySelector('.card-focus-mode .card-edit-text'))`);
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 420, deviceScaleFactor: 1, mobile: false });
+      await page.until(`document.querySelector('.card-focus-mode').hasAttribute('data-short')`);
+      await waitForLayout(page.evaluate, '.card-focus-mode .card-edit-text');
+      expect(await page.evaluate(`(() => {
+        const box = selector => document.querySelector('.card-focus-mode ' + selector)?.getBoundingClientRect();
+        const text = box('.card-edit-text'), save = box('.card-edit-save'), frame = box('.card-edit-box');
+        // 2026-12-07: the field ends inside the box drawn around it.
+        return { text: text.height >= 100, inside: text.bottom < frame.bottom, save: save.bottom <= innerHeight, band: box('.card-preview-material-band').height, bar: box('.card-preview-subcards-bar').height };
+      })()`)).toEqual({ text: true, inside: true, save: true, band: 0, bar: 0 });
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 906, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 20000);
+
+  it('moves the overdue note of a Task aside with those rows', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    try {
+      await open('&card=card:scale-2&lang=ru', '.card-focus-mode .card-preview-dock:not([hidden]) .card-content-edit-action');
+      await page.evaluate(`document.querySelector('.card-focus-mode .card-content-edit-action').click()`);
+      await page.until(`Boolean(document.querySelector('.card-focus-mode .card-edit-text'))`);
+      const note = `document.querySelector('.card-focus-mode .card-preview-due-note').getBoundingClientRect().height`;
+      expect(await page.evaluate(note)).toBeGreaterThan(0);
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 420, deviceScaleFactor: 1, mobile: false });
+      await page.until(`document.querySelector('.card-focus-mode').hasAttribute('data-short')`);
+      await waitForLayout(page.evaluate, '.card-focus-mode .card-edit-text');
+      expect(await page.evaluate(`({ note: ${note}, text: document.querySelector('.card-focus-mode .card-edit-text').getBoundingClientRect().height >= 100 })`)).toEqual({ note: 0, text: true });
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 906, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 20000);
+
+  it('keeps the reading place and the fade when the window crosses the low-window height with a card open', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    try {
+      await open('&card=card:scale-2&long=1&lang=ru', '.card-preview .card-preview-document');
+      const scrolled = (selector: string) => `document.querySelector('${selector}').scrollTop`;
+      await page.until(`(panels => panels.scrollHeight - panels.clientHeight > 700)(document.querySelector('.card-preview-panels'))`);
+      await page.evaluate(`document.querySelector('.card-preview-panels').scrollTop = 600`);
+      await page.until(`${scrolled('.card-preview-panels')} === 600`);
+      await waitForLayout(page.evaluate, '.card-preview-panels');
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await page.until(`getComputedStyle(document.querySelector('.card-preview-scroll')).overflowY === 'auto'`);
+      await page.until(`${scrolled('.card-preview-scroll')} === 600`);
+      expect(await page.evaluate(`document.querySelector('.card-preview-panels').hasAttribute('data-more-below')`)).toBe(true);
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await page.until(`getComputedStyle(document.querySelector('.card-preview-scroll')).display === 'contents'`);
+      await page.until(`${scrolled('.card-preview-panels')} === 600`);
+      expect(await page.evaluate(`document.querySelector('.card-preview-panels').hasAttribute('data-more-below')`)).toBe(true);
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 906, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 20000);
+
+  it('keeps the Sub Cards toggle whole and clear of the card actions on a narrow tablet sheet', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 768, height: 1024, deviceScaleFactor: 1, mobile: false });
+    try {
+      await open('&lang=ru');
+      await page.evaluate(`document.querySelector('[data-deck-card="card:scale-0"] .deck-card-open').click()`);
+      await page.until(`Boolean(document.querySelector('.card-preview-hero .card-preview-subcards-toggle'))`);
+      await waitForLayout(page.evaluate, '.card-preview-subcards-bar');
+      expect(await page.evaluate(`(() => {
+        const toggle = document.querySelector('.card-preview-subcards-toggle'), box = toggle.getBoundingClientRect();
+        const inside = [...toggle.children].every(child => { const r = child.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right; });
+        const controls = [...document.querySelectorAll('.card-preview-subcards-bar button')].map(button => button.getBoundingClientRect()).filter(r => r.width);
+        const overlap = controls.some((a, i) => controls.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+        return { inside, overlap };
+      })()`)).toEqual({ inside: true, overlap: false });
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 906, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 20000);
+
+  it.each([[375, 667], [360, 740]])('scrolls the whole %ix%i phone card while reading and pins only the band', async (width, height) => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await open('&card=card:scale-1&long=1&lang=ru', '.card-focus-mode .card-preview-dock:not([hidden]) .card-content-edit-action');
+      await waitForLayout(page.evaluate, '.card-focus-mode .card-preview-sheet');
+      const measure = () => page.evaluate(`(() => {
+        const box = selector => document.querySelector('.card-focus-mode ' + selector).getBoundingClientRect();
+        const sheet = box('.card-preview-sheet'), panels = box('.card-preview-panels'), band = box('.card-preview-material-band');
+        const shown = selector => { const r = box(selector); return r.height > 0 && r.top >= sheet.top && r.bottom <= band.top; };
+        return { text: Math.round(Math.min(panels.bottom, band.top) - Math.max(panels.top, sheet.top)), bandGap: Math.round(innerHeight - band.bottom),
+          bandWidth: Math.round(sheet.width - band.width), rowsEnd: Math.round(band.top - box('.card-preview-scroll').bottom),
+          dockBelow: box('.card-preview-dock').top >= band.top, shown: ['.card-content-edit-action', '.card-id-chip'].map(shown) };
+      })()`);
+      const top = await measure();
+      expect(top.text).toBeGreaterThanOrEqual(300);
+      expect([top.bandGap, top.bandWidth, top.rowsEnd, top.dockBelow]).toEqual([0, 0, 0, true]);
+      const start = await page.evaluate(`(() => { const r = document.querySelector('.card-focus-mode .card-preview-panels').getBoundingClientRect(); return { x: r.x + r.width / 2, y: Math.round(innerHeight * .7) }; })()`);
+      for (let swipe = 0; swipe < 12; swipe++) {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+        for (let step = 1; step <= 6; step++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - step * 60 }] });
+        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+      await page.until(`(s => s.scrollTop >= s.scrollHeight - s.clientHeight - 1)(document.querySelector('.card-focus-mode .card-preview-scroll'))`);
+      const end = await measure();
+      expect([end.bandGap, end.bandWidth, ...end.shown]).toEqual([0, 0, true, true]);
+    } finally {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 906, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 30000);
 
   it('measures virtual rows from the shared CSS scale after resizing and scrolling', async () => {
     await open('&many=1');

@@ -24,7 +24,10 @@
 .mission-control-workspace-current { position: absolute; right: 12px; top: calc(50% - 7px); color: var(--focus); }
 .mission-control-workspace-row.is-missing .mission-control-recent-tile { opacity: .45; filter: saturate(.4); }
 .mission-control-workspace-row.is-missing strong { color: var(--muted); }
-.mission-control-workspace-copy .mission-control-workspace-missing, .mission-control-workspace-missing > span { color: var(--muted); font-size: 11px; }
+/* 2026-11-22: “Folder not found” is a hint at the help size, one step above the row's path line, still muted —
+   red text in a list where several folders can be missing at once would shout. The literal fallbacks serve the
+   start screen, which shares this sheet without loading surface.css, where the roles are defined. */
+.mission-control-workspace-copy .mission-control-workspace-missing, .mission-control-workspace-missing > span { color: var(--muted); font-size: var(--text-help-size, 12px); line-height: var(--text-help-leading, 16px); }
 .mission-control-workspace-row:not(.is-current):not(.is-missing) .mission-control-workspace-open[aria-disabled="true"] { opacity: .6; }
 .mission-control-workspace-remove { position: absolute; right: 4px; top: calc(50% - 14px); display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; opacity: 0; color: var(--muted); background: transparent; cursor: pointer; }
 .mission-control-workspace-row:hover .mission-control-workspace-remove, .mission-control-workspace-row:focus-within .mission-control-workspace-remove, .mission-control-workspace-row.is-missing .mission-control-workspace-remove { opacity: 1; }

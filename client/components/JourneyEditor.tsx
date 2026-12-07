@@ -3,8 +3,8 @@ import { prepareEntrance } from '../prepared-motion.ts';
 import { primaryModifierPressed } from '../shortcut-format.ts';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChartNoAxesColumn, ChevronDown, Copy, Info, LayoutGrid, Layers, LoaderCircle, Plus, X } from 'lucide-react';
-import type { CatalogDeck, CatalogJourney, CatalogJourneyTemplate, CatalogView, JourneyRoleTarget } from '../../src/catalog-contracts.ts';
+import { ChartNoAxesColumn, ChevronDown, Copy, Info, LayoutGrid, Layers, LoaderCircle, Plus } from 'lucide-react';
+import type { CatalogDeck, CatalogJourney, CatalogJourneyStep, CatalogJourneyTemplate, CatalogView, JourneyRoleTarget } from '../../src/catalog-contracts.ts';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { readFreshCatalog } from '../catalog-store.ts';
@@ -13,11 +13,14 @@ import { JourneyOperationBadge, JourneyOperationNotice, JourneyOption } from './
 import { JourneyStepPanel } from './JourneyStepPanel.tsx';
 import { JourneyZones } from './JourneyZones.tsx';
 import { JourneyBulkActions } from './JourneyBulkActions.tsx';
+import { ConfirmStrip } from './ConfirmStrip.tsx';
 import { JourneyMetricsTable, useJourneyMetrics } from './JourneyMetrics.tsx';
 import { dependencyCycle, draftError, duplicateJourneySteps, journeyDraft, mergeJourneyDraft, nextJourneyId, normalizedDraft, sameDraft, visibleSteps, type JourneyDraft, type JourneySnapshot } from './JourneyDraft.tsx';
 import { CatalogReferenceLink, journeyIntroductionText } from './JourneyPanel.tsx';
+import { DialogCloseButton } from './ui/dialog-header.tsx';
+import { HeldLayer, HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import { Button } from './ui/button.tsx';
-import { defineText, formatNumber, locale, useText } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, russianPlural, useText } from '../i18n.ts';
 import { failureMessage } from '../failure-message.ts';
 import { useDesktopDirty } from '../desktop-bridge.ts';
 import { currentSourceLabels } from '../source-access.ts';
@@ -59,12 +62,12 @@ const text = defineText({
   createConfirmed: 'Journey creation confirmed',
   autosaveUnconfirmed: 'Autosave was not confirmed. Your input is preserved; try again.',
   lastStep: 'The last step cannot be deleted: a Journey must contain at least one step.',
+  deleteQuestion: (count: number, links: number) => `Delete ${count} ${englishPlural(count, 'step', 'steps')}? Dependencies removed from the remaining steps: ${links}.`,
+  keepSteps: 'Cancel',
+  deleteSteps: (count: number) => `Delete ${count} ${englishPlural(count, 'step', 'steps')}`,
   cycleNotice: 'The chain creates a dependency cycle. Changes were not applied.',
-  chainNotice: (count: number) => `Dependency Chain: ${formatNumber(count, 3, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'step' : 'steps'}`,
-  duplicateMessage: (count: number, dropped: number) => {
-    const noun = new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'step' : 'steps';
-    return `${formatNumber(count, 3, 'en')} ${noun} copied${dropped ? `. Dependencies on unselected steps removed: ${formatNumber(dropped, 3, 'en')}` : ''}`;
-  },
+  chainNotice: (count: number) => `Dependency Chain: ${formatNumber(count, 3, 'en')} ${englishPlural(count, 'step', 'steps')}`,
+  duplicateMessage: (count: number, dropped: number) => `${formatNumber(count, 3, 'en')} ${englishPlural(count, 'step', 'steps')} copied${dropped ? `. Dependencies on unselected steps removed: ${formatNumber(dropped, 3, 'en')}` : ''}`,
   copyUnconfirmed: 'Copying was not confirmed: the target Journey was reread. Your selection is preserved; check it before trying again.',
   localChangesApplied: 'Your edits were applied to the reread Journey',
   cloned: (deck: string) => `Journey copied to deck “${deck}”`,
@@ -121,15 +124,12 @@ const text = defineText({
   createConfirmed: 'Создание Journey подтверждено',
   autosaveUnconfirmed: 'Автосохранение не подтверждено. Ввод сохранён; повторите попытку.',
   lastStep: 'Последний шаг удалить нельзя: Journey должен содержать хотя бы один шаг.',
+  deleteQuestion: (count: number, links: number) => `Удалить ${count} ${russianPlural(count, 'шаг', 'шага', 'шагов')}? У оставшихся шагов будет снято зависимостей: ${links}.`,
+  keepSteps: 'Отмена',
+  deleteSteps: (count: number) => `Удалить ${count} ${russianPlural(count, 'шаг', 'шага', 'шагов')}`,
   cycleNotice: 'Цепочка создаёт цикл зависимостей. Изменения не применены.',
-  chainNotice: (count: number) => {
-    const noun = { one: 'шаг', few: 'шага', many: 'шагов', other: 'шага', zero: 'шагов', two: 'шага' }[new Intl.PluralRules(locale('ru')).select(count)];
-    return `Цепочка зависимостей: ${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
-  duplicateMessage: (count: number, dropped: number) => {
-    const noun = { one: 'шаг скопирован', few: 'шага скопировано', many: 'шагов скопировано', other: 'шага скопировано', zero: 'шагов скопировано', two: 'шага скопировано' }[new Intl.PluralRules(locale('ru')).select(count)];
-    return `${formatNumber(count, 3, 'ru')} ${noun}${dropped ? `. Снято зависимостей от невыбранных шагов: ${formatNumber(dropped, 3, 'ru')}` : ''}`;
-  },
+  chainNotice: (count: number) => `Цепочка зависимостей: ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'шаг', 'шага', 'шагов')}`,
+  duplicateMessage: (count: number, dropped: number) => `${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'шаг скопирован', 'шага скопировано', 'шагов скопировано')}${dropped ? `. Снято зависимостей от невыбранных шагов: ${formatNumber(dropped, 3, 'ru')}` : ''}`,
   copyUnconfirmed: 'Копирование не подтверждено: целевой Journey перечитан. Выбор сохранён; проверьте его перед повтором.',
   localChangesApplied: 'Ваши правки перенесены на перечитанный Journey',
   cloned: (deck: string) => `Journey скопирован в колоду «${deck}»`,
@@ -168,6 +168,7 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   onEdit: (action: CatalogAction) => Promise<boolean>; onClose: () => void; onRestoreFocus?: () => void;
 }) {
   const t = useText(text);
+  const layer = useHeldLayer();
   const introduction = useText(journeyIntroductionText);
   const journeys = (catalog.journeys ?? []).filter(journey => journey.deckId === deck.id);
   const initialJourney = journeys.find(journey => journey.id === initialJourneyId) ?? journeys[0] ?? null;
@@ -176,7 +177,9 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   const [screen, setScreen] = useState<'editor' | 'catalog'>('editor');
   const [settings, setSettings] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const [invalidStepText, setInvalidStepText] = useState(false);
+  const [newStep, setNewStep] = useState<CatalogJourneyStep | null>(null);
+  const [removal, setRemoval] = useState<{ origin: string | string[]; before: CatalogJourneyStep[]; after: CatalogJourneyStep[]; links: number } | null>(null);
+  const [localStepUnsaved, setLocalStepUnsaved] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saveTemplate, setSaveTemplate] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -191,6 +194,7 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   const mutation = useRef(false);
   const catalogBack = useRef<(() => void) | null>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
+  const editorBody = useRef<HTMLDivElement>(null);
   const latestCatalog = useRef(catalog);
   const latestDraft = useRef(draft);
   const latestBase = useRef(base);
@@ -201,13 +205,13 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   const operationJourney = currentJourney ?? base.journey;
   const operationBlocked = !!operationJourney?.pendingOperation && operationJourney.pendingOperation.state !== 'pending';
   const editable = writable && !operationBlocked && (deck.kind === 'asset' || deck.kind === 'mixed');
-  const inspected = draft.steps.find(step => step.id === inspectedId);
+  const inspected = newStep ?? draft.steps.find(step => step.id === inspectedId);
   const invalid = draftError(draft, catalog);
   const cloneTargets = catalog.decks.filter(candidate => candidate.id !== deck.id && (candidate.kind === 'asset' || candidate.kind === 'mixed'));
   const locked = busy || !!unconfirmedCreate;
   let saveStatus = base.journey ? t.allSaved : t.addJourneyStep;
   if (operationJourney?.pendingOperation) saveStatus = t.unfinishedSave;
-  else if (invalidStepText) saveStatus = t.localStepUnsaved;
+  else if (localStepUnsaved) saveStatus = t.localStepUnsaved;
   else if (!editable) saveStatus = t.readOnly;
   else if (conflict) saveStatus = t.conflictStatus;
   else if (unconfirmedCreate) saveStatus = t.createConfirmation;
@@ -215,9 +219,11 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   else if (invalid && dirty) saveStatus = t.fillForAutosave;
   else if (busy) saveStatus = t.saving;
   else if (dirty) saveStatus = t.waitingAutosave;
-  // Refresh metrics when this Journey's cards or their states change.
-  const metricsRevision = base.journey ? catalog.cards.filter(card => card.journey?.journeyId === base.journey!.id).map(card => `${card.id}:${card.state}`).join('|') : '';
-  const { metrics, error: metricsError, loading: metricsLoading, retry: retryMetrics } = useJourneyMetrics(source, base.journey?.id ?? null, metricsRevision);
+  const metricsJourneyId = base.journey?.id;
+  const metricsRevision = useMemo(() => metricsJourneyId ? catalog.cards.filter(card => !card.deleted && card.journey?.journeyId === metricsJourneyId)
+    .map(card => JSON.stringify([card.id, card.journey!.stepId, card.state, card.owner])).join('|') : '', [catalog.cards, metricsJourneyId]);
+  const needsMetrics = metricsOpen || Boolean(metricsRevision);
+  const { metrics, error: metricsError, loading: metricsLoading, retry: retryMetrics } = useJourneyMetrics(source, catalog.rootIdentity, needsMetrics ? base.journey : null, metricsRevision);
   const metricsByStep = useMemo(() => new Map((metrics?.steps ?? []).map(step => [step.stepId, step])), [metrics]);
   const metricsAvailable = Boolean(base.journey);
   const duplicateTargets = (catalog.journeys ?? []).map(journey => ({ id: journey.id, title: journey.id === base.journey?.id ? t.thisJourney : `${catalog.decks.find(target => target.id === journey.deckId)?.title ?? journey.deckId} · ${journey.title}`, disabled: journey.steps.length + selectedIds.length > 30 }));
@@ -241,13 +247,13 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
     if (catalog.manifestHash !== base.manifestHash) replaceBase({ ...base, manifestHash: catalog.manifestHash });
   }, [catalog, busy, dirty, conflict, unconfirmedCreate, inspectedId]);
 
-  useDesktopDirty(dirty || !!unconfirmedCreate || invalidStepText);
+  useDesktopDirty(dirty || !!unconfirmedCreate || localStepUnsaved);
   useEffect(() => {
-    if (!dirty && !unconfirmedCreate && !invalidStepText) return;
+    if (!dirty && !unconfirmedCreate && !localStepUnsaved) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, unconfirmedCreate, invalidStepText]);
+  }, [dirty, unconfirmedCreate, localStepUnsaved]);
 
   useEffect(() => {
     if (!dirty || !editable || busy || conflict || error || unconfirmedCreate || invalid || screen !== 'editor') return;
@@ -345,15 +351,36 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   function addStep(zoneId: string) {
     const target = catalog.decks.find(candidate => candidate.kind === 'task' || candidate.kind === 'mixed');
     const id = nextJourneyId('step', draft.steps);
-    changeDraft({ steps: [...draft.steps, { id, title: '', markdown: '', deckId: target?.id ?? '', owner: null, dependsOn: [], effort: null, priority: null, zoneId }] });
+    setNewStep({ id, title: '', markdown: '', deckId: target?.id ?? '', owner: null, dependsOn: [], effort: null, priority: null, zoneId });
     setSelectedIds([]); setInspectedId(id);
   }
 
-  function deleteSteps(ids: string[]) {
-    if (draft.steps.every(step => ids.includes(step.id))) { setError(t.lastStep); return; }
-    changeDraft({ steps: draft.steps.filter(step => !ids.includes(step.id)).map(step => ({ ...step, dependsOn: step.dependsOn.filter(id => !ids.includes(id)) })) });
-    setSelectedIds([]);
-    if (inspectedId && ids.includes(inspectedId)) setInspectedId(null);
+  function closeStep() { setNewStep(null); setInspectedId(null); setRemoval(null); }
+
+  function updateStep(patch: Partial<CatalogJourneyStep>) {
+    if (newStep) setNewStep({ ...newStep, ...patch });
+    else changeDraft({ steps: latestDraft.current.steps.map(step => step.id === inspectedId ? { ...step, ...patch } : step) });
+  }
+
+  function requestRemoval(ids: string[]) {
+    if (!editable || locked || conflict) return;
+    const remaining = draft.steps.filter(step => !ids.includes(step.id));
+    if (!remaining.length) { setError(t.lastStep); return; }
+    let links = 0;
+    const after = remaining.map(step => {
+      const dependsOn = step.dependsOn.filter(id => !ids.includes(id));
+      links += step.dependsOn.length - dependsOn.length;
+      return dependsOn.length === step.dependsOn.length ? step : { ...step, dependsOn };
+    });
+    // 2026-11-18: a new selection or file refresh invalidates the decision about these particular links.
+    setRemoval({ origin: inspectedId ?? selectedIds, before: draft.steps, after, links });
+  }
+
+  function confirmRemoval() {
+    if (!removal || removal.before !== latestDraft.current.steps || !editable || locked || conflict) return;
+    changeDraft({ steps: removal.after });
+    closeStep(); setSelectedIds([]);
+    window.requestAnimationFrame(() => moveFocus(editorBody.current?.querySelector<HTMLButtonElement>('button.journey-mini')));
   }
 
   function chainSteps() {
@@ -390,11 +417,11 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
     if (destination === 'close') { onClose(); return; }
     if (destination === 'catalog') { setScreen('catalog'); return; }
     acceptSnapshot(journeys.find(journey => journey.id === destination.journeyId) ?? null, catalog.manifestHash);
-    setNotice(''); setInspectedId(null);
+    setNotice(''); closeStep();
   }
 
   function requestNavigation(destination: Destination) {
-    if (invalidStepText) return;
+    if (localStepUnsaved) return;
     if (unconfirmedCreate) { setDiscardTo(destination); return; }
     if (conflict || invalid && dirty || error && dirty) { setDiscardTo(destination); return; }
     if (dirty || busy || mutation.current) { setNavigation(destination); if (!busy) void save(); return; }
@@ -407,7 +434,7 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
 
   function applyLocalChanges() {
     if (!conflict?.journey) return;
-    setInspectedId(null);
+    closeStep();
     replaceDraft(mergeJourneyDraft(base.draft, latestDraft.current, conflict.draft));
     replaceBase(conflict); setConflict(null); setError(''); setNotice(t.localChangesApplied);
   }
@@ -444,9 +471,13 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
     });
   }
 
+  const removalCount = removal ? removal.before.length - removal.after.length : 0;
+  const removalPrompt = removal && removal.before === draft.steps && removal.origin === (inspectedId ?? selectedIds) && editable && !locked && !conflict && <ConfirmStrip
+    question={t.deleteQuestion(removalCount, removal.links)} keepLabel={t.keepSteps} confirmLabel={t.deleteSteps(removalCount)} danger
+    onKeep={() => setRemoval(null)} onEscape={() => setRemoval(null)} onConfirm={confirmRemoval} />;
   const conflictFeedback = conflict && <div className="journey-editor-error" role="alert">{t.conflictText}
-    <Button variant="outline" size="sm" disabled={busy || invalidStepText || !conflict.journey} onClick={applyLocalChanges}>{t.applyMine}</Button>
-    <Button variant="ghost" size="sm" disabled={busy || invalidStepText} onClick={() => { setInspectedId(null); acceptSnapshot(conflict.journey, conflict.manifestHash); }}>{t.useFileVersion}</Button></div>;
+    <Button variant="outline" size="sm" disabled={busy || localStepUnsaved || !conflict.journey} onClick={applyLocalChanges}>{t.applyMine}</Button>
+    <Button variant="ghost" size="sm" disabled={busy || localStepUnsaved} onClick={() => { closeStep(); acceptSnapshot(conflict.journey, conflict.manifestHash); }}>{t.useFileVersion}</Button></div>;
   const errorFeedback = error && <div className="journey-editor-error" role="alert">{error}
     {unconfirmedCreate && <Button variant="outline" size="sm" disabled={busy} onClick={() => void verifyCreate()}>{t.rereadResult}</Button>}
     {dirty && !conflict && !unconfirmedCreate && screen === 'editor' && <Button variant="outline" size="sm" disabled={busy} onClick={() => { setError(''); void save(); }}>{t.retryAutosave}</Button>}
@@ -455,10 +486,16 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
   const operationFeedback = operationJourney && <JourneyOperationNotice key={operationJourney.id} journey={operationJourney} catalog={catalog} source={source}
     writable={writable} disabled={busy} onEdit={onEdit} onBusyChange={setOperationBusy} />;
 
-  return <Dialog.Root open onOpenChange={open => { if (!open) requestNavigation('close'); }}><Dialog.Portal>
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open) requestNavigation('close'); }}><Dialog.Portal>
     <Dialog.Overlay ref={prepareEntrance} className="journey-editor-overlay" />
-      <Dialog.Content ref={prepareEntrance} className="journey-editor-dialog dialog-panel" aria-busy={busy} onCloseAutoFocus={event => { event.preventDefault(); onRestoreFocus?.(); }}
-      onEscapeKeyDown={event => { event.preventDefault(); if (screen === 'catalog') { if (!(event.target instanceof Element && event.target.closest('.confirm-strip'))) catalogBack.current?.(); return; } if (selectedIds.length) setSelectedIds([]); else requestNavigation('close'); }} onPointerDownOutside={event => event.preventDefault()}
+      <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content ref={prepareEntrance} className="journey-editor-dialog dialog-panel" aria-busy={busy} onCloseAutoFocus={event => { event.preventDefault(); onRestoreFocus?.(); }}
+      onEscapeKeyDown={event => {
+        event.preventDefault();
+        if (editorBody.current?.querySelector('.journey-sortable-step.is-dragging')) return;
+        if (removalPrompt) { setRemoval(null); return; }
+        if (screen === 'catalog') { if (!(event.target instanceof Element && event.target.closest('.confirm-strip'))) catalogBack.current?.(); return; }
+        if (selectedIds.length) setSelectedIds([]); else requestNavigation('close');
+      }} onPointerDownOutside={event => event.preventDefault()}
       onKeyDown={event => {
         if (screen !== 'editor' || inspectedId || !editable || (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable="true"],[role="menu"]'))) return;
         if (primaryModifierPressed(event) && event.code === 'KeyA') { event.preventDefault(); event.stopPropagation(); setSelectedIds(draft.steps.map(step => step.id)); }
@@ -467,7 +504,7 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
       <Dialog.Description className="visually-hidden">{t.editorDescription}</Dialog.Description>
       <div className="journey-editor-shell">
         {screen === 'editor' ? <>
-          {selectedIds.length > 0 ? <JourneyBulkActions count={selectedIds.length} total={draft.steps.length} disabled={locked || !editable || dirty || !!conflict} targets={duplicateTargets} onSelectAll={() => setSelectedIds(draft.steps.map(step => step.id))} onClear={() => setSelectedIds([])} onChain={chainSteps} onDuplicate={target => void duplicateSteps(target)} onDelete={() => deleteSteps(selectedIds)} /> :
+          {selectedIds.length > 0 ? <JourneyBulkActions count={selectedIds.length} total={draft.steps.length} disabled={locked || !editable || dirty || !!conflict} targets={duplicateTargets} onSelectAll={() => setSelectedIds(draft.steps.map(step => step.id))} onClear={() => setSelectedIds([])} onChain={chainSteps} onDuplicate={target => void duplicateSteps(target)} onDelete={() => requestRemoval(selectedIds)} /> :
           <header className="journey-editor-heading dialog-head"><h2 className="dialog-title">{t.prepareJourney}<span className="journey-deck-chip" title={deck.title}><span className="journey-deck-icon" aria-hidden="true"><Layers size={11} /></span><span className="journey-deck-name">{deck.title}</span></span></h2>
             <Button variant="ghost" size="icon" className="journey-editor-info" aria-pressed={settings} aria-label={t.aboutAria} title={t.aboutTitle} onClick={() => setSettings(previous => !previous)}><Info size={15} /></Button>
             <div className="journey-editor-actions">{metricsAvailable && <Button variant="outline" size="sm" className="journey-metrics-toggle" aria-pressed={metricsOpen} title={t.metricsTitle} onClick={() => setMetricsOpen(previous => !previous)}><ChartNoAxesColumn size={13} />{t.metrics}</Button>}
@@ -477,9 +514,10 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
                 <DropdownMenu.Label className="journey-editor-menu-label">{t.copyJourney}</DropdownMenu.Label>
                 {cloneTargets.map(target => <DropdownMenu.Item key={target.id} onSelect={() => void cloneTo(target)}><Copy size={13} />{target.title}</DropdownMenu.Item>)}
               </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
-            </div><Button variant="ghost" size="icon" className="journey-editor-close" aria-label={t.closeJourney} onClick={() => requestNavigation('close')}><X size={18} /></Button>
+            </div><DialogCloseButton className="journey-editor-close" iconSize={18} aria-label={t.closeJourney} onClick={() => requestNavigation('close')} />
           </header>}
-          <div className="journey-editor-body">
+          {!inspected && removalPrompt}
+          <div className="journey-editor-body" ref={editorBody}>
             {!inspected && operationFeedback}
             {settings && <div className="journey-editor-settings"><label>{t.journeyTitle}<input className="control-field" maxLength={120} value={draft.title} disabled={!editable} onChange={event => changeDraft({ title: event.target.value })} /></label><label>{t.journeyDescription}<textarea className="control-field" rows={2} maxLength={2000} value={draft.description} disabled={!editable} onChange={event => changeDraft({ description: event.target.value })} /></label>
               {journeys.length > 1 && <label>{t.deckJourney}<select className="control-field" value={base.journey?.id ?? ''} disabled={locked} onChange={event => requestNavigation({ journeyId: event.target.value })}>{journeys.map(journey => <JourneyOption key={journey.id} journey={journey} />)}</select>{operationJourney && <JourneyOperationBadge journey={operationJourney} />}</label>}
@@ -492,17 +530,18 @@ export function JourneyEditor({ catalog, deck, source, initialJourneyId, writabl
             <button type="button" className="journey-add-zone control" disabled={!editable || !!unconfirmedCreate || draft.zones.length >= 20} onClick={() => changeDraft({ zones: [...draft.zones, { id: nextJourneyId('zone', draft.zones), title: formatText[catalog.formatLanguage].newZoneTitle }] })}><Plus size={14} />{t.addZone}</button>
           </div>
         </> : <JourneyCatalog catalog={catalog} deck={deck} journey={operationJourney} source={source} disabled={locked || !writable} onEdit={onEdit} onOperationBusyChange={setOperationBusy} onImport={importTemplate} onBack={backFromCatalog} backRef={catalogBack} />}
-        {screen === 'catalog' && <Button className="journey-catalog-close" variant="ghost" size="icon" aria-label={t.closeJourney} onClick={() => requestNavigation('close')}><X size={18} /></Button>}
+        {screen === 'catalog' && <DialogCloseButton className="journey-catalog-close" iconSize={18} aria-label={t.closeJourney} onClick={() => requestNavigation('close')} />}
         {!inspected && errorFeedback}
         {screen === 'editor' && <footer className="journey-editor-footer"><span role="status">{saveStatus}{busy && <LoaderCircle size={14} className="spin" />}</span>
           {invalid && dirty ? <span className="journey-save-help">{invalid}</span> : notice && <span className="journey-save-help" role="status">{notice}</span>}
         </footer>}
       </div>
-    </Dialog.Content></Dialog.Portal>
-    {inspected && <JourneyStepPanel key={inspected.id} step={inspected} steps={draft.steps} catalog={catalog} source={source} path={base.journey?.path.replace(/index\.md$/, `steps/${inspected.id}.md`)} disabled={!editable}
-      feedback={<>{operationFeedback}{conflictFeedback}{errorFeedback}</>} saveStatus={saveStatus + (invalid && dirty ? `. ${invalid}` : '')} onLocalUnsavedChange={setInvalidStepText}
-      onChange={patch => changeDraft({ steps: latestDraft.current.steps.map(step => step.id === inspected.id ? { ...step, ...patch } : step) })} onClose={() => setInspectedId(null)} onRemove={() => deleteSteps([inspected.id])} />}
-    {saveTemplate && base.journey && <JourneySaveTemplateDialog journey={base.journey} categories={[...new Set((catalog.journeyTemplates ?? []).map(template => template.category))]} disabled={busy} onSave={saveAsTemplate} onClose={() => { if (!busy) setSaveTemplate(false); }} />}
+    </Dialog.Content></HeldWhileClosing></Dialog.Portal>
+    <HeldLayer>{inspected && <JourneyStepPanel key={inspected.id} step={inspected} steps={draft.steps} catalog={catalog} source={source} path={base.journey?.path.replace(/index\.md$/, `steps/${inspected.id}.md`)} disabled={!editable}
+      feedback={<>{removalPrompt}{operationFeedback}{conflictFeedback}{errorFeedback}</>} saveStatus={saveStatus + (invalid && dirty ? `. ${invalid}` : '')} onLocalUnsavedChange={setLocalStepUnsaved}
+      onCreate={newStep ? () => { changeDraft({ steps: [...latestDraft.current.steps, newStep] }); setNewStep(null); } : undefined}
+      onChange={updateStep} onClose={closeStep} onRemove={() => requestRemoval([inspected.id])} removeDisabled={locked || !!conflict} />}</HeldLayer>
+    <HeldLayer>{saveTemplate && base.journey && <JourneySaveTemplateDialog journey={base.journey} categories={[...new Set((catalog.journeyTemplates ?? []).map(template => template.category))]} disabled={busy} onSave={saveAsTemplate} onClose={() => { if (!busy) setSaveTemplate(false); }} />}</HeldLayer>
     <Dialog.Root open={discardTo !== null} onOpenChange={open => { if (!open) setDiscardTo(null); }}><Dialog.Portal><Dialog.Overlay className="journey-confirm-overlay" /><Dialog.Content className="journey-confirm-dialog dialog-panel">
       <header className="dialog-head"><Dialog.Title className="dialog-title">{t.discardTitle}</Dialog.Title></header><Dialog.Description className="dialog-body">{unconfirmedCreate ? t.discardCreateDescription : t.discardDescription}</Dialog.Description><div className="dialog-foot"><Button variant="ghost" onClick={() => { setDiscardTo(null); setNavigation(null); }}>{t.continueEditing}</Button><Button onClick={() => { if (discardTo) { replaceDraft(base.draft); setConflict(null); setUnconfirmedCreate(null); navigate(discardTo); } }}>{t.discardChanges}</Button></div>
     </Dialog.Content></Dialog.Portal></Dialog.Root>

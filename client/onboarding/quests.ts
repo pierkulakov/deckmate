@@ -13,11 +13,13 @@ import type { OnboardingSignal } from './signals.ts';
 export const questText = defineText({
   firstMovesTitle: 'First moves',
   openDeckTitle: 'Open a deck',
-  openDeckBody: 'Cards live in decks, their home. On the `Decks` tab, click any deck to open its cards.',
+  openDeckBody: 'On the `Decks` tab, open a deck to see its cards.',
   // 2026-11-11: an empty project has no cover to click, so the quest first teaches an action that exists there.
-  openDeckNoDecksBody: 'Cards live in decks, their home. There are no decks yet: on the `Decks` tab press `Create space` and add a deck to it — or start from a ready template.',
+  openDeckNoDecksBody: 'On the `Decks` tab, press `Create space` and add a deck to it — or start from a ready template.',
   handAddTitle: 'Put a card in your Hand',
   handAddBody: 'A Hand is a personal queue, apart from Owner. Tick a card on `Decks`, press `Hand` in the bar that appears and pick whose Hand — or drag the card onto the `Add to hand` tab.',
+  // 2026-12-07: a Hand belongs to a member, so a project without members first needs someone to own one.
+  handAddNoMembersBody: 'A Hand belongs to a team member, and this project has none yet. Open the main menu (the Deckmate mark), press `Members…` and add yourself — then tick a card on `Decks` and press `Hand`.',
   visitHandTitle: 'Visit your Hand',
   visitHandBody: 'The `Hand` tab is your personal queue: the cards you mean to do next, in your order.',
   startCardTitle: 'Start a card',
@@ -36,21 +38,21 @@ export const questText = defineText({
   unblockCardTitle: 'Unblock a card',
   unblockCardBody: 'Two ways out: accept the card others wait on, or open `Dependencies` and remove the waiting. Then the card can move.',
   requestReviewTitle: 'Send work to review',
-  requestReviewBody: 'Finished work goes to review. In `Hand`, press `Send to review` on a card you have started.',
+  requestReviewBody: 'Finished work goes to review. In `Hand`, press `Submit for review` on a card you have started.',
   resolveReviewTitle: 'Resolve a review',
   resolveReviewBody: 'A card in review needs a verdict: `Accept card`, or return it — Deckmate will ask for a reason, and the reason teaches.',
   makeItYoursTitle: 'Make it yours',
   pickPreferenceTitle: 'Set theme or language',
-  pickPreferenceBody: 'The theme lives behind the sun button in the top bar; the language — under `Русский` in the app menu behind the Deckmate mark.',
+  pickPreferenceBody: 'Change the theme with the sun or moon button in the top bar; on a phone it sits in the main menu (the Deckmate mark), which also chooses the language.',
   activityFeedTitle: 'Open the activity feed',
   activityFeedBody: 'Every change in a deck lands in one log. Open a deck and press `Activity` on its left rail.',
   meetTeamTitle: 'Meet the team',
-  meetTeamBody: 'People and agents sit in one registry. Open the app menu behind the Deckmate mark and press `Members…`.',
+  meetTeamBody: 'People and agents sit in one registry. Open the main menu (the Deckmate mark) and press `Members…`.',
   attachFileTitle: 'Attach a file',
   attachFileBody: 'A picture or a PDF lives on the card itself. Open a card, press the `Attachments` paperclip, then drop the file or browse.',
   shapeProjectTitle: 'Shape the project',
   startTemplateTitle: 'Start from a template',
-  startTemplateBody: 'Ten game genres, ready to go: in the app menu press `Start from template…`, pick one and `Apply`.',
+  startTemplateBody: 'Ready templates for games and software: in the main menu (the Deckmate mark) press `Start from template…`, pick one and `Apply`.',
   runJourneyTitle: 'Run a Journey',
   runJourneyBody: 'A Journey builds the plan for you. Open a `Hero` card, open its actions menu and choose `Apply Journey to Hero Card`. Create the step cards — the steps become its Sub Cards.',
   visionCardTitle: 'Put a card on Vision',
@@ -67,7 +69,7 @@ export const questText = defineText({
   agentOwnerTitle: 'Hand a card to an agent',
   agentOwnerBody: 'Set the card’s `Owner` to an agent, then add the card to its `Hand` using the selection bar. Owner is responsibility; Hand is the queue. Neither action starts the agent.',
   agentReportTitle: 'Get an agent report',
-  agentReportBody: 'Inspect the queue with `npx deckmate project next <agent>` — this reads the next ready card; it does not start a model. Launch an external agent session separately and ask it to follow `/deckmate`: do the work, record a report and send the card to review.',
+  agentReportBody: 'Check `npx deckmate project next <agent>` for an answered decision awaiting application or the next available card. This does not start a model. Launch an external agent session separately and ask it to follow `/deckmate`: do the work, record a report and send the card to review.',
   agentReviewTitle: 'Review an agent',
   agentReviewBody: 'An agent never accepts its own work. Read the report on the card, then accept it or return it with what to fix.',
   answerQuestionTitle: 'Answer an open question',
@@ -75,14 +77,15 @@ export const questText = defineText({
 }, {
   firstMovesTitle: 'Первые шаги',
   openDeckTitle: 'Откройте колоду',
-  openDeckBody: 'Карточки живут в колодах — это их дом. На вкладке `Decks` щёлкните по любой колоде, чтобы увидеть её карточки.',
-  openDeckNoDecksBody: 'Карточки живут в колодах — это их дом. Колод пока нет: на вкладке `Decks` нажмите `Создать пространство` и добавьте в него колоду — или начните с готового шаблона.',
+  openDeckBody: 'На вкладке `Decks` откройте колоду, чтобы увидеть её карточки.',
+  openDeckNoDecksBody: 'На вкладке `Decks` нажмите `Создать пространство` и добавьте в него колоду — или начните с готового шаблона.',
   handAddTitle: 'Положите карточку в Hand',
   handAddBody: 'Hand — личная очередь, отдельная от исполнителя. Отметьте карточку на `Decks`, нажмите `Hand` в появившейся полосе и выберите, чей это Hand, — или перетащите карточку на ярлык `Добавить в Hand`.',
+  handAddNoMembersBody: 'Hand принадлежит участнику команды, а в этом проекте участников пока нет. Откройте главное меню (значок Deckmate), нажмите `Участники…` и добавьте себя — затем отметьте карточку на `Decks` и нажмите `Hand`.',
   visitHandTitle: 'Загляните в Hand',
   visitHandBody: 'Вкладка `Hand` — ваша личная очередь: карточки, за которые вы возьмётесь, в вашем порядке.',
   startCardTitle: 'Возьмитесь за карточку',
-  startCardBody: 'Откройте карточку из `Hand` и нажмите `Взять в работу` — карточка перейдёт в состояние «В работе».',
+  startCardBody: 'Откройте карточку из `Hand` и нажмите `Начать работу` — карточка перейдёт в состояние «В работе».',
   finishCardTitle: 'Закройте карточку',
   finishCardBody: 'Закройте выполненное: нажмите `Принять карточку` на карточке в `Hand` — она уйдёт из очереди в стопку принятых.',
   workingTogetherTitle: 'Работа вместе',
@@ -102,16 +105,16 @@ export const questText = defineText({
   resolveReviewBody: 'Карточке в приёмке нужно решение: `Принять карточку` или вернуть — Deckmate спросит причину, и причина многому учит.',
   makeItYoursTitle: 'Под себя',
   pickPreferenceTitle: 'Смените тему или язык',
-  pickPreferenceBody: 'Тема прячется за кнопкой солнца в верхней полосе; язык — за пунктом `English` в меню со значком Deckmate слева.',
+  pickPreferenceBody: 'Смените тему кнопкой солнца или луны в верхней панели; на телефоне она в главном меню (значок Deckmate) — там же выбирается язык.',
   activityFeedTitle: 'Откройте ленту событий',
   activityFeedBody: 'Каждое изменение в колоде попадает в один журнал. Откройте колоду и нажмите `Активность` на её левой панели.',
   meetTeamTitle: 'Познакомьтесь с командой',
-  meetTeamBody: 'Люди и агенты сидят в одном реестре. Откройте меню за значком Deckmate и нажмите `Участники…`.',
+  meetTeamBody: 'Люди и агенты сидят в одном реестре. Откройте главное меню (значок Deckmate) и нажмите `Участники…`.',
   attachFileTitle: 'Приложите файл',
   attachFileBody: 'Картинка или PDF живут на самой карточке. Откройте карточку, нажмите скрепку `Вложения` и перетащите файл или выберите его.',
   shapeProjectTitle: 'Устройство проекта',
   startTemplateTitle: 'Начните с шаблона',
-  startTemplateBody: 'Десять игровых жанров под ключ: в меню приложения нажмите `Начать с шаблона…`, выберите жанр и `Применить`.',
+  startTemplateBody: 'Готовые шаблоны для игр и софта: в главном меню (значок Deckmate) нажмите `Начать с шаблона…`, выберите шаблон и `Применить`.',
   runJourneyTitle: 'Запустите Journey',
   runJourneyBody: 'Откройте карточку `Hero`, в меню действий карточки выберите `Применить Journey к Hero Card` и создайте карточки шагов — они станут её Sub Cards.',
   visionCardTitle: 'Положите карточку на Vision',
@@ -126,9 +129,9 @@ export const questText = defineText({
   installSkillTitle: 'Поставьте навык агенту',
   installSkillBody: 'Запустите `npx deckmate skills install` в папке проекта: Claude Code и Codex получат навык `/deckmate` и увидят всю доску.',
   agentOwnerTitle: 'Отдайте карточку агенту',
-  agentOwnerBody: 'Назначьте `Исполнитель` — агента, затем через полосу выделения добавьте карточку в его `Hand`. Исполнитель — ответственность, Hand — очередь. Ни одно из этих действий не запускает агента.',
-  agentReportTitle: 'Дождитесь отчёта агента',
-  agentReportBody: 'Проверьте очередь командой `npx deckmate project next <агент>` — она читает следующую готовую карточку, а не запускает модель. Отдельно запустите внешнюю сессию агента и попросите следовать `/deckmate`: выполнить работу, записать отчёт и передать карточку на приёмку.',
+  agentOwnerBody: 'Назначьте в поле `Исполнитель` агента, затем через полосу выделения добавьте карточку в его `Hand`. Исполнитель — ответственность, Hand — очередь. Ни одно из этих действий не запускает агента.',
+  agentReportTitle: 'Получите отчёт агента',
+  agentReportBody: 'Проверьте командой `npx deckmate project next <агент>` ответ, ожидающий применения, или следующую доступную карточку. Команда не запускает модель. Отдельно запустите внешнюю сессию агента и попросите следовать `/deckmate`: выполнить работу, записать отчёт и передать карточку на приёмку.',
   agentReviewTitle: 'Разберите работу агента',
   agentReviewBody: 'Агент не принимает свою работу сам. Прочитайте отчёт в карточке и примите её — или верните с указанием, что поправить.',
   answerQuestionTitle: 'Ответьте на открытый вопрос',
@@ -175,23 +178,27 @@ function lostId(previous: readonly string[] | undefined, next: readonly string[]
 // the action needs an open card or an open deck, so the ring lands on the nearest place to start. Element names the
 // interface translates appear in both languages; data attributes and shared classes do not translate.
 const openCardStart = '.deck-card-open, .catalog-table-title, .catalog-deck-cover';
-const cardProperties = '.card-preview-action-rail [aria-label="Properties"]';
-const handCards = '.hand-slot .deck-card, .hand-queue-open, .hand-section-row, .hand-card-open, .global-tabs button:nth-child(2)';
-const startWorkButton = '.card-preview-state-actions [aria-label="Start work"], .card-preview-state-actions [aria-label="Взять в работу"]';
-const reviewButton = '.card-preview-state-actions [aria-label="Send to review"], .card-preview-state-actions [aria-label="Отправить на приёмку"]';
-const acceptButton = '.card-preview-state-actions [aria-label="Accept card"], .card-preview-state-actions [aria-label="Принять карточку"]';
+// 2026-11-16: state buttons announce "state — action" in aria-label, so the ring targets their stable classes.
+const startWorkButton = '.card-preview-state-actions .card-state-play';
+const reviewButton = '.card-preview-state-actions .card-state-review';
+const acceptButton = '.card-preview-state-actions .card-state-done';
+const handCards = '.hand-slot .deck-card, .hand-queue-open, .hand-section-row, .global-tabs button:nth-child(2)';
+// 2026-11-16: rail buttons translate their aria-labels, so both language names must be listed.
+const cardProperties = '.card-preview-action-rail [aria-label="Properties"], .card-preview-action-rail [aria-label="Свойства"]';
 
 export const chapters: readonly Chapter<QuestTextKey>[] = [{
   id: 'first-moves',
   title: 'firstMovesTitle',
   icon: Footprints,
   quests: [
-    // Without decks «Show me» points at the actions that create the first deck: the gallery «+» and the template start.
+    // Without decks «Show me» points at the actions that create the first deck: the gallery «+» and, in a fully empty
+    // project, the template action of the gallery's first-run empty state (2026-12-07).
     { id: 'open-deck', xp: 40, title: 'openDeckTitle', body: 'openDeckBody', view: 'deck', target: '.catalog-deck-cover',
-      bodyWithoutDecks: 'openDeckNoDecksBody', targetWithoutDecks: '.deck-gallery-add, .project-template-start > .ui-button',
+      bodyWithoutDecks: 'openDeckNoDecksBody', targetWithoutDecks: '.deck-gallery-add, .gallery-resolution:not(.ui-error) .ui-button',
       done: signal => signal.type === 'deck-opened' },
     { id: 'hand-add', xp: 80, title: 'handAddTitle', body: 'handAddBody', view: 'deck',
       target: `.bulk-action-button[aria-label="Hand"], ${openCardStart}`,
+      bodyWithoutMembers: 'handAddNoMembersBody', targetWithoutMembers: '.mission-control-trigger',
       done: signal => anyEdit(signal, ({ card, previous }) =>
         previous !== undefined && gainedId(previous.handMemberIds, card.handMemberIds)) },
     { id: 'visit-hand', xp: 40, title: 'visitHandTitle', body: 'visitHandBody', view: 'hand', target: '.global-tabs button:first-child',
@@ -217,7 +224,8 @@ export const chapters: readonly Chapter<QuestTextKey>[] = [{
       done: signal => anyEdit(signal, ({ card, previous }) =>
         previous !== undefined && card.priority != null && card.priority !== previous.priority) },
     { id: 'set-effort', xp: 60, title: 'setEffortTitle', body: 'setEffortBody', view: 'deck',
-      target: `[data-property="effort"] .card-properties-effort-values, ${cardProperties}, ${openCardStart}`,
+      // 2026-11-22: the -values wrapper no longer exists in the markup; the effort scale is the section's stable hook.
+      target: `[data-property="effort"] .card-properties-effort-scale, ${cardProperties}, ${openCardStart}`,
       done: signal => anyEdit(signal, ({ card, previous }) =>
         previous !== undefined && card.effort != null && card.effort !== previous.effort) },
     { id: 'block-card', xp: 100, title: 'blockCardTitle', body: 'blockCardBody', view: 'deck',
@@ -242,15 +250,17 @@ export const chapters: readonly Chapter<QuestTextKey>[] = [{
   icon: SlidersHorizontal,
   quests: [
     { id: 'pick-preference', xp: 60, title: 'pickPreferenceTitle', body: 'pickPreferenceBody',
-      target: '[aria-label="Dark theme"], [aria-label="Light theme"], [aria-label="Светлая тема"], [aria-label="Тёмная тема"]',
+      // 2026-11-16: the theme control is a dropdown whose trigger says only "Theme"; the choice items live inside the closed menu.
+      // 2026-11-22: above 480 px the theme control exists only in the top bar, so its button comes first; the phone keeps it behind the mark.
+      target: '.topbar-actions button[aria-label="Theme"], .topbar-actions button[aria-label="Тема"], .mission-control-trigger',
       done: signal => signal.type === 'preference' },
     { id: 'activity-feed', xp: 60, title: 'activityFeedTitle', body: 'activityFeedBody', view: 'deck',
-      target: '.deck-action-rail [aria-label="Activity"], .catalog-deck-cover',
+      target: '.deck-action-rail [data-deck-panel="activity"], .catalog-deck-cover',
       done: signal => signal.type === 'panel-opened' && signal.panel === 'activity' },
     { id: 'meet-team', xp: 60, title: 'meetTeamTitle', body: 'meetTeamBody', target: '.mission-control-trigger',
       done: signal => signal.type === 'panel-opened' && signal.panel === 'members' },
     { id: 'attach-file', xp: 80, title: 'attachFileTitle', body: 'attachFileBody', view: 'deck',
-      target: `.card-preview-action-rail [aria-label="Attachments"], ${openCardStart}`,
+      target: `.card-preview-action-rail [aria-label="Attachments"], .card-preview-action-rail [aria-label="Вложения"], ${openCardStart}`,
       done: signal => signal.type === 'catalog-edit' && signal.action.action === 'upload-attachment' },
   ],
 }, {

@@ -8,7 +8,10 @@ const text = defineText({
   hand: 'Карточка попадёт в очередь агента. Он начнёт работу, когда его запустят отдельно.',
 });
 
-export function AgentQueueHint({ assignment = 'owner' }: { assignment?: 'owner' | 'hand' }) {
+/** `className` (2026-11-29): a surface with its own message style passes it, so the hint lines up with the messages
+ *  beside it; the quick settings popover set it 8px left of its list. */
+export function AgentQueueHint({ assignment = 'owner', className }: { assignment?: 'owner' | 'hand'; className?: string }) {
   const t = useText(text);
+  if (className) return <p className={className}>{t[assignment]}</p>;
   return <p style={{ margin: 0, padding: 'var(--space-2)', color: 'var(--muted)', fontSize: '13px', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{t[assignment]}</p>;
 }

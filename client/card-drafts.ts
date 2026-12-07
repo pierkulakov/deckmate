@@ -7,7 +7,7 @@ import type { DataSource } from '../src/workspace-contracts.ts';
  * "unsaved changes" with Continue editing and Discard changes. The draft keeps the revision it was based on, so a file
  * changed meanwhile opens as the usual content conflict, never as a silent overwrite. Stored per browser, per card.
  */
-interface StashedCardDraft { draft: string; baseline: CardContent & { manifestHash: string } }
+export interface StashedCardDraft { draft: string; baseline: CardContent & { manifestHash: string } }
 
 const keyOf = (source: DataSource, cardId: string) => `deckmate:card-draft:${source}:${cardId}`;
 
@@ -16,7 +16,10 @@ export function readCardDraft(source: DataSource, cardId: string): StashedCardDr
     const stored = readStoredValue(localStorage, keyOf(source, cardId));
     if (!stored) return null;
     const value = JSON.parse(stored) as Partial<StashedCardDraft>;
-    if (typeof value.draft !== 'string' || !value.baseline || typeof value.baseline.sourceHash !== 'string') return null;
+    // 2026-11-16: a half-damaged baseline must read as no draft, never reach the editor as literal «undefined» title
+    // or body text (the same rule readNewCardDraft already follows for the composer).
+    if (typeof value.draft !== 'string' || !value.baseline || typeof value.baseline.sourceHash !== 'string'
+      || typeof value.baseline.title !== 'string' || typeof value.baseline.markdown !== 'string') return null;
     return value as StashedCardDraft;
   } catch { return null; }
 }
@@ -25,8 +28,17 @@ export function writeCardDraft(source: DataSource, cardId: string, value: Stashe
   try { localStorage.setItem(keyOf(source, cardId), JSON.stringify(value)); return true; } catch { return false; }
 }
 
-export function removeCardDraft(source: DataSource, cardId: string): void {
-  try { localStorage.removeItem(keyOf(source, cardId)); } catch { /* Nothing stored, or storage is unavailable. */ }
+export function removeCardDraft(source: DataSource, cardId: string, expected?: StashedCardDraft): boolean {
+  try {
+    const key = keyOf(source, cardId);
+    if (expected) {
+      // 2026-11-18: a save in this tab must not discard a replacement stashed by another tab.
+      const current = localStorage.getItem(key);
+      if (current !== null && current !== JSON.stringify(expected)) return false;
+    }
+    localStorage.removeItem(key);
+    return true;
+  } catch { return false; }
 }
 
 /**

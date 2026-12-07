@@ -11,11 +11,12 @@ import { assertWritable, containedFile, type ServerConfig } from './config.ts';
 import { projectLanguage } from './project-language.ts';
 import { resolveDataPath } from './data-paths.ts';
 import { decodeAssetDataUrl } from './asset-data-url.ts';
-import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
+import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, writeDurably, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
 import { isPlainRecord } from './yaml-front-matter.ts';
 import { checkedProjectFile, isProjectFilePath, projectFileOpenPolicy } from './project-file-links.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
 import { CatalogError } from './catalog-error.ts';
+import { clientMessage } from './client-message.ts';
 
 const messages = defineText({
   missingAttachment: (filename: string) => `Attachment file not found: ${filename}`,
@@ -59,6 +60,8 @@ const messages = defineText({
   attachmentsChanged: 'Attachments changed in the files. Refresh the panel and try again.',
   cardMissing: 'Card not found.',
   editFailed: 'Could not save the attachment.',
+  uploadedFileLink: "Files uploaded to cards cannot be attached as project file links. Upload the file to this card instead.",
+  alreadyLinked: "A link to this file is already attached to the card.",
 }, {
   missingAttachment: (filename: string) => `Файл вложения не найден: ${filename}`,
   invalidAttachmentId: "Недопустимый ID карточки для вложений.",
@@ -101,6 +104,8 @@ const messages = defineText({
   attachmentsChanged: 'Вложения изменились в файлах. Обновите панель и повторите действие.',
   cardMissing: 'Карточка не найдена.',
   editFailed: 'Не удалось сохранить вложение.',
+  uploadedFileLink: "Файлы, загруженные в карточки, нельзя прикрепить ссылкой на файл проекта. Загрузите файл в эту карточку.",
+  alreadyLinked: "Ссылка на этот файл уже прикреплена к карточке.",
 });
 
 
@@ -432,7 +437,7 @@ async function publishRegistry(guard: DirectoryGuard, cardId: string, expectedHa
   let renamed = false;
   try {
     temporaryStat = await handle.stat({ bigint: true });
-    await handle.writeFile(nextBytes);
+    await writeDurably(handle, nextBytes);
     await handle.close();
     const current = await readRegistry(guard, cardId);
     if ((current ? digest(current.bytes) : '') !== expectedHash) throw new Error('ATTACHMENTS_CONFLICT');
@@ -558,6 +563,19 @@ async function removeAttachment(root: string, edit: Extract<AttachmentEditAction
 
 let queuedWrite: Promise<unknown> = Promise.resolve();
 
+const uploadedAssetPattern = /^tasks\/(?:deckmate|freetion)-assets(?:\/|$)/iu;
+
+/** 2026-12-07: links saved before canonical paths may spell the same file differently; compare on-disk spellings. */
+async function isLinkedProjectFile(root: string, entries: RegistryEntry[], canonical: string): Promise<boolean> {
+  for (const entry of entries) {
+    if (entry.file === canonical) return true;
+    if (entry.file.toLowerCase() !== canonical.toLowerCase()) continue;
+    try { if ((await checkedProjectFile(root, entry.file)).relative === canonical) return true; }
+    catch { /* an unavailable older link is not the same file */ }
+  }
+  return false;
+}
+
 async function editProjectFile(root: string, edit: Extract<AttachmentEditAction, { action: 'attach-project-file' | 'detach-project-file' }>): Promise<void> {
   requireRegistryHash(edit);
   if (!isProjectFilePath(edit.file)) throw new Error(serverText(messages).invalidAttachmentPath);
@@ -570,9 +588,11 @@ async function editProjectFile(root: string, edit: Extract<AttachmentEditAction,
   let projectFiles = previous.projectFiles ?? [];
   if (edit.action === 'attach-project-file') {
     const current = await checkedProjectFile(root, edit.file);
-    if ([...previous.files, ...projectFiles].some(entry => entry.file === edit.file)) throw new Error(serverText(messages).duplicateAttachments);
+    // 2026-12-07: an upload has one owner card; a link to it from another card would break when that card removes it.
+    if (uploadedAssetPattern.test(current.relative)) throw new Error(serverText(messages).uploadedFileLink);
+    if (await isLinkedProjectFile(root, [...previous.files, ...projectFiles], current.relative)) throw new Error(serverText(messages).alreadyLinked);
     if (previous.files.length + projectFiles.length >= maximumRegistryEntries) throw new Error(serverText(messages).tooManyAttachments);
-    projectFiles = [...projectFiles, { file: edit.file, name: path.posix.basename(edit.file).slice(0, 200), kind: 'project-file',
+    projectFiles = [...projectFiles, { file: current.relative, name: path.posix.basename(current.relative).slice(0, 200), kind: 'project-file',
       mime: 'application/octet-stream', bytes: current.bytes, addedAt: new Date().toISOString(), addedBy: edit.addedBy?.trim().slice(0, 80) || null }];
   } else {
     if (!projectFiles.some(entry => entry.file === edit.file)) throw new Error(serverText(messages).attachmentNotListed);
@@ -606,6 +626,6 @@ export async function writeAttachmentEdit(config: ServerConfig, source: DataSour
   catch (error) {
     if (error instanceof Error && error.message === 'ATTACHMENTS_CONFLICT') throw new CatalogError(409, serverText(messages).attachmentsChanged);
     const saved = error !== null && typeof error === 'object' && 'saved' in error && error.saved === true;
-    throw new CatalogError(saved ? 503 : 422, error instanceof Error ? error.message : serverText(messages).editFailed, saved);
+    throw new CatalogError(saved ? 503 : 422, clientMessage(error, serverText(messages).editFailed), saved);
   }
 }

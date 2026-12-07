@@ -11,7 +11,7 @@ import { editProjectCatalog, emptyManifest, readProjectCatalog, renderCatalogMan
 import { readCardContent } from '../server/card-content.ts';
 import { CatalogService } from '../server/catalog-service.ts';
 import { createApp } from '../server/app.ts';
-import { readProjectMarkdown, replaceProjectMarkdown } from '../server/native-cards.ts';
+import { readProjectMarkdown, replaceProjectMarkdown, replacementBody } from '../server/native-cards.ts';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -147,7 +147,7 @@ it('treats hero intro edits that would absorb child slices or duplicate an epic 
   const manifestHash = (await readProjectCatalog(root)).manifestHash;
   const before = await readFile(path.join(root, 'features/match.md'));
   const edit = { action: 'update-card-content' as const, cardId: heroId, sourceHash: content.sourceHash, manifestHash };
-  await expect(editProjectCatalog(root, { ...edit, title: content.title, markdown: '### 1.0 Новый срез (план)\r\n' })).rejects.toThrow('numbers, states or parents');
+  await expect(editProjectCatalog(root, { ...edit, title: content.title, markdown: '### 1.0 Новый срез (план)\r\n' })).rejects.toThrow('Duplicate slice number');
   // An H2 without slices is ordinary text; a duplicate epic number makes parsing fail.
   await expect(editProjectCatalog(root, { ...edit, title: content.title, markdown: '## 1 — Дубль эпика\r\n' })).rejects.toThrow('Duplicate Hero number');
   expect(await readFile(path.join(root, 'features/match.md'))).toEqual(before);
@@ -217,13 +217,13 @@ it('reports protected documents with an explanation instead of editable content'
   const journeysDirectory = path.join(root, 'tasks/journeys');
   await mkdir(journeysDirectory, { recursive: true });
   await mkdir(path.join(journeysDirectory, '11111111-1111-4111-8111-111111111111'));
-  for (const [cardId, fragment] of [['doc:tasks/freetion.md', 'workspace catalog'], ['doc:tasks/iteration-board.md', 'board.py'], ['doc:tasks/journeys/11111111-1111-4111-8111-111111111111/index.md', 'Journey']] as const) {
+  for (const [cardId, fragment] of [['doc:tasks/freetion.md', 'project catalog'], ['doc:tasks/iteration-board.md', 'board.py'], ['doc:tasks/journeys/11111111-1111-4111-8111-111111111111/index.md', 'Journey']] as const) {
     await expect(readCardContent(root, cardId)).rejects.toMatchObject({ status: 422, message: expect.stringContaining(fragment) });
   }
   const manifestHash = (await readProjectCatalog(root)).manifestHash;
   const hash = manifestHash;
   await expect(editProjectCatalog(root, { action: 'update-card-content', cardId: 'doc:tasks/freetion.md',
-    sourceHash: hash, title: 'Нельзя', markdown: '', manifestHash })).rejects.toThrow('workspace catalog');
+    sourceHash: hash, title: 'Нельзя', markdown: '', manifestHash })).rejects.toThrow('project catalog');
   await expect(readCardContent(root, 'doc:tasks/missing-file.md')).rejects.toMatchObject({ status: 404 });
   await expect(readCardContent(root, 'card:11111111-1111-4111-8111-111111111111')).rejects.toMatchObject({ status: 404 });
   await expect(readCardContent(root, 'hero:docs/guide.md#1')).rejects.toMatchObject({ status: 404 });
@@ -348,13 +348,13 @@ it('serves card content over the API with validation, read-only live source and 
   expect(unknown.statusCode).toBe(404);
   const protectedDoc = await app.inject({ url: '/api/card-content?cardId=doc:tasks/freetion.md', headers });
   expect(protectedDoc.statusCode).toBe(422);
-  expect(protectedDoc.json().message).toContain('workspace catalog');
+  expect(protectedDoc.json().message).toContain('project catalog');
   const localizedProtectedDocs = await Promise.all(['ru', 'en', 'ru'].map(language => app.inject({
     url: '/api/card-content?cardId=doc:tasks/freetion.md',
     headers: { ...headers, cookie: `deckmate-lang=${language}` },
   })));
   expect(localizedProtectedDocs.map(response => response.statusCode)).toEqual([422, 422, 422]);
-  expect(localizedProtectedDocs[0].json().message).toBe('Каталог рабочих пространств (tasks/deckmate.md) управляется настройками колод и треков, а не текстовым редактором.');
+  expect(localizedProtectedDocs[0].json().message).toBe('Каталог проекта (tasks/deckmate.md) управляется настройками колод и треков, а не текстовым редактором.');
   expect(localizedProtectedDocs[1].json().message).toBe(protectedDoc.json().message);
   expect(localizedProtectedDocs[2].json().message).toBe(localizedProtectedDocs[0].json().message);
   const live = await app.inject({ url: '/api/card-content?source=live&cardId=' + encodeURIComponent(heroId), headers });
@@ -462,6 +462,69 @@ it('preserves native body bytes on a title-only edit and updates body after a di
   expect(final).toContain('title: "X"\r\nstate: null\r\n');
   expect(final).toContain('custom: keep # comment\r\n---\r\nReplaced body.');
   expect((await readCardContent(root, cardId)).markdown).toBe('Replaced body.');
+});
+
+it('changes only the edited word of a mixed-ending body saved from an LF editor', async () => {
+  const root = await fixture();
+  const uuid = '66666666-6666-4666-8666-666666666666';
+  const cardId = 'card:' + uuid;
+  const filename = path.join(root, 'cards', uuid + '.md');
+  await mkdir(path.dirname(filename));
+  const header = '---\ndeckmate: card\nschema: 1\nid: ' + uuid + '\nkind: doc\ntitle: Mixed\nstate: null\nowner: null\ndeckId: null\ntrackIds: []\nparentId: null\n---\n';
+  const body = '# Goal\r\nline 1\nline 2\nline 3\r\nline 4\n\n## Notes\nTail\n';
+  await writeFile(filename, header + body);
+  const manifestHash = (await readProjectCatalog(root)).manifestHash;
+  const content = await readCardContent(root, cardId);
+  const editor = content.markdown.replace(/\r\n/gu, '\n');
+  await editProjectCatalog(root, { action: 'update-card-content', cardId, sourceHash: content.sourceHash, title: content.title,
+    markdown: editor.replace('Tail', 'Tail edited'), manifestHash });
+  expect(await readFile(filename, 'utf8')).toBe(header + body.replace('Tail', 'Tail edited'));
+  // A new line takes the body newline only inside the inserted text; both neighbours keep their own endings.
+  const edited = await readCardContent(root, cardId);
+  await editProjectCatalog(root, { action: 'update-card-content', cardId, sourceHash: edited.sourceHash, title: edited.title,
+    markdown: edited.markdown.replace(/\r\n/gu, '\n').replace('line 2\n', 'line 2\nline 2b\n'), manifestHash });
+  expect(await readFile(filename, 'utf8')).toBe(header + body.replace('Tail', 'Tail edited').replace('line 2\n', 'line 2\nline 2b\r\n'));
+  // The same rule holds for a legacy slice body.
+  const task = await readCardContent(root, taskId);
+  const slicePath = path.join(root, 'features/match.md');
+  const sliceBefore = await readFile(slicePath, 'utf8');
+  const lastWord = task.markdown.trimEnd().split(/\s+/u).at(-1)!;
+  await editProjectCatalog(root, { action: 'update-card-content', cardId: taskId, sourceHash: task.sourceHash, title: task.title,
+    markdown: task.markdown.replace(/\r\n/gu, '\n').replace(lastWord, lastWord + '!'), manifestHash });
+  expect(await readFile(slicePath, 'utf8')).toBe(sliceBefore.replace(task.markdown, task.markdown.replace(lastWord, lastWord + '!')));
+});
+
+it('keeps two line breaks apart when a kept lone CR would meet an LF after a deletion', () => {
+  const saved = (previous: string, next: string) => replacementBody(Buffer.from(previous), { start: 0, end: Buffer.byteLength(previous) }, next, '\n', false).toString('utf8');
+  expect(saved('a\rb\n', 'a\n\n')).toBe('a\n\n');
+  expect(saved('\rx\nbxb', '\n\nbxb')).toBe('\n\nbxb');
+  expect(saved('one\rtwo\rthree\n', 'one\ntwo\nthree!\n')).toBe('one\rtwo\rthree!\n');
+});
+
+it('saves a body edit of a document without H1 without inserting a title', async () => {
+  const root = await fixture();
+  const manifestHash = (await readProjectCatalog(root)).manifestHash;
+  for (const source of ['﻿---\r\nicon: box\r\n---\r\nIntro text\r\nTail\n', 'Intro text\nTail\n']) {
+    await writeFile(path.join(root, 'docs/bare.md'), source);
+    const content = await readCardContent(root, 'doc:docs/bare.md');
+    expect(content.title).toBe('bare');
+    await editProjectCatalog(root, { action: 'update-card-content', cardId: content.cardId, sourceHash: content.sourceHash, title: content.title,
+      markdown: content.markdown.replace(/\r\n/gu, '\n').replace('Tail', 'Tail edited'), manifestHash });
+    expect(await readFile(path.join(root, 'docs/bare.md'), 'utf8')).toBe(source.replace('Tail', 'Tail edited'));
+  }
+});
+
+it('keeps front matter closed when text is written after a closing line that ends the file', async () => {
+  const root = await fixture();
+  const manifestHash = (await readProjectCatalog(root)).manifestHash;
+  for (const [source, saved] of [['---\nicon: box\n---', '---\nicon: box\n---\nHello'], ['---\r\nicon: box\r\n---', '---\r\nicon: box\r\n---\r\nHello']]) {
+    await writeFile(path.join(root, 'docs/bare.md'), source);
+    const content = await readCardContent(root, 'doc:docs/bare.md');
+    expect([content.title, content.markdown]).toEqual(['bare', '']);
+    await editProjectCatalog(root, { action: 'update-card-content', cardId: content.cardId, sourceHash: content.sourceHash, title: content.title, markdown: 'Hello', manifestHash });
+    expect(await readFile(path.join(root, 'docs/bare.md'), 'utf8')).toBe(saved);
+    expect((await readCardContent(root, 'doc:docs/bare.md')).markdown).toBe('Hello');
+  }
 });
 
 it('separates new body text from neighbouring headings and a heading at EOF', async () => {

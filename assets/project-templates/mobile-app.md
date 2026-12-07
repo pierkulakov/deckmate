@@ -42,6 +42,7 @@ decks:
     icon: flag
     color: "#5e7bd6"
     art: rules
+    journey: release
     description: "Store listings, review notes, rollouts and version history."
   - id: bugs
     space: spec
@@ -94,7 +95,7 @@ samples:
     markdown: "iOS shows the system prompt once; Android 13+ needs a runtime permission per session. A denial on either platform still allows importing through the file picker."
   - deck: bugs
     title: Sync stalls on poor network
-    markdown: "Background sync stops reporting progress when the connection drops mid-upload on Android; it recovers only after an app restart. iOS shows an error toast instead."
+    markdown: "Steps: Start a background upload and interrupt the connection.\nExpected: Sync reports an error or resumes when connected.\nActual: Progress stops until the app is restarted.\nEnvironment: Android, unstable network; iOS shows an error instead.\nVersion: Not recorded."
 ---
 
 A lean mobile pipeline: screens, platform notes and store releases in the spec; engineering and quality in production. The Bugs deck runs the Bug Fix Journey from reproduction to verified fix. Platform tags keep iOS and Android work visible apart.

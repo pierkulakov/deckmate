@@ -4,8 +4,10 @@
 /* 2026-11-10: the context bar is the workbench's first row (deck-workbench.css): --workbench-row-inset below the column's
    top, as tall as a rail button, so the deck picker and Close line up with the rail's first button; the card's own icon
    rail starts level with the sheet below the bar. */
-/* 2026-11-11: the full-width metal reserves space for three controls and the family's progress. */
-.card-preview { --preview-header-height: 32px; --preview-header-gap: var(--space-3); --preview-icon-size: 16px; --preview-band-height: 64px; --preview-owner-size: 56px; --preview-height: max(0px, calc(var(--catalog-scroll-height, 100vh) - var(--catalog-content-offset, 0px) - 12px)); min-width: 0; max-height: var(--preview-height); overflow: hidden; overflow: clip; border-radius: 8px; color: var(--ink); }
+/* 2026-11-11: the full-width metal reserves space for three controls and the family's progress.
+   2026-11-26: 52px holds the three 32px controls with a Hero's progress 4px below them and leaves the text more room;
+   coarse pointers keep 64px for their 44px targets. */
+.card-preview { --preview-header-height: 32px; --preview-header-gap: var(--space-3); --preview-icon-size: 16px; --preview-band-height: 52px; --preview-owner-size: 44px; --preview-height: max(0px, calc(var(--catalog-scroll-height, 100vh) - var(--catalog-content-offset, 0px) - 12px)); min-width: 0; max-height: var(--preview-height); overflow: hidden; overflow: clip; border-radius: 8px; color: var(--ink); }
 @supports (height: 100dvh) { .card-preview { --preview-height: max(0px, calc(var(--catalog-scroll-height, 100dvh) - var(--catalog-content-offset, 0px) - 12px)); } }
 /* The sheet fills the left panel at any width to avoid a gap before the divider. 2026-11-08: the row caps at the shell height,
    so a long card hands its extra height to the panels area instead of growing past the column. */
@@ -16,11 +18,12 @@
 /* 2026-11-05: the sticky header spans the rail so Close aligns with its icons. An opaque ground keeps scrolled text from showing around the deck pill. */
 .card-preview-header { position: sticky; top: var(--preview-header-top, 0px); z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--preview-header-height); margin-right: calc(-1 * (var(--preview-rail-width) + var(--preview-rail-gap))); margin-bottom: var(--preview-header-gap); background: var(--ground); }
 .card-preview-context { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.card-preview-context :is(.deck-picker-pill, .deck-picker-open) { height: 22px; font-weight: 600; }
+.card-preview-context :is(.deck-picker-pill, .deck-picker-open) { height: 22px; }
 .card-preview-tools { display: flex; flex-shrink: 0; justify-content: center; width: var(--preview-rail-width, auto); }
 .card-preview-tools .ui-button { width: 30px; height: 30px; padding: var(--space-2); }
 .card-preview-action-rail { --preview-icon-size: 20px; position: sticky; top: var(--preview-header-top, 0px); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: calc(var(--workbench-row-inset, var(--space-3)) + var(--preview-header-height) + var(--preview-header-gap) + var(--preview-parent-block, 0px)) 0 var(--space-3); }
 .card-preview-action-rail .ui-button { position: relative; width: 32px; height: 32px; padding: 5px; color: var(--muted); }
+.card-rail-label { display: none; }
 .card-preview :is(.card-preview-action-rail, .card-preview-state-actions) .ui-button > svg { flex-shrink: 0; width: var(--preview-icon-size); height: var(--preview-icon-size); }
 /* 2026-11-11: the rail is the last 36px of a clipped sheet, so a ring drawn outside the button lost its right side
    when focus came back from a closed panel. The ring sits inside the button instead. */
@@ -37,11 +40,14 @@
 .card-preview-parent > progress::-moz-progress-bar { background: var(--hero-chip); }
 .card-preview-parent > kbd { flex: none; min-width: 22px; height: 16px; padding: 0 4px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--hero-ink) 40%, transparent); background: color-mix(in srgb, var(--hero-sheen) 45%, transparent); color: var(--hero-ink); font: 600 10px/1 var(--mono, 'Geist Mono', monospace); }
 .card-preview-sheet { display: flex; flex-direction: column; border-radius: 8px; background: var(--canvas); box-shadow: var(--shadow); overflow: hidden; overflow: clip; container-type: inline-size; }
+/* 2026-12-07: the rows above the band lay out as rows of the sheet itself unless a low window scrolls them together. */
+.card-preview-scroll { display: contents; }
 /* 2026-11-08: only the panels area gives way; every fixed row of the sheet keeps its height while the content scrolls. */
-.card-preview-sheet > :is(.card-preview-subcards-bar, .card-preview-state-actions, .card-preview-state-notice, .dependency-warning, .journey-return, .card-preview-dock, .card-preview-material-band) { flex-shrink: 0; }
-.card-preview-subcards-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 48px; padding: var(--space-2) var(--space-4); }
+.card-preview-scroll > :is(.card-preview-subcards-bar, .card-preview-state-actions, .card-preview-state-notice, .dependency-warning, .journey-return, .card-preview-dock), .card-preview-sheet > .card-preview-material-band { flex-shrink: 0; }
+.card-preview-subcards-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 48px; padding: var(--space-2) var(--space-4); }
 .card-preview-family-actions { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.card-preview .ui-button.card-preview-subcards-toggle { gap: var(--space-1); height: 32px; min-height: 32px; padding: var(--space-1) var(--space-2); font-size: 14px; line-height: 20px; white-space: nowrap; }
+/* 2026-12-07: the toggle keeps its label and count whole; a sheet too narrow for the row wraps the card actions instead. */
+.card-preview .ui-button.card-preview-subcards-toggle { flex-shrink: 0; gap: var(--space-1); height: 30px; min-height: 30px; padding: var(--space-1) var(--space-2); font-size: 14px; line-height: 20px; white-space: nowrap; }
 .card-preview-subcards-actions { display: flex; align-items: center; gap: 8px; }
 .card-preview-subcards-bar > .card-preview-subcards-actions { margin-left: auto; }
 /* 2026-11-13: the Doc label shares the existing tools row, so identifying the kind never shifts the reading title. */
@@ -51,13 +57,9 @@
 .card-preview-doc .card-preview-subcards-bar { min-height: 0; padding-block: var(--space-1) 0; }
 .card-preview-doc .card-preview-reading { padding-top: var(--space-1); }
 .card-preview-reading { position: relative; padding: 16px; }
-.card-preview-title { margin: 0 0 20px; font-size: 22px; font-weight: 600; line-height: 26px; overflow-wrap: anywhere; }
-.card-preview .card-content-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; margin-bottom: 12px; }
-.card-preview .card-content-heading > .card-preview-title { min-width: 0; }
-/* 2026-11-08: a narrow sheet gives the title its whole reading width, even in a resized desktop column. */
-@container (max-width: 400px) {
-  .card-preview .card-content-heading { grid-template-columns: minmax(0, 1fr); }
-}
+.card-preview-title { margin: 0 0 20px; font-size: 24px; font-weight: 600; line-height: 28px; overflow-wrap: anywhere; }
+.card-preview .card-content-heading { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-1); margin-bottom: var(--space-3); }
+.card-preview .card-content-heading > .card-preview-title { min-width: 0; hyphens: auto; }
 .card-preview .ui-button.card-preview-focus { width: 30px; height: 30px; margin: 0; padding: 4px; color: var(--muted); }
 /* 2026-11-10: every ghost icon button of the card chrome answers hover the same flat way; the pressed (open panel,
    current state) violet fill is the shared rule's, so a hovered Focus Mode no longer reads as pressed. */
@@ -72,12 +74,12 @@
 /* The title is disabled only while the card file loads (tens of ms); it must not blink gray on every card switch. */
 .card-title-edit:disabled { opacity: 1; }
 .card-preview-state-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 42px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); color: var(--muted); }
-.card-preview-state-actions .ui-button { width: 32px; height: 32px; padding: 6px; color: var(--muted); }
+.card-preview-state-actions .ui-button { width: 30px; height: 30px; padding: 5px; color: var(--muted); }
 .card-preview-state-actions .ui-button[aria-pressed="true"] { opacity: 1; }
 .card-preview-hero-mark { display: flex; align-items: center; gap: 8px; }
 .card-preview-hero-mark .ui-button[aria-pressed="true"] { opacity: 1; }
 /* 2026-11-06: the dependency question keeps the reading inset like the other notices instead of touching the sheet edges. */
-.card-preview-sheet > .dependency-warning { margin: 12px 16px 0; }
+.card-preview-scroll > .dependency-warning { margin: 12px 16px 0; }
 .card-preview-state-notice { margin: var(--space-3) var(--space-4); font-size: 12px; line-height: 1.6; color: var(--warning-ink); }
 .card-preview-document { min-height: 0; }
 .card-preview-document .markdown { color: var(--muted); font-size: var(--card-body-size); font-weight: 400; line-height: var(--card-body-leading); }
@@ -86,8 +88,8 @@
 .card-preview-document .markdown li > p { margin-bottom: 5px; }
 /* 2026-11-10: checklist lines use a 34px rhythm at 16/22; wrapped Russian items grow with their text. */
 :is(.card-preview-document, .card-edit-preview) .markdown li.check-item { margin-block: 12px; }
-/* 2026-11-10: headings step down below the 22/600 title; Preview in Edit shares the reading scale. */
-:is(.card-preview-document, .card-edit-preview) .markdown :is(h1, h2, h3) { color: var(--ink); font-weight: 700; }
+/* 2026-11-28: body headings stay subordinate to the sheet title; Preview in Edit shares the reading scale. */
+:is(.card-preview-document, .card-edit-preview) .markdown :is(h1, h2, h3) { color: var(--ink); font-weight: 600; }
 :is(.card-preview-document, .card-edit-preview) .markdown h1 { font-size: 20px; line-height: 1.35; margin: 32px 0 16px; }
 /* 2026-11-06: h1 had no margins and sat glued to its paragraph; the steps now read 32/16 → 28/14 → 24/12. A heading that opens
    the body (alone or under the checklist count) starts at the title's gap instead of pushing the text down. */
@@ -222,6 +224,7 @@
 .journey-track-tip > strong, .journey-track-tip > span { display: block; }
 .journey-track-tip > strong { font-weight: 600; }
 .journey-track-menu { z-index: 90; width: min(380px, calc(100vw - 24px)); max-height: min(var(--radix-dropdown-menu-content-available-height, 100dvh), calc(100dvh - 24px)); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-family: var(--font-sans); transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.journey-track-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .journey-track-menu-header { display: grid; gap: 4px; min-width: 0; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
 .journey-track-menu-title { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font: 600 15px/20px var(--font-sans); }
 .journey-track-menu-title > svg { flex: none; color: var(--pulse-today); }
@@ -274,14 +277,24 @@
    a transparent track lets the sheet's canvas show (the global dark track #222838 painted a foreign strip beside the text), and the
    quiet --line thumb is the same muted token the root rule uses. */
 .card-preview-panels { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--line) transparent; }
-.card-preview-panel { display: flex; flex-direction: column; flex: none; min-width: 0; animation: card-preview-panel-enter 180ms var(--ease-out); }
+/* 2026-11-22: while more text waits below, the last visible line fades into the sheet instead of being cut through
+   its letters above the dock. CardPreview marks the scroll area; a scroll-driven animation is avoided because
+   code that waits for running animations to finish would never see this one end. 2026-12-07: no width condition — the
+   narrow page-scrolled column never gets the mark, and the phone shell, which scrolls its sheet, now shows the fade. */
+.card-preview-panels[data-more-below]::after { content: ''; position: sticky; bottom: 0; flex: 0 0 var(--space-6); margin-top: calc(-1 * var(--space-6)); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
+.card-preview-panels:has(.card-content-reading.is-editing)::after { display: none; }
+.card-preview-panel { display: flex; flex-direction: column; flex: none; min-width: 0; }
+.card-preview-panel[data-entrance] { animation: card-preview-panel-enter var(--motion-feedback) var(--ease-out); }
 .card-preview-panel[hidden] { display: none; }
 .card-preview-panel:focus { outline: none; }
 /* 2026-11-08: no bottom padding here — the reading footer sits flush at the panel's end, and padding showed as a bare strip
    under it. The pinned tags row below already clears the owner medallion; Journey brings its own bottom air. */
 .card-preview-panel[data-panel="content"] { position: relative; }
 /* One backdrop for card dialogs: Journey and the tag picker. */
-.card-journey-overlay { position: fixed; inset: 0; z-index: 110; background: var(--scrim); backdrop-filter: blur(2px); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
+/* 2026-11-26: a flat scrim like every other dialog's: a backdrop blur re-filters the whole page on each frame of the
+   fade in and out. */
+.card-journey-overlay { position: fixed; inset: 0; z-index: 110; background: var(--scrim); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
+.card-journey-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
 .card-journey-dialog { position: fixed; z-index: 111; top: 50%; left: 50%; transform: translate(-50%,-50%); width: min(980px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px #090d1a40, 0 2px 10px #090d1a12; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
 .card-journey-dialog:has(.journey-picker-empty) { width: min(520px,calc(100vw - 32px)); }
 .card-journey-dialog:focus { outline: none; }
@@ -296,18 +309,19 @@
 /* 2026-11-09: these two read live — the open card is `aside.card-preview-hero`; dropping them as dead in 0.3.0 turned the
    Hero band's owner medallion and ink lavender and lost the accepted Hero band colour. */
 /* 2026-11-11: only a Hero keeps the deeper lower gutter, for its step strip; every other band centres its row. */
-.card-preview-hero .card-preview-material-band { padding-block: var(--space-1) var(--space-3); --card-metal: var(--hero-metal); --metal-base: var(--hero-metal); --card-metal-ink: var(--hero-ink); --metal-sheen: var(--hero-sheen); --metal-polish: 24%; box-shadow: 0 1px 6px var(--hero-glow, transparent); }
+.card-preview-hero .card-preview-material-band { padding-block: var(--space-1) var(--space-4); --card-metal: var(--hero-metal); --metal-base: var(--hero-metal); --card-metal-ink: var(--hero-ink); --metal-sheen: var(--hero-sheen); --metal-polish: 24%; box-shadow: 0 1px 6px var(--hero-glow, transparent); }
 /* Constant padding adds room around the hover label; the negative margin (border + padding) keeps the label
    text exactly on the band's 16px axis — the border-width adds 1px, so the margin cancels 9px. */
-.card-preview .card-preview-material-band .ui-button.card-preview-property-shortcut { justify-self: start; gap: var(--space-2); max-width: calc(100% + var(--space-4)); height: 36px; min-height: 36px; padding-inline: var(--space-2); margin-inline: -9px; border-radius: var(--control-radius); color: inherit; background: transparent; border-color: transparent; }
-.card-preview-property-label { font-size: var(--text-ui-size); font-weight: 600; line-height: var(--text-ui-leading); text-transform: uppercase; }
-.card-preview-property-shortcut > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 20px/24px 'Geist Mono', monospace; }
+.card-preview .card-preview-material-band .ui-button.card-preview-property-shortcut { justify-self: start; gap: var(--space-2); max-width: calc(100% + var(--space-4)); height: 32px; min-height: 32px; padding-inline: var(--space-2); margin-inline: -9px; border-radius: var(--control-radius); color: inherit; background: transparent; border-color: transparent; }
+.card-preview-property-label { font-size: var(--text-ui-size); font-weight: 600; line-height: var(--text-ui-leading); }
+.card-preview-property-shortcut > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 16px/20px 'Geist Mono', monospace; }
 .card-preview-property-shortcut > svg { flex: none; }
 .card-preview .card-preview-material-band .ui-button.card-preview-property-shortcut[data-quick-settings-tab="priority"] { grid-column: 3; justify-self: end; }
 .card-preview-property-shortcut .journey-priority-icon { color: inherit; }
 /* 2026-11-12: only the grid slot belongs here; the shared .doc-word-count carries the band figure style. */
 .card-preview-word-count { grid-column: 3; justify-self: end; }
 @container (max-width: 400px) {
+  .card-preview-title { font-size: 22px; line-height: 26px; }
   .card-preview-material-band { padding-inline: var(--space-3); }
   .card-preview-property-label { display: none; }
   .card-preview-subcards-bar { padding-inline: var(--space-3); }
@@ -346,6 +360,18 @@
   .card-preview-main > .card-preview-header, .card-preview-main > .card-preview-parent { flex-shrink: 0; }
   .card-preview-main > .card-preview-sheet { flex: 1 1 auto; min-height: 0; }
 }
+/* 2026-12-07: under the pinned dock and band a task with a Journey step kept about H − 629px of text in an H-tall window
+   (11px at 1219×640, 131px at 1500×760, 271px at 1280×900, under 300px below about 880px), and the 44px touch targets
+   make the dock taller still. In those windows every row above the band scrolls as one area: the dock follows the text
+   and the band stays below it as the sheet's last row, full width under the sheet's rounded corners, with the scrollbar
+   ending at its top edge. The scroll padding keeps a focused control clear of the owner medallion, which stands half
+   over that area; the stable gutter keeps short and long cards on one text column. Editing keeps the pinned layout,
+   whose dock is a single row of actions. The area holds its absolutely positioned text (screen-reader labels), so that
+   the column below does not scroll on with it. */
+@media (min-width: 761px) and (max-height: 880px), (min-width: 761px) and (pointer: coarse) {
+  .card-preview-sheet:not(:has(.card-content-reading.is-editing)) > .card-preview-scroll { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: calc(var(--preview-owner-size) / 2); scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--line) transparent; }
+  .card-preview-panels:not(:has(.card-content-reading.is-editing)) { flex: 1 0 auto; overflow: visible; }
+}
 @media (max-width: 760px) {
   .card-preview { max-height: none; overflow: visible; --preview-header-top: var(--deck-sticky-offset, 0px); }
   .card-preview-context { gap: 7px; }
@@ -353,13 +379,16 @@
   .card-preview-panels { flex: 0 0 auto; overflow: visible; scrollbar-gutter: auto; }
 }
 @keyframes card-preview-panel-enter { from { opacity: .5; transform: translateX(5px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .card-preview-panel, .card-journey-overlay, .card-journey-dialog { animation: none; } .card-preview-parent { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card-preview-panel[data-entrance], .card-journey-overlay, .card-journey-dialog { animation: none; } .card-preview-parent { transition: none; } }
 
 /* Edit mode uses a hint row, one monospace Markdown box and Preview, Cancel and Save actions. */
 .card-preview-reading.card-content-reading.is-editing { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; padding: 8px 0; }
 .card-preview-panels:has(.card-content-reading.is-editing) > .card-preview-panel { flex: 1; min-height: 0; }
 .card-preview-panel .card-edit { flex: 1; }
 .card-preview-panel .card-edit-box { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* 2026-12-07: the text field scrolls inside its box, but a preview is as tall as its text and the panel scrolls it. A box
+   squeezed below the preview left the rendered text standing outside its border. */
+.card-preview-panel .card-edit-box.is-preview { min-height: min-content; }
 .card-preview-panel .card-edit-text { flex: 1; }
 .card-edit { display: flex; flex-direction: column; gap: 8px; min-height: 0; container-type: inline-size; }
 .card-edit-hint-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 18px; padding: 0 8px; }
@@ -417,26 +446,30 @@
 .catalog-family-layer { position: sticky; top: var(--catalog-content-offset, 0px); z-index: 40; height: 0; }
 .catalog-family-layer > .card-family-panel { left: calc(-24px + var(--space-3)); flex: none; min-height: 0; }
 /* Sub Cards' own sections fade in on other screens; in the column they appear with it, at once. */
-.catalog-family-layer :is(.card-family-parent-slot, .card-family-subcards-slot, .card-family-cards-slot) { animation: none; }
+.catalog-family-layer :is(.card-family-parent-slot, .card-family-subcards-slot > *) { animation: none; }
 .card-properties-slot[hidden] { display: none; }
 .card-properties-slot:focus:not(:focus-visible) { outline: none; }
 /* 2026-11-10: the column carries the one inset of every section; the panels inside
    drop their own insets and frames and lie on its surface at its width. */
 .card-properties-slot > :is(.card-properties-panel, .attachments-panel) { width: 100%; padding: 0; background: transparent; }
 /* The veil over the deck's cards, under the layer; the card column rises above it while a card panel is open. */
-.catalog-content-layout:has(.card-preview-layout[data-card-panel-open]) > .catalog-results,
+.catalog-content-layout[data-card-panel-veil] > .catalog-results,
 .catalog-results:has(> .catalog-family-layer) { position: relative; }
-.catalog-content-layout:has(.card-preview-layout[data-card-panel-open]) > .catalog-results::after,
+.catalog-content-layout[data-card-panel-veil] > .catalog-results::after,
 .catalog-results:has(> .catalog-family-layer)::after { content: ''; position: absolute; inset: 0; z-index: 30; background: var(--card-panel-veil); pointer-events: none; }
-.catalog-content-layout:has(.card-preview-layout[data-card-panel-open]) > .catalog-preview-slot { z-index: 40; }
+.catalog-content-layout[data-card-panel-veil] > .catalog-preview-slot { z-index: 40; }
 :root { --card-panel-veil: color-mix(in srgb, var(--ground) 58%, transparent); --card-panel-shadow: 14px 0 28px -16px rgb(48 36 56 / .3); }
 :root.dark { --card-panel-veil: color-mix(in srgb, var(--ground) 62%, transparent); --card-panel-shadow: 14px 0 28px -14px rgb(0 0 0 / .55); }
 .card-id-control { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; min-width: 0; margin-right: auto; }
-/* 2026-11-11: the compact ID plaque shares the muted Task metal and its readable ink. */
+/* 2026-11-11: the compact ID plaque shares the muted Task metal and its readable ink.
+   2026-11-26: on the dark sheet the plaque takes 20% of the Task metal over the canvas with sheet ink — as quiet as in the
+   light theme, with a visible focus edge. */
+:root { --id-chip-metal: var(--card-metal); --id-chip-ink: var(--card-metal-ink); }
+:root.dark { --id-chip-metal: color-mix(in srgb, var(--card-metal) 20%, var(--canvas)); --id-chip-ink: var(--card-ink); }
 .card-id-chip {
-  --chip-metal: var(--card-metal);
+  --chip-metal: var(--id-chip-metal);
   display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 0; border-radius: var(--control-radius);
-  color: var(--card-metal-ink); background-color: var(--chip-metal);
+  color: var(--id-chip-ink); background-color: var(--chip-metal);
   background-image: linear-gradient(112deg, color-mix(in srgb, var(--chip-metal) 90%, var(--metal-shadow)) 0%, var(--chip-metal) 22%,
     color-mix(in srgb, var(--metal-sheen) 16%, var(--chip-metal)) 48%, var(--chip-metal) 76%);
   box-shadow: inset 0 1px 1px color-mix(in srgb, var(--metal-shadow) 12%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--metal-shadow) 22%, transparent);
@@ -450,6 +483,7 @@
 .card-id-feedback { position: absolute; z-index: 5; left: 0; bottom: calc(100% + 6px); display: inline-flex; align-items: center; gap: 4px; width: max-content; max-width: 250px; border: .67px solid var(--mint-edge, var(--line)); border-radius: 6px; color: var(--mint-ink, var(--ink)); background: var(--mint, var(--accent-soft)); font-size: 12px; font-weight: 600; line-height: 16px; box-shadow: var(--shadow); pointer-events: none; }
 .card-id-feedback:empty { display: none; }
 .card-id-feedback:not(:empty) { padding: 4px 8px; animation: toast-rise var(--motion-spring-pop) var(--ease-spring-pop); }
+.card-id-feedback[data-leaving] { animation: toast-retreat var(--motion-exit) var(--ease-exit); }
 .card-id-feedback::after { content: ''; position: absolute; top: 100%; left: 12px; width: 8px; height: 8px; border-right: .67px solid var(--mint-edge, var(--line)); border-bottom: .67px solid var(--mint-edge, var(--line)); background: var(--mint, var(--accent-soft)); transform: translateY(-4px) rotate(45deg); }
 .card-id-feedback[data-state="failed"] { border-color: var(--danger); color: var(--ink); background: var(--surface); }
 .card-id-feedback[data-state="failed"]::after { border-color: var(--danger); background: var(--surface); }
@@ -460,20 +494,49 @@
 /* Journey sections belong to reading: they step aside in the same frame the editor appears (2026-11-09), so the editor's
    fit measures the whole sheet instead of keeping the height it had beside them. */
 .card-preview-sheet:has(.card-content-reading.is-editing) .card-preview-dock-journey { display: none; }
-.card-preview-dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.card-preview-dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
 .card-preview-questions-shortcut { display: none; }
 .card-preview-dock-row > :is(.card-preview-blocker-note, .card-preview-due-note) { flex-basis: 100%; }
 .card-preview-tags { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
 .card-preview-sheet:has(.card-content-reading.is-editing) .card-preview-tags { display: none; }
-/* Reading and editing use the same pinned action slot. */
-.card-preview-dock-actions { display: flex; flex: 1 1 0; justify-content: flex-end; min-width: 0; margin-inline-start: auto; }
+/* 2026-11-18: wrap the whole slot at its intrinsic width before ID and Journey can share a hit area.
+   2026-11-26: the intrinsic basis stays for the two-row footer; beside the actions the status takes a fixed basis below. */
+.card-preview-dock-actions { display: flex; flex: 1 1 max-content; justify-content: flex-end; min-width: 0; max-width: 100%; margin-inline-start: auto; }
 .card-preview-dock-actions:empty { display: none; }
 .card-preview-dock-actions > .card-edit-footer { flex: 1; padding: 0; }
-/* 2026-11-13: save feedback uses the existing spare width instead of resizing the dock between an icon and words. */
-.card-preview-dock-actions > .card-content-reading-footer { flex: 1; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; }
-.card-preview-dock-actions > .card-content-reading-footer > .card-content-save-status { flex: 1; min-width: 0; height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; font-size: 12px; line-height: 16px; }
 .card-content-save-status.is-calm { display: inline-flex; align-items: center; color: var(--muted); }
-.card-preview-dock-actions .card-content-reading-actions { display: flex; align-items: center; gap: 8px; }
+.card-preview-dock-actions .card-content-reading-actions { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; }
+/* 2026-11-18: size the feedback row for the loading message even at rest so showing a status cannot move the dock. */
+.card-preview-dock-actions > .card-content-reading-footer {
+  display: grid; grid-template-areas: 'actions' 'status'; grid-template-columns: minmax(0, 1fr);
+  flex: 1; min-width: 0; gap: var(--space-1); margin: 0; padding: 0;
+}
+.card-preview-dock-actions .card-content-reading-actions { grid-area: actions; }
+/* 2026-11-29: the status ends where the actions end; at the start of the row it stood alone under the card ID, far from
+   the buttons it reports on. The box keeps filling its cell and only its content aligns to the end, so a status growing
+   from the calm mark to "Saving…" keeps its edges and is not a layout shift. */
+.card-preview-dock-actions > .card-content-reading-footer > .card-content-save-status { justify-content: flex-end; text-align: end; }
+.card-preview-dock-actions > .card-content-reading-footer::after,
+.card-preview-dock-actions > .card-content-reading-footer > .card-content-save-status {
+  grid-area: status; background: none; font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere;
+}
+.card-preview-dock-actions > .card-content-reading-footer::after { content: attr(data-reserve); visibility: hidden; pointer-events: none; }
+/* 2026-11-18: on a wide desktop sheet the status fits beside the actions; a second row steals a line of reading space. */
+@media (min-width: 761px) and (pointer: fine) {
+  @container (width > 400px) {
+    .card-preview-dock-actions > .card-content-reading-footer {
+      grid-template-areas: 'status actions'; grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center; column-gap: var(--space-2);
+    }
+    /* 2026-11-26: a 15rem basis (more than Journey and Edit in Russian, 166px) lets the slot share the ID's row and still
+       moves it whole to the next row before the ID and Journey could share a hit area. */
+    .card-preview-dock-actions { flex-basis: 15rem; }
+    /* 2026-11-29: beside the actions a status keeps one line and its full text in the title. Wrapped, the loading message
+       lifted the status by half a row and the shorter "Saved" dropped it back as the content arrived. */
+    .card-preview-dock-actions > .card-content-reading-footer::after,
+    .card-preview-dock-actions > .card-content-reading-footer > .card-content-save-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  }
+}
 /* 2026-11-10: the Focus Mode key is framed as part of its icon, in the icon's own colour. */
 .card-preview-focus-glyph { position: relative; display: grid; place-items: center; width: 22px; height: 22px; }
 .card-preview-focus-glyph > kbd { position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; min-width: 0; margin: 0; padding: 0;
@@ -495,8 +558,11 @@
 .card-hand-hint-actions { display: grid; gap: var(--space-1); margin-top: var(--space-2); padding-top: var(--space-2); border-top: var(--control-hairline) solid var(--line); color: var(--muted); }
 .card-hand-tooltip > svg { fill: var(--surface); }
 .hand-view [data-card-revealed] :is(.deck-card, .hand-queue-open) { outline: 2px solid var(--tile-highlight); outline-offset: 2px; }
-.card-more-menu { z-index: 90; width: max-content; min-width: 245px; max-width: calc(100vw - 16px); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; padding: 5px; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
-.card-more-menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 8px; border-radius: 4px; font-size: 12px; line-height: 18px; cursor: pointer; outline: none; }
+.card-more-menu { z-index: 90; width: max-content; min-width: 245px; max-width: calc(100vw - 16px); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; padding: 5px; border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.card-more-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .card-more-menu { animation: none; } }
+/* 2026-11-26: the rows share the 13/18 label and the 2px corner of every dropdown menu. */
+.card-more-menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 8px; border-radius: var(--control-radius); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); cursor: pointer; outline: none; }
 .card-more-menu [role="menuitem"] > svg { flex-shrink: 0; }
 .card-more-menu [role="menuitem"] > span { flex: 1; }
 .card-more-menu [role="menuitem"][data-highlighted] { background: var(--hover); }
@@ -505,40 +571,45 @@
 .card-more-menu kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--ground); color: var(--muted); font: 11px 'Geist Mono', monospace; }
 .card-more-menu [role="separator"] { height: 1px; margin: 4px 0; background: var(--line); }
 .card-more-help { max-width: 280px; margin: 4px 8px; color: var(--muted); font-size: 12px; line-height: 16px; }
-.card-removal-dialog { position: fixed; z-index: 111; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 20px; border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
-.card-removal-dialog h2 { margin: 0 0 12px; font-size: 18px; line-height: 24px; }
+/* 2026-11-26: the card's confirmations share the dialog frame (surface.css): a hairline that shows their edge over the
+   scrim, a 16px inset and an 18/600 title above the question. */
+.card-removal-dialog { position: fixed; z-index: 111; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.card-removal-dialog, .card-journey-dialog)[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
+}
+@media (prefers-reduced-motion: reduce) { .card-removal-dialog, .card-journey-overlay[data-state="closed"] { animation: none; } }
+.card-removal-dialog h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; line-height: 24px; }
 .card-removal-dialog p { margin: 0 0 12px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .card-removal-dialog [role="alert"] { color: var(--danger); }
-.card-removal-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.card-removal-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--space-4); }
 .card-preview-backlinks { margin-top: var(--space-4); padding-top: var(--space-3); border-top: var(--control-hairline) solid var(--line); }
 .card-preview-backlinks h3 { margin: 0 0 var(--space-2); font-size: var(--text-help-size); font-weight: 600; }
 .card-preview-backlinks ul { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
 .card-preview-backlinks button { width: 100%; padding: 5px 0; border: 0; background: transparent; color: var(--edit-link); text-align: left; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
 .card-preview-backlinks button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 
-/* 2026-11-10: overview titles stay within four lines; expansion remains in the reading scrollport. */
-.card-preview:not([data-title-expanded]) .card-content-heading > .card-preview-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; max-height: 4lh; overflow: hidden; }
-.card-preview-title-tools { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); min-width: 0; }
+/* 2026-11-18: clamp the text itself, not a heading around a block-sized edit button; the last line then gets its ellipsis. */
+.card-preview:not([data-title-expanded]) .card-content-heading :is(.card-title-edit, .card-preview-title:not(:has(.card-title-edit))) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.card-preview-title-tools { display: flex; min-width: 0; }
 .card-preview-title-tools .card-preview-title-toggle { min-height: var(--space-10); height: auto; max-width: 100%; padding: var(--space-1) var(--space-2); white-space: normal; text-align: left; }
 .card-edit-hint-row .card-preview-title-toggle { display: none; }
-@container (max-width: 400px) {
-  .card-preview .card-content-heading:has(.card-preview-title-toggle) { grid-template-columns: minmax(0, 1fr); }
-  .card-preview-title-tools { grid-row: 2; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
-  .card-preview-title-tools > .card-preview-title-toggle { margin-right: auto; }
-}
 .card-preview-lifecycle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--warning-bg); color: var(--warning-ink); }
 .card-preview-lifecycle p { flex: 1 1 140px; margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .card-preview-lifecycle > .ui-button { min-height: var(--space-10); height: auto; white-space: normal; }
-.card-preview-owner-initials { display: grid; place-items: center; width: calc(var(--preview-owner-size) - 8px); height: calc(var(--preview-owner-size) - 8px); border-radius: 50%; background: var(--canvas); color: var(--ink); font: 600 18px/1 var(--font-sans); }
+.card-preview-owner-initials { display: grid; place-items: center; width: calc(var(--preview-owner-size) - 8px); height: calc(var(--preview-owner-size) - 8px); border-radius: 50%; background: var(--canvas); color: var(--ink); font: 600 15px/1 var(--font-sans); }
 .card-preview-owner-shortcut:has(.card-preview-owner-initials) > .card-owner-avatar { position: absolute; right: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1)); width: var(--space-4); height: var(--space-4); border-radius: 50%; background: var(--card-metal); }
 .card-preview-owner-shortcut:has(.card-preview-owner-initials) > .card-owner-avatar svg { width: var(--space-3); height: var(--space-3); }
 .card-related-slot { color: var(--ink); }
 /* 2026-11-10: in the panel layer the section is the layer's content, not a second framed box inside it; the layer enters
    with its own motion. */
 .card-related-slot :is(.card-history, .card-dependencies) { margin-top: 0; padding: 0; border: 0; border-radius: 0; background: none; animation: none; }
-/* Their × makes the heading row 30px tall; it rises 6px so the title sits on the line of the other sections' headings. */
-.card-related-slot :is(.card-history-heading, .card-dependencies-heading) { margin-top: -6px; }
-.card-related-slot :is(.card-history-heading, .card-dependencies-heading) > .ui-button { flex: none; width: var(--space-10); height: var(--space-10); }
+/* 2026-11-22: one head for every card section: its name at panel-title size and a single close control. The 40px
+   control makes the row taller than the title, so the row rises 6px and the title keeps the panel's first line. */
+.card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) { display: flex; align-items: center; gap: var(--space-2); min-height: var(--space-10); margin: -6px 0 var(--space-2); }
+.card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) > :is(h2, h3) { flex: 1; min-width: 0; margin: 0; }
+.card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) > .ui-button { flex: none; width: var(--space-10); height: var(--space-10); margin-inline-end: calc(-1 * var(--space-2)); color: var(--muted); }
+.card-preview-mobile-family-slot > .card-panel-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-target-touch); }
+.card-preview-mobile-family-slot > .card-panel-head > h2 { flex: 1; min-width: 0; }
 .card-review-return-dialog .journey-return { display: flex; flex-direction: column; align-items: stretch; margin: 0; padding: 0; border: 0; }
 .card-review-return-dialog .journey-return input:not([type="checkbox"]) { min-height: var(--space-10); }
 .card-review-return-dialog .journey-return-actions .ui-button { min-width: var(--space-10); min-height: var(--space-10); height: auto; white-space: normal; }
@@ -547,13 +618,24 @@
 .card-preview-question-waiting { display: flex; align-items: center; gap: 6px; }
 .card-preview-question-waiting svg { flex: none; color: var(--muted); }
 .card-preview-question-waiting span { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) and (min-width: 761px) {
+  .card-preview.has-action-rail:has(> .card-reader-rail) { --preview-rail-width: calc(2 * var(--space-10) + var(--space-3)); }
+}
 @media (pointer: coarse) {
+  .card-preview .card-title-edit { min-height: var(--control-target-touch); }
+  .card-preview .card-content-reading-actions .ui-button { min-height: var(--control-target-touch); height: auto; }
+  .card-preview .ui-button.card-preview-subcards-toggle { height: auto; min-height: var(--control-target-touch); }
+  .card-reader-rail { gap: var(--space-2); }
+  .card-reader-rail .card-rail-label { display: block; min-width: 0; overflow-wrap: anywhere; hyphens: auto; font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+  .card-preview .card-reader-rail .ui-button { flex-direction: column; gap: var(--space-1); width: 100%; height: auto; min-height: var(--control-target-touch); padding: var(--space-1); white-space: normal; }
+  .card-focus-mode .card-reader-rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+  .card-focus-mode .card-preview .card-reader-rail .ui-button { flex-direction: row; justify-content: flex-start; width: 100%; height: auto; text-align: start; }
   .card-preview-questions-shortcut { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-target-touch); padding: 0; border: 0; background: transparent; color: var(--ink); font: 600 13px/18px var(--font-sans); text-align: left; cursor: pointer; }
   .card-preview-questions-shortcut:disabled { opacity: .5; cursor: default; }
 }
 .card-panel-error { position: absolute; right: 0; top: 0; color: var(--warning-ink); font-size: 12px; }
-.card-panel-close { margin-bottom: var(--space-3); }
 @media (pointer: coarse) {
+  .card-preview { --preview-band-height: 64px; }
   .card-preview .card-preview-material-band .ui-button.card-preview-property-shortcut { height: var(--control-target-touch); min-height: var(--control-target-touch); }
   .card-preview :is(.card-preview-property-shortcut, .card-preview-parent, .card-preview-blocker-note, .card-id-chip), .card-preview-backlinks button,
   .journey-track-title-button, .journey-track-next, .journey-step-note-button, .journey-track-menu-open { min-height: var(--control-target-touch); }
@@ -564,7 +646,6 @@
   .journey-track-open { margin: 0; }
   .journey-track-menu-steps, .card-preview-backlinks ul { gap: var(--space-2); }
   .card-more-menu [role="menuitem"], .journey-track-menu-step { min-height: var(--control-target-touch); }
-  .ui-button.card-panel-close { min-height: var(--control-target-touch); height: auto; }
 }
 @media (max-width: 760px) {
   /* 2026-11-10: on a phone there is no deck beside the card: a panel follows the card in the column, at full width and
@@ -577,6 +658,6 @@
   }
   .catalog-family-layer { position: static; height: auto; }
   .catalog-results-body[inert] { display: none; }
-  :is(.catalog-content-layout:has(.card-preview-layout[data-card-panel-open]) > .catalog-results, .catalog-results:has(> .catalog-family-layer))::after { content: none; }
+  :is(.catalog-content-layout[data-card-panel-veil] > .catalog-results, .catalog-results:has(> .catalog-family-layer))::after { content: none; }
   .card-content-reading-actions { flex-wrap: wrap; }
 }

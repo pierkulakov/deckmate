@@ -1,19 +1,12 @@
 // Interface language in the browser: one stored choice, React re-renders on switch, the server gets it by cookie.
 import { useSyncExternalStore } from 'react';
-import { defaultLang, langCookie, localeOf, parseLang, type Lang } from '../src/i18n.ts';
-import { readStoredValue } from './storage.ts';
+import { langCookie, localeOf, type Lang } from '../src/i18n.ts';
 import { desktopPreferences, type DesktopResult } from './desktop-bridge.ts';
+import { languageStorageKey, storedLang } from './stored-lang.ts';
 
-export { defineText, type Lang } from '../src/i18n.ts';
+export { defineText, englishPlural, russianPlural, type Lang } from '../src/i18n.ts';
 
-const storageKey = 'deckmate-language';
 const changeEvent = 'deckmate:language';
-
-function storedLang(): Lang {
-  const language = desktopPreferences()?.language ?? document.documentElement.getAttribute?.('data-shell-lang');
-  if (language === 'en' || language === 'ru') return language;
-  try { return parseLang(readStoredValue(localStorage, storageKey)); } catch { return defaultLang; }
-}
 
 let current: Lang = storedLang();
 applyToDocument(current);
@@ -32,7 +25,7 @@ export function setLang(lang: Lang): void {
   if (lang === current) return;
   current = lang;
   if (!desktopPreferences()?.setLanguage) {
-    try { localStorage.setItem(storageKey, lang); } catch { /* without storage the choice lives until reload */ }
+    try { localStorage.setItem(languageStorageKey, lang); } catch { /* without storage the choice lives until reload */ }
   }
   applyToDocument(lang);
   window.dispatchEvent(new Event(changeEvent));

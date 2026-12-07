@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { failureMessage } from '../failure-message.ts';
 import { RotateCcw } from 'lucide-react';
-import type { CatalogJourneyStep, JourneyMetrics, JourneyStepMetrics } from '../../src/catalog-contracts.ts';
+import type { CatalogJourney, CatalogJourneyStep, CatalogView, JourneyMetrics, JourneyStepMetrics } from '../../src/catalog-contracts.ts';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import { journeyStepLabel } from './JourneyMiniCard.tsx';
 import { currentLang, defineText, formatNumber, locale, useLang, type Lang } from '../i18n.ts';
@@ -89,30 +89,41 @@ function stepSummary(metrics: JourneyStepMetrics, lang: Lang): string[] {
   return lines;
 }
 
-/** Refresh metrics when the Journey or its card membership and states (revision) change. */
-export function useJourneyMetrics(source: DataSource, journeyId: string | null, revision: string): { metrics: JourneyMetrics | null; error: string; loading: boolean; retry: () => void } {
+// 2026-11-18: badges need journal data even with the table closed. Reopening the same snapshot can share a
+// recent success; the age limit also picks up journal-only changes that do not change a card's current state.
+const recentMetrics = new WeakMap<CatalogJourney, { key: string; revision: string; metrics: JourneyMetrics; at: number }>();
+const reuseForMs = 60_000;
+
+export function useJourneyMetrics(source: DataSource, project: CatalogView['rootIdentity'], journey: CatalogJourney | null, revision: string): { metrics: JourneyMetrics | null; error: string; loading: boolean; retry: () => void } {
   const lang = useLang();
-  const key = journeyId ? `${source}:${journeyId}` : '';
+  const key = journey ? JSON.stringify([project, source, journey.id, lang]) : '';
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ key: string; metrics: JourneyMetrics | null; error: string; loading: boolean }>({ key: '', metrics: null, error: '', loading: false });
   useEffect(() => {
-    if (!journeyId) { setState({ key: '', metrics: null, error: '', loading: false }); return; }
+    if (!journey) { setState({ key: '', metrics: null, error: '', loading: false }); return; }
+    const cached = recentMetrics.get(journey);
+    if (cached?.key === key && cached.revision === revision && Date.now() - cached.at < reuseForMs) {
+      setState({ key, metrics: cached.metrics, error: '', loading: false }); return;
+    }
     const controller = new AbortController();
     setState(previous => ({ key, metrics: previous.key === key ? previous.metrics : null, error: '', loading: true }));
     void (async () => {
       try {
-        const response = await fetch(`/api/journey-metrics?source=${source}&journeyId=${journeyId}`, { cache: 'no-store', signal: controller.signal });
+        const response = await fetch(`/api/journey-metrics?source=${source}&journeyId=${journey.id}`, { cache: 'no-store', signal: controller.signal });
         const result = await response.json() as JourneyMetrics & { message?: string };
         if (!response.ok) throw new Error(result.message ?? text[lang].metricsFailed);
-        if (result.journeyId !== journeyId) throw new Error(text[lang].metricsFailed);
-        if (!controller.signal.aborted) setState({ key, metrics: result, error: '', loading: false });
+        if (result.journeyId !== journey.id) throw new Error(text[lang].metricsFailed);
+        if (!controller.signal.aborted) {
+          recentMetrics.set(journey, { key, revision, metrics: result, at: Date.now() });
+          setState({ key, metrics: result, error: '', loading: false });
+        }
       } catch (failure) {
         if (!controller.signal.aborted) setState(previous => ({ key, metrics: previous.key === key ? previous.metrics : null, error: failureMessage(failure, text[lang].metricsFailed), loading: false }));
       }
     })();
     return () => controller.abort();
-  }, [source, journeyId, revision, lang, attempt, key]);
-  const visible = state.key === key ? state : { metrics: null, error: '', loading: Boolean(journeyId) };
+  }, [source, journey, revision, lang, attempt, key]);
+  const visible = state.key === key ? state : { metrics: null, error: '', loading: Boolean(journey) };
   return { metrics: visible.metrics, error: visible.error, loading: visible.loading, retry: () => setAttempt(value => value + 1) };
 }
 

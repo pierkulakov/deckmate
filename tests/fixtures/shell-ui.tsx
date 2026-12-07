@@ -7,17 +7,22 @@ import type { BulkChange } from '../../src/bulk-contracts.ts';
 import { setLang, type Lang } from '../../client/i18n.ts';
 import { beginSave } from '../../client/save-activity.ts';
 import { invalidateCatalogs } from '../../client/catalog-store.ts';
+import { previewResource } from '../../client/opening-resources.ts';
+import { composerResource } from '../../client/components/card-composer-resource.ts';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import type { NotificationStack, NotificationsView } from '../../src/notification-contracts.ts';
 import type { DesktopRecentProject, DesktopWorkspaceProject, DesktopProjectsResult } from '../../client/desktop-bridge.ts';
 import '../../client/styles.css';
 import '../../client/surface.css';
 import '../../client/motion.css';
+import { followEntrances } from '../../client/exit-from-entrance.ts';
 import '../../client/select.css';
 import '../../client/card-material.css';
 
+followEntrances();
 const root = createRoot(document.getElementById('root')!);
 const bulkChanges: BulkChange[] = [];
+let finishBulk: (() => void) | undefined;
 const cards: CatalogCard[] = Array.from({ length: 40 }, (_, index) => ({
   id: `card:shell-${index}`, kind: 'task', title: `Task ${index}`, path: `cards/${index}.md`, version: null,
   state: 'not-started', owner: null, markdown: 'Card text.', sourceHash: `hash-${index}`, range: null,
@@ -109,7 +114,8 @@ let shutdownFails = false;
 let shutdownCalls = 0;
 let notificationCalls = 0;
 let notifications = false;
-let searchMetadata = false;
+type SearchMetadata = boolean | 'disjoint-tags';
+let searchMetadata: SearchMetadata = false;
 let editMode = 'direct';
 let bulkStateRefusal = false;
 let fixtureLang: Lang = 'en';
@@ -147,7 +153,11 @@ window.fetch = async (input, init) => {
     return Response.json(searchMetadata ? { ...catalog,
     members: [{ id: 'maya', label: 'Maya Chen', kind: 'human', aliases: ['MC'] }],
     projectTags: [{ name: 'art', color: '#9258e5', emoji: '🎨' }],
-    cards: cards.map((card, index) => index === 0 ? { ...card, owner: 'MC', dueDate: '2020-01-01', dependsOn: [cards[1].id], tags: ['art'] } : card),
+    cards: cards.map((card, index) => {
+      if (index === 0) return { ...card, owner: 'MC', dueDate: '2020-01-01', dependsOn: [cards[1].id], tags: ['art'] };
+      if (index === 1 && searchMetadata === 'disjoint-tags') return { ...card, tags: ['audio'] };
+      return card;
+    }),
   } : catalog);
   }
   if (url.pathname === '/api/card-content') {
@@ -166,7 +176,7 @@ window.fetch = async (input, init) => {
   return Response.json({ entries: [], warnings: [] });
 };
 
-function render(scene: 'app' | 'bulk' = 'app', options: { lang?: Lang; theme?: string; view?: string; deck?: boolean; layout?: string; editMode?: string; failSnapshot?: boolean; failShutdown?: boolean; notifications?: boolean; searchMetadata?: boolean; workspace?: boolean | DesktopWorkspaceProject[]; selectionCount?: number; bulkResult?: boolean; bulkStateRefusal?: boolean } = {}) {
+function render(scene: 'app' | 'bulk' = 'app', options: { lang?: Lang; theme?: string; view?: string; deck?: boolean; layout?: string; editMode?: string; failSnapshot?: boolean; failShutdown?: boolean; notifications?: boolean; searchMetadata?: SearchMetadata; workspace?: boolean | DesktopWorkspaceProject[]; selectionCount?: number; bulkResult?: boolean; bulkStateRefusal?: boolean; bulkFields?: Partial<CatalogCard>[]; holdBulk?: boolean } = {}) {
   flushSync(() => root.render(null));
   holdReconnect = false;
   snapshotFails = options.failSnapshot ?? false;
@@ -187,20 +197,26 @@ function render(scene: 'app' | 'bulk' = 'app', options: { lang?: Lang; theme?: s
   document.documentElement.classList.toggle('dark', options.theme !== 'light');
   history.replaceState(null, '', `/?view=${options.view ?? 'deck'}&catalogSource=sandbox${options.deck ? '&deck=tasks&layout=' + (options.layout ?? 'table') : ''}`);
   if (scene === 'bulk') {
-    bulkChanges.length = 0;
-    const onAction = async (change: BulkChange) => { bulkChanges.push(change); return options.bulkResult !== false; };
-    const bulkCatalog = { ...catalog, tracks: [{ id: 'release', title: 'First release', description: '' }] };
-    const selection = Array.from({ length: options.selectionCount ?? 1 }, (_, index) => ({ ...cards[0], id: `card:bulk-${index}` }));
+    finishBulk = undefined;
+    const onAction = async (change: BulkChange) => {
+      bulkChanges.push(change);
+      if (options.holdBulk) await new Promise<void>(resolve => { finishBulk = resolve; });
+      return options.bulkResult !== false;
+    };
+    const selection = Array.from({ length: options.selectionCount ?? 1 }, (_, index) => ({ ...cards[0], ...options.bulkFields?.[index], id: `card:bulk-${index}` }));
+    const bulkCatalog = { ...catalog, cards: [...catalog.cards, ...selection], tracks: [{ id: 'release', title: 'First release', description: '' }] };
     root.render(<div style={{ width: '100%', padding: 16 }}>{options.selectionCount
       ? <SelectionToolbar selectedCards={selection} totalShown={2000} catalog={bulkCatalog} source="sandbox" pending={false} writable
           onClear={() => {}} onSelectAll={() => {}} onMove={async () => true}
           onAddTrack={trackId => onAction({ kind: 'track', trackId, mode: 'add' })} onAction={onAction} />
       : <BulkActions cards={selection} catalog={bulkCatalog} source="sandbox" pending={false} onAction={onAction} />}</div>);
-  } else root.render(<App />);
+  } else root.render(<App navigationStart={performance.now()} />);
 }
 Object.assign(window, { shellTest: {
   render,
+  firstActionsReady: () => previewResource.ready() && composerResource.ready(),
   bulkChanges,
+  finishBulk: () => finishBulk?.(),
   startSave: (duration: number | null = 200) => {
     const finish = beginSave();
     if (duration !== null) setTimeout(() => finish(true), duration);

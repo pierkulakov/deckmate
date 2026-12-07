@@ -110,17 +110,22 @@ function publicationTemporary(filename: string, contents: string | Buffer): stri
   return `${filename}.${createHash('sha256').update(contents).digest('hex')}.tmp`;
 }
 
-async function removePublicationTemporary(filename: string): Promise<void> {
+/** 2026-11-16: bounded backoff tolerates Windows delete-pending and antivirus handles without hiding denied access. */
+export async function retryWindowsSharing<Result>(operation: () => Promise<Result>): Promise<Result> {
   for (let attempt = 0; ; attempt += 1) {
-    try { await unlink(filename); return; }
+    try { return await operation(); }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') return;
       if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 4) throw error;
-      // 2026-11-12: a transient Windows sharing failure must not strand an already published live owner.
       await delay(25 * (attempt + 1));
     }
   }
+}
+
+async function removePublicationTemporary(filename: string): Promise<void> {
+  await retryWindowsSharing(() => unlink(filename).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  }));
 }
 
 /** 2026-11-12: link publishes complete ownership exclusively; a paused publisher never exposes an empty lock. */
@@ -179,7 +184,7 @@ export async function readCoordinationFile(filename: string, options: { volatile
       // 2026-11-13: Windows deletion can clear type bits or make realpath fail with EBADF after lstat.
       // Rechecking distinguishes a vanished or replaced owner from a persistent link or other non-file.
       const current = await lstat(filename, { bigint: true });
-      if (current.isFile() || current.mode === 0n || current.nlink === 0n) throw Object.assign(error, { code: 'EBUSY' });
+      if (current.isFile() || current.mode === 0n || current.nlink === 0n) throw Object.assign(unsafeCoordination(filename), { code: 'EBUSY', cause: error });
       throw error;
     }
     checkOwner(filename, expected);

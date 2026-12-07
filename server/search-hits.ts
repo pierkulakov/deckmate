@@ -5,12 +5,24 @@ import type { ByteRange } from '../src/contracts.ts';
 import { parseDocument } from '../src/markdown.ts';
 import { readHeroSections } from './card-content.ts';
 import { containedFile } from './config.ts';
+import { defineText, serverText } from './i18n.ts';
 
 export interface SearchHit { line: number; text: string }
 export interface SearchSnippets { title: string; markdown: string }
 export type SearchCard = CatalogCard & { hits: SearchHit[] };
 
 export class SearchSourceChangedError extends Error {}
+
+// 2026-11-16: the route answers these as HTTP 409 messages, so they follow the request language.
+const messages = defineText({
+  frontmatterChanged: 'The card frontmatter changed. Refresh the search.',
+  heroChanged: 'The Hero changed. Refresh the search.',
+  sourceChanged: 'The source changed while searching. Refresh the search.',
+}, {
+  frontmatterChanged: 'YAML-шапка карточки изменилась. Обновите поиск.',
+  heroChanged: 'Hero изменился. Обновите поиск.',
+  sourceChanged: 'Исходный файл изменился во время поиска. Обновите поиск.',
+});
 
 const maximumHits = 3;
 const maximumCharacters = 200;
@@ -50,7 +62,7 @@ function hitsInRange(bytes: Buffer, range: ByteRange, words: Set<string>): Searc
 function nativeRanges(bytes: Buffer): { title: ByteRange; body: ByteRange } {
   const text = bytes.toString('utf8');
   const header = /^(?:\uFEFF)?---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/mu.exec(text);
-  if (!header) throw new SearchSourceChangedError('The card frontmatter changed. Refresh the search.');
+  if (!header) throw new SearchSourceChangedError(serverText(messages).frontmatterChanged);
   const bodyStart = Buffer.byteLength(header[0]);
   const title = /^title[ \t]*:.*(?:\r?\n|$)/mu.exec(header[0]);
   const titleStart = title ? Buffer.byteLength(header[0].slice(0, title.index)) : 0;
@@ -64,7 +76,7 @@ function cardRanges(card: CatalogCard, bytes: Buffer): { title: ByteRange; body:
   if (card.id.startsWith('card:')) return nativeRanges(bytes);
   if (card.id.startsWith('hero:')) {
     const section = readHeroSections(parseDocument(card.path, bytes)).find(candidate => candidate.id === card.id);
-    if (!section) throw new SearchSourceChangedError('The Hero changed. Refresh the search.');
+    if (!section) throw new SearchSourceChangedError(serverText(messages).heroChanged);
     return { title: section.headingLine, body: section.introRange };
   }
   const range = card.range ?? { start: 0, end: bytes.length };
@@ -73,7 +85,7 @@ function cardRanges(card: CatalogCard, bytes: Buffer): { title: ByteRange; body:
 
 function sourceSearchHits(card: CatalogCard, bytes: Buffer, snippets: SearchSnippets): SearchHit[] {
   if (createHash('sha256').update(bytes).digest('hex') !== card.sourceHash) {
-    throw new SearchSourceChangedError('The source changed while searching. Refresh the search.');
+    throw new SearchSourceChangedError(serverText(messages).sourceChanged);
   }
   const ranges = cardRanges(card, bytes);
   const bodyHits = hitsInRange(bytes, ranges.body, markedWords(snippets.markdown));

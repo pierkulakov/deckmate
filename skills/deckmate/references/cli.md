@@ -1,6 +1,6 @@
 # Project CLI
 
-`deckmate project` reads project Markdown directly; reading, `organize`, `next`, `brief`, `question`, `report`, `state`, `ask`, `answer` and `apply` work without a server. Guarded writes find the running server of this project and otherwise write the files (see [Common options](#common-options)). Create cards with [create](#create) and change state or properties with [update](#update); card text and dependencies have no command and follow the [HTTP startup rule](api.md); never write card files by hand. Use an explicit `--data <project>` and references printed by prior commands. JSON is pretty-printed except compact `--fields brief` responses.
+`deckmate project` reads project Markdown directly; reading, `organize`, `next`, `brief`, `question`, `report`, `state`, `ask`, `answer` and `apply` work without a server. Guarded writes find the running server of this project and otherwise write the files (see [Common options](#common-options)). Create cards with [create](#create) and change state or properties with [update](#update); card text and dependencies have no command and follow the [HTTP startup rule](api.md); never write card files by hand. Use an explicit `--data <project>` and references printed by prior commands. JSON is pretty-printed except `create`, `update`, `organize`, `attach`/`detach`, the card answer of `next` and the compact `--fields brief` response of `find`.
 
 ## summary
 
@@ -17,6 +17,7 @@ Locate the manifest and enumerate structural IDs.
 `deckmate project map --data <project>`
 - `manifest`, `spaces`, `decks`, `tracks` and `rootIdentity` identify the project; each deck includes its `kind`, `spaceId` and card count.
 - `documents`, `tasks`, `pipelines` and `boards` summarize available content; inspect `warnings` for malformed cards and links.
+- `--strict` exits 1 when `warnings` is not empty; the JSON output is identical with and without it. CI check: `npx deckmate project map --read-only --strict --data .` — `map` only reads, so `--read-only` changes nothing but documents the intent.
 - Take deck/Track IDs and labels from this map rather than inventing them; filters use IDs, not titles. For Owner labels, read the cards' `owner` or the manifest's member roster; `map` does not print members.
 
 ## find
@@ -170,9 +171,10 @@ Read a bounded Markdown notification summary.
 ## report
 
 Append a UTF-8 result report and optionally change a Task's state.
-`deckmate project report <c-ref> --file <report.md> --member <id> [--state review] --data <project>`
+`deckmate project report <c-ref> --file <report.md> --member <id> [--state review] [--rev <rev>] --data <project>`
 - JSON includes `id`, `ref`, optional `requestedState`, `warnings` and `via: files | server`; inspect warnings and reread after a conflict or possibly saved failure.
 - The report file may live anywhere (an OS temp folder is fine); its text is copied into the card, so links in it must be relative to the card file. It must be nonempty UTF-8. It is appended under `#### Report`; headings inside the supplied file must be `#####` or deeper.
+- `--rev` takes the card's current rev and rejects the write when the card changed since; run `brief` again and retry with the fresh rev. The refusal is printed as the compact `{error, next}` failure, as in MCP.
 - `--state` works only for Tasks. There is no `--reason` option and `--state` cannot bypass the review-return reason rule; see [card reports](cards.md#report-block).
 
 ## state
@@ -186,9 +188,10 @@ Move a Task or set/clear a native Hero's manual done mark.
 ## create
 
 Create cards in one retry-safe batch; a repeat never duplicates.
-`deckmate project create "<title>" [--deck <id|title>] [--kind <task|hero|doc>] [--owner <label>] [--priority <high|medium|low>] [--effort <n>] [--parent <c-ref>] [--key <key>] [--body-file <path>] [--member <id>] --data <project>`
+`deckmate project create "<title>" [--deck <id|title>] [--kind <task|hero|doc>] [--owner <label>] [--priority <high|medium|low>] [--effort <n>] [--tracks <a,b>] [--parent <c-ref>] [--key <key>] [--body-file <path>] [--member <id>] --data <project>`
 - JSON contains `created`, `existing` (the same key was already there; nothing was written for it) and `failed` entries with `index`, `error`, `next` and optional `saved`; inspect `warnings` too. Each created card's `ref` comes back in the response.
 - `--file <cards.json>` replaces the title form with an array of card objects — `title` required; optional `body`, `kind`, `deck`, `owner`, `priority`, `effort`, `parent`, `tracks`, `key` — up to 50 per call, and accepts only `--member` and the shared project options.
+- `--tracks <a,b>` sets the new card's Track IDs, comma-separated as in `update`; take the IDs from `map`, not titles.
 - The card ID is derived from `key`, or from kind, deck, title and body without one, so repeating the same call is safe. Without `--deck` the card goes to the project's Inbox when the Inbox accepts its kind, otherwise Unassigned.
 
 ## update
@@ -198,6 +201,21 @@ Change one card's state or properties in a single call.
 - JSON contains the updated `card` with its new `rev` and `changed`, the applied fields in order (properties, deck, tracks, parent, then state); inspect `warnings` before retrying.
 - `--rev` takes the card's current rev and rejects the write when the card changed since; run `brief` again and retry with the fresh rev.
 - State and reason follow [state](#state), including the review-return reason rule. An empty `--owner` value clears the owner; card text and dependencies are not part of `update` ([HTTP](api.md)).
+
+## attach
+
+Link an existing project file to a card without copying, moving or uploading its bytes.
+`deckmate project attach <c-ref> --file <project-relative path> [--member <id>] --data <project>`
+- `--file` takes a path from the project root with forward slashes, no `.`/`..` segments and no drive letters; the file must already exist as a regular project file, and symlinks or hardlinks are refused. The file's bytes and the card body are never rewritten.
+- JSON contains `id`, `ref`, `file`, `action: attach`, `warnings` and `via: files | server`. `--member` is optional; when given, it is recorded as the link's author in the card's attachment registry.
+- A path already linked on the card fails, as does the 500-entry registry limit; a concurrently changed registry returns a conflict — reread the card before retrying.
+
+## detach
+
+Remove one project-file link from a card; the linked file itself stays untouched.
+`deckmate project detach <c-ref> --file <project-relative path> [--member <id>] --data <project>`
+- Only the registry entry is removed; the file's bytes are never deleted. `--member` is optional because removal records no author.
+- JSON matches [attach](#attach) with `action: detach`. A path not currently linked as a project file fails; uploaded attachments are managed through the HTTP attachment actions ([api.md](api.md)).
 
 ## organize
 
@@ -210,7 +228,7 @@ Audit board layout or recommend where one new thing belongs; always read-only.
 ## Common options
 
 - `--data <project>` selects the project; otherwise `DECKMATE_DATA` is used, then the current folder. The CLI does not search ancestors for a manifest.
-- `state`, `report`, `ask`, `answer`, `apply`, `init`, `create` and `update` are guarded writes. A write finds the running server of this project by its registration under the Deckmate cache folder: found, it goes through that server; not found, the project files are written directly under the project's interprocess lock. A different project on `DECKMATE_PORT` (default 4317) therefore never blocks a write, and no port has to be free; a failed lookup reports the error instead of writing around it.
+- `state`, `report`, `ask`, `answer`, `apply`, `init`, `create`, `update`, `attach` and `detach` are guarded writes. A write finds the running server of this project by its registration under the Deckmate cache folder: found, it goes through that server; not found, the project files are written directly under the project's interprocess lock. A different project on `DECKMATE_PORT` (default 4317) therefore never blocks a write, and no port has to be free; a failed lookup reports the error instead of writing around it.
 - `--source sandbox|live` defaults to `sandbox`: the project itself in direct mode, or the separate writable copy selected by `DECKMATE_WRITE`. That copy must be a worktree on `deckmate/sandbox` (legacy `freetion/sandbox`); `--data` does not disable it. Read `live` only when authorized; live writes fail.
 - `--read-only` (or `DECKMATE_READ_ONLY=1`) overrides `DECKMATE_WRITE` and rejects writes. Do not lift a person's read-only restriction to create cards.
 - `--json` exists only for `brief`; most other read commands already emit JSON, while `inbox`, default `brief`, and `next --brief` emit Markdown.

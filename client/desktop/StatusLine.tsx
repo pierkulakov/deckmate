@@ -11,19 +11,21 @@ const text = defineText({
   waitingOpen: 'The local server may take up to 20 seconds. You can open another project instead.',
   waitingCreate: 'Creating the demo may take up to a minute. You can open another project instead.',
   removed: 'Removed from the list. Project files were not deleted.', updated: 'Workspace updated.',
+  chosen: 'Review the folder and confirm to create the demo.',
 }, {
   idle: 'Выберите проект, чтобы начать.', details: 'Технические подробности', retry: 'Повторить', chooseFolder: 'Выбрать папку…',
   starting: (name: string) => `Запускаем ${name}…`, creating: (name: string) => `Создаём ${name}…`, ready: (name: string) => `Открываем ${name}…`,
   waitingOpen: 'Запуск локального сервера может занять до 20 секунд. Можно открыть другой проект.',
   waitingCreate: 'Создание демо может занять до минуты. Можно открыть другой проект.',
   removed: 'Убрано из списка. Файлы проекта не удалены.', updated: 'Рабочее пространство обновлено.',
+  chosen: 'Проверьте папку и подтвердите создание демо.',
 });
 
 export type StartStatus = { phase: 'starting' | 'ready'; name: string; creating?: boolean }
   | { phase: 'success'; notice: 'removed' | 'updated' }
   | { phase: 'error'; failure: DesktopFailure; recovery?: { label: 'retry' | 'chooseFolder'; action(): void } } | null;
 
-export function StatusLine({ status }: { status: StartStatus }) {
+export function StatusLine({ status, chosenFolder = false }: { status: StartStatus; chosenFolder?: boolean }) {
   const retry = useRef<HTMLButtonElement>(null);
   const details = useRef<HTMLDetailsElement>(null);
   const failure = status?.phase === 'error' ? status.failure : null;
@@ -34,7 +36,7 @@ export function StatusLine({ status }: { status: StartStatus }) {
   }, [status]);
   const label = (lang: Lang) => {
     const t = text[lang];
-    if (!status) return t.idle;
+    if (!status) return chosenFolder ? t.chosen : t.idle;
     if (status.phase === 'error') return desktopErrorText(status.failure.code, lang);
     if (status.phase === 'success') return t[status.notice];
     if (status.phase === 'ready') return t.ready(status.name);

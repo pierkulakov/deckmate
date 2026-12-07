@@ -6,6 +6,7 @@ import { collectProjectTags, defaultTagColor, validTagName, type ProjectTag } fr
 import { TagSelectionList } from './TagPicker.tsx';
 import { TagBadge } from './CardTags.tsx';
 import { DeckHeaderHint } from './DeckHeaderHint.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
 import { defineText, useLang, useText } from '../i18n.ts';
 import { priorityLabel } from '../locales/common.ts';
@@ -16,7 +17,7 @@ const text = defineText({
   label: (tag: string | null | undefined) => 'Deck tags and template' + (tag ? ': auto-tag “' + tag + '”' : ''),
   noLaunch: 'These rules do not start agents.',
   invalidEffort: 'Template Effort must be a number greater than or equal to zero.',
-  saveFailed: 'Automation was not saved. Check the catalog message and try again.',
+  saveFailed: 'Automation was not saved. See the error message in Decks and try again.',
   catalogChanged: 'The catalog changed. Your draft is kept. Reload the saved settings before editing again.',
   reload: 'Reload and discard draft', close: 'Close',
   heading: 'Deck tags and template', autoTagging: 'Auto-tagging', clearTag: 'Turn off auto-tagging', noTag: 'No auto-tag', useTag: (name: string) => `Use “${name}”`,
@@ -31,7 +32,7 @@ const text = defineText({
   label: (tag: string | null | undefined) => 'Теги и шаблон колоды' + (tag ? ': автотег «' + tag + '»' : ''),
   noLaunch: 'Эти правила не запускают агентов.',
   invalidEffort: 'Оценка шаблона — число не меньше нуля.',
-  saveFailed: 'Автоматизация не сохранена. Проверьте сообщение каталога и повторите.',
+  saveFailed: 'Автоматизация не сохранена. Прочитайте сообщение об ошибке в Decks и повторите.',
   catalogChanged: 'Каталог изменился. Черновик сохранён. Перечитайте настройки перед дальнейшим редактированием.',
   reload: 'Перечитать и отбросить черновик', close: 'Закрыть',
   heading: 'Теги и шаблон колоды', autoTagging: 'Автотег', clearTag: 'Выключить автотег', noTag: 'Автотег не задан', useTag: (name: string) => `Использовать «${name}»`,
@@ -156,8 +157,9 @@ function DeckAutomationForm({ draftKey, deck, members, tagNames, projectTags, ca
       <Dialog.Content className="deck-automation-menu dialog-panel" aria-describedby={undefined} aria-busy={saving}
         onOpenAutoFocus={event => { event.preventDefault(); const input = document.getElementById(tagInputId + '-input') as HTMLInputElement | null; if (input && !input.disabled) input.focus(); else document.getElementById(tagInputId + '-close')?.focus(); }}
         onEscapeKeyDown={event => { event.stopPropagation(); if (saving) event.preventDefault(); }}>
-        <header className="dialog-head"><Dialog.Title className="dialog-title">{t.heading}</Dialog.Title>
-          <Dialog.Close asChild><Button id={tagInputId + '-close'} variant="ghost" size="icon" disabled={saving} aria-label={t.close}><X size={20} /></Button></Dialog.Close></header>
+        <DialogHeader title={t.heading}>
+          <Dialog.Close asChild><DialogCloseButton id={tagInputId + '-close'} iconSize={20} disabled={saving} aria-label={t.close} /></Dialog.Close>
+        </DialogHeader>
         <div className="dialog-body">
         <Dialog.Description className="deck-settings-note">{t.noLaunch}</Dialog.Description>
         <div className="deck-settings-section">
@@ -178,22 +180,22 @@ function DeckAutomationForm({ draftKey, deck, members, tagNames, projectTags, ca
         <div className="deck-settings-section">
           <span className="deck-settings-section-title">{t.template}</span>
           <label className="deck-settings-field">{t.content}
-            <textarea rows={5} value={templateMarkdown} maxLength={50000} disabled={!writable || saving || pending}
+            <textarea className="control-well" rows={5} value={templateMarkdown} maxLength={50000} disabled={!writable || saving || pending}
               onChange={event => changeField({ templateMarkdown: event.target.value })} placeholder={t.markdownPlaceholder} />
           </label>
           <div className="deck-settings-row">
             <label className="deck-settings-field">{t.owner}
-              <select value={templateOwner} disabled={!writable || saving || pending} onChange={event => changeField({ templateOwner: event.target.value })}>
+              <select className="control-well" value={templateOwner} disabled={!writable || saving || pending} onChange={event => changeField({ templateOwner: event.target.value })}>
                 <option value="">—</option>
                 {members.map(member => <option key={member.id} value={member.label}>{member.label}</option>)}
               </select>
             </label>
             <label className="deck-settings-field">{t.effort}
-              <input type="number" min={0} step="any" value={effortText} disabled={!writable || saving || pending}
+              <input className="control-well" type="number" min={0} step="any" value={effortText} disabled={!writable || saving || pending}
                 onChange={event => changeField({ effortText: event.target.value })} />
             </label>
             <label className="deck-settings-field">{t.priority}
-              <select value={templatePriority} disabled={!writable || saving || pending} onChange={event => changeField({ templatePriority: event.target.value as CardPriority | '' })}>
+              <select className="control-well" value={templatePriority} disabled={!writable || saving || pending} onChange={event => changeField({ templatePriority: event.target.value as CardPriority | '' })}>
                 <option value="">—</option>
                 <option value="high">{priorityLabel('high', lang)}</option>
                 <option value="medium">{priorityLabel('medium', lang)}</option>

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
-import type { Root } from 'mdast';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowLeft, BookOpen, Code2, FileText, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Code2, FileText, LoaderCircle, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import { markdownParser } from '../../src/markdown-model.ts';
 import { failureMessage } from '../failure-message.ts';
 import { Markdown } from './Markdown.tsx';
 import { Button } from './ui/button.tsx';
+import { DialogCloseButton } from './ui/dialog-header.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
 import { defineText, textNow, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { catalogStore } from '../catalog-store.ts';
@@ -18,6 +19,8 @@ const copy = defineText({
   unavailable: 'Document unavailable.',
   opening: 'Opening document…',
   unavailableTitle: 'Document unavailable',
+  notFound: 'No file was found at this path. Check the link or file name.',
+  notFoundBack: 'No file was found at this path. Check the link or file name, or return to the previous document.',
   retry: 'Retry',
   missingAnchor: 'The linked section was not found. The whole document is open.',
   empty: 'The document has no text.',
@@ -43,6 +46,8 @@ const copy = defineText({
   unavailable: 'Документ недоступен.',
   opening: 'Открываем документ…',
   unavailableTitle: 'Документ недоступен',
+  notFound: 'Файл по этому пути не найден. Проверьте ссылку или имя файла.',
+  notFoundBack: 'Файл по этому пути не найден. Проверьте ссылку или имя файла либо вернитесь к предыдущему документу.',
   retry: 'Повторить',
   missingAnchor: 'Раздел по этой ссылке не найден. Документ открыт целиком.',
   empty: 'В документе нет текста.',
@@ -66,10 +71,12 @@ const copy = defineText({
 });
 
 interface DocumentLocation { path: string; source: DataSource; hash: string; scrollTop: number }
-interface DocumentResult { key: string; text: string; error: string | null }
+interface DocumentResult { key: string; text: string; error: string | null; notFound?: boolean }
 const documentKey = (location: DocumentLocation) => location.source + ':' + location.path;
 
-function DocumentMarkdown({ tree, markdown, location }: { tree: Root; markdown: string; location: DocumentLocation }) {
+function DocumentMarkdown({ markdown, location }: { markdown: string; location: DocumentLocation }) {
+  // 2026-11-27: parsed only while a document is shown; the provider wraps the whole board from its first render.
+  const tree = useMemo(() => markdownParser.parse(markdown), [markdown]);
   // 2026-11-05: reuse the viewed source's catalog; opening a document never starts another catalog request.
   const store = catalogStore(location.source);
   const { catalog } = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -128,7 +135,6 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
   const path = current?.path;
   const loading = Boolean(current) && result?.key !== key;
   const text = result?.key === key && !result.error ? result.text : '';
-  const tree = useMemo(() => markdownParser.parse(text), [text]);
 
   useEffect(() => {
     if (!source || !path) return;
@@ -144,6 +150,10 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
           method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
         });
         if (!response.ok) {
+          if (response.status === 404) {
+            if (!controller.signal.aborted && requestGeneration === generation.current) setResult({ key: requestedKey, text: '', error: textNow(copy).unavailable, notFound: true });
+            return;
+          }
           let message = textNow(copy).readFailed(response.status);
           try {
             const body: unknown = await response.json();
@@ -209,15 +219,15 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
   function renderBody() {
     if (loading) return <div className="document-preview-state" role="status"><LoaderCircle size={24} className="spin" /><p>{t.opening}</p></div>;
     if (result?.error) return <div className="document-preview-state document-preview-error" role="alert">
-      <FileText size={28} /><h3>{t.unavailableTitle}</h3><p>{result.error}</p>
+      <FileText size={28} /><h3>{t.unavailableTitle}</h3><p>{result.notFound ? (history.length > 1 ? t.notFoundBack : t.notFound) : result.error}</p>
       <Button type="button" variant="outline" onClick={() => setRetry(value => value + 1)}><RefreshCw size={14} />{t.retry}</Button>
     </div>;
+    if (!text) return <div className="document-preview-article"><p className="document-preview-empty" role="status">{t.empty}</p></div>;
     if (raw) return <pre className="document-preview-raw"><code>{text}</code></pre>;
     return <>
       {missingAnchor && <p className="document-preview-anchor-note" role="status">{t.missingAnchor}</p>}
       <article className="document-preview-article">
-        {current && <DocumentMarkdown tree={tree} markdown={text} location={current} />}
-        {!text && <p className="document-preview-empty">{t.empty}</p>}
+        {current && <DocumentMarkdown markdown={text} location={current} />}
       </article>
     </>;
   }
@@ -228,14 +238,22 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
     setResult(null);
   }
 
+  // 2026-11-16: the scroll effect restores the entry's saved position on every mode change, so the switch must first
+  // record where the reader already is; otherwise Document ↔ Source jumps back to the entry position, usually the top.
+  function switchMode(next: boolean) {
+    const scrollTop = viewport.current?.scrollTop ?? 0;
+    setHistory(previous => previous.map((entry, index) => index === previous.length - 1 ? { ...entry, scrollTop } : entry));
+    setRaw(next);
+  }
+
   return <div className="document-preview-provider" onClickCapture={captureLink}>
     {children}
     <Dialog.Root open={Boolean(current)} onOpenChange={open => { if (!open) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="document-preview-overlay" />
+        <HeldWhileClosing open={Boolean(current)} onCloseAutoFocus={event => { event.preventDefault(); if (opener.current?.isConnected) moveFocus(opener.current); }}>
         <Dialog.Content className={'document-preview-pane dialog-panel' + (expanded ? ' is-expanded' : '')}
-          onOpenAutoFocus={event => { event.preventDefault(); moveFocus(title.current); }}
-          onCloseAutoFocus={event => { event.preventDefault(); if (opener.current?.isConnected) moveFocus(opener.current); }}>
+          onOpenAutoFocus={event => { event.preventDefault(); moveFocus(title.current); }}>
           <header className="document-preview-header dialog-head">
             <div className="document-preview-navigation">
               <Button type="button" size="icon" variant="ghost" disabled={history.length < 2}
@@ -247,25 +265,26 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
               </div>
             </div>
             <div className="document-preview-actions">
-              <Button type="button" size="icon" variant="ghost" onClick={() => setExpanded(value => !value)}
+              <Button type="button" size="icon" variant="ghost" className="document-preview-expand" onClick={() => setExpanded(value => !value)}
                 aria-label={expanded ? t.restorePane : t.expand} title={expanded ? t.sidePane : t.fullWindow}>
                 {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
               </Button>
-              <Dialog.Close asChild><Button type="button" size="icon" variant="ghost" aria-label={t.close} title={t.closeShortcut(formatShortcut({ key: 'Escape' }).display)}><X size={18} /></Button></Dialog.Close>
+              <Dialog.Close asChild><DialogCloseButton iconSize={18} aria-label={t.close} title={t.closeShortcut(formatShortcut({ key: 'Escape' }).display)} /></Dialog.Close>
             </div>
           </header>
           <div className="document-preview-toolbar">
             <div className="document-preview-mode control-segmented" role="group" aria-label={t.view}>
-              <button type="button" className="control" aria-pressed={!raw} onClick={() => setRaw(false)}><BookOpen size={14} />{t.document}</button>
-              <button type="button" className="control" aria-pressed={raw} onClick={() => setRaw(true)}><Code2 size={14} />{t.source}</button>
+              <button type="button" className="control" aria-pressed={!raw} onClick={() => switchMode(false)}><BookOpen size={14} />{t.document}</button>
+              <button type="button" className="control" aria-pressed={raw} onClick={() => switchMode(true)}><Code2 size={14} />{t.source}</button>
             </div>
-            <span className="document-preview-source">{current?.source === 'live' ? t.original : t.sandbox}<span>{t.readOnly}</span></span>
+            <span className="document-preview-source">{current?.source === 'live' && t.original}<span>{t.readOnly}</span></span>
             <Button type="button" size="icon" variant="ghost" disabled={loading} aria-label={t.reread} title={t.refresh} onClick={() => setRetry(value => value + 1)}><RefreshCw size={15} /></Button>
           </div>
           <div className="document-preview-body dialog-body" ref={viewport} aria-busy={loading} data-document-preview-body>
             {renderBody()}
           </div>
         </Dialog.Content>
+        </HeldWhileClosing>
       </Dialog.Portal>
     </Dialog.Root>
   </div>;

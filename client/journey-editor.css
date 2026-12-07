@@ -1,6 +1,8 @@
 /* The Journey editor uses a 1200×800 sea panel inside a hazard-tape frame. */
 .journey-editor-overlay { position: fixed; inset: 0; z-index: 110; background: var(--journey-scrim, color-mix(in srgb, var(--sidebar) 58%, transparent)); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
 .journey-editor-dialog { position: fixed; z-index: 111; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(1200px, calc(100vw - 32px)); height: min(800px, calc(100dvh - 32px)); padding: 5px; border: 0; border-radius: var(--glass-radius); color: var(--ink); background: repeating-linear-gradient(135deg, var(--journey-stripe, var(--champagne)) 0 12px, var(--sidebar) 12px 24px); box-shadow: var(--shadow); animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.journey-editor-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
+.journey-editor-dialog[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 .journey-editor-shell { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--journey-sea, var(--ground)); border-radius: var(--control-radius); }
 .journey-editor-heading { flex-shrink: 0; display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 22px 0 24px; background: var(--journey-bar, var(--surface)); }
 .journey-editor-heading h2 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; line-height: 17px; white-space: nowrap; }
@@ -25,10 +27,10 @@
 .journey-zone-heading > svg { flex-shrink: 0; margin-top: 2px; }
 .journey-zone-heading h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
 .journey-zone-heading input { max-width: min(360px, 45vw); height: 28px; }
-.journey-zone-tools { display: flex; gap: 2px; margin-left: 6px; opacity: 0; transition: opacity var(--motion-feedback); }
+.journey-zone-tools { display: flex; gap: 2px; margin-left: 6px; opacity: 0; transition: opacity var(--motion-feedback) var(--ease-out); }
 .journey-zone:hover .journey-zone-tools, .journey-zone-tools:focus-within { opacity: 1; }
 .journey-zone-tools .ui-button { width: 24px; height: 24px; min-height: 24px; color: var(--muted); }
-.journey-zone-cards { isolation: isolate; position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; min-height: 178px; padding: 16px; overflow: hidden; border-radius: var(--glass-radius); background: var(--journey-zone, var(--sidebar)); transition: background-color var(--motion-feedback); }
+.journey-zone-cards { isolation: isolate; position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; min-height: 178px; padding: 16px; overflow: hidden; border-radius: var(--glass-radius); background: var(--journey-zone, var(--sidebar)); transition: background-color var(--motion-feedback) var(--ease-out); }
 .journey-zone-cards.is-over { background: color-mix(in srgb, var(--journey-zone, var(--sidebar)) 82%, var(--focus)); }
 .journey-waves { position: absolute; z-index: -1; inset: auto 0 0; width: 100%; height: 96px; pointer-events: none; }
 .journey-wave-back { fill: var(--journey-wave-back, color-mix(in srgb, var(--muted) 16%, transparent)); }
@@ -50,6 +52,10 @@ button.journey-mini:hover:not(:disabled), .journey-mini[aria-pressed="true"] { b
 .journey-priority-icon { display: inline-flex; color: var(--card-muted); }
 .journey-drag-handle { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--control-radius); color: var(--card-muted); background: var(--card-face); opacity: 0; cursor: grab; touch-action: none; }
 .journey-drag-handle:focus-visible { opacity: 1; }
+@media (hover: hover) {
+  .journey-drag-handle { top: calc(-1 * var(--space-2)); right: 0; background: transparent; }
+  .journey-sortable-step:hover .journey-drag-handle:enabled { opacity: 1; }
+}
 .journey-add-step { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; width: 115px; height: 146px; padding: 10px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--ink); background: transparent; font-size: 12px; font-weight: 500; line-height: 14px; }
 .journey-add-step:hover:not(:disabled) { background: var(--hover); border-color: var(--button-line); }
 .journey-add-zone { display: inline-flex; align-items: center; gap: 6px; margin: 14px 0 0; padding: 4px 4px;  font-size: 12px; font-weight: 500; line-height: 14px; }
@@ -65,6 +71,7 @@ button.journey-mini:hover:not(:disabled), .journey-mini[aria-pressed="true"] { b
 .journey-editor-intro { max-width: 70ch; margin: 12px 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .journey-editor-error > button { margin-left: 10px; }
 .journey-editor-menu { z-index: 130; min-width: 220px; max-width: min(400px, 90vw); max-height: var(--radix-dropdown-menu-content-available-height); overflow: auto; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--glass-radius); box-shadow: var(--shadow); font-size: 14px; animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.journey-editor-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .journey-editor-menu-label { padding: 6px 9px 4px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .journey-editor-menu [role="menuitem"] { display: flex; gap: 8px; align-items: center; padding: 8px 9px; border-radius: var(--control-radius); cursor: pointer; outline: none; font-weight: 500; }
 .journey-editor-menu [data-highlighted] { background: var(--hover); }
@@ -73,7 +80,9 @@ button.journey-mini:hover:not(:disabled), .journey-mini[aria-pressed="true"] { b
 .journey-editor-shell > .journey-catalog-close { position: absolute; right: 22px; top: 11px; z-index: 2; width: 26px; height: 26px; min-height: 26px; color: var(--ink); }
 /* 2026-11-06: the discard question enters like every other dialog instead of appearing at once. */
 .journey-confirm-overlay { position: fixed; inset: 0; z-index: 150; background: color-mix(in srgb, var(--sidebar) 70%, transparent); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
+.journey-confirm-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
 .journey-confirm-dialog { position: fixed; z-index: 151; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(490px, calc(100vw - 32px)); padding: 24px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--glass-radius); box-shadow: var(--shadow); animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.journey-confirm-dialog[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 .journey-confirm-dialog h2 { margin: 0 0 12px; font-size: 18px; }
 .journey-confirm-dialog p { color: var(--muted); line-height: 1.6; }
 .journey-confirm-dialog > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
@@ -92,9 +101,10 @@ button.journey-mini:hover:not(:disabled), .journey-mini[aria-pressed="true"] { b
 .journey-bulk-buttons { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
 /* Radix data-disabled marks unavailable duplication targets. */
 .journey-editor-menu [role="menuitem"][data-disabled] { opacity: .5; }
-/* Step checkboxes appear on hover or focus, like deck card checkboxes; checked boxes stay visible. */
-.journey-step-select { position: absolute; z-index: 5; top: -5px; left: -5px; display: grid; place-items: center; opacity: 0; transition: opacity var(--motion-feedback); }
+/* 2026-11-18: while a click selects rather than opens a step, the idle boxes signal that mode across zones. */
+.journey-step-select { position: absolute; z-index: 5; top: -5px; left: -5px; display: grid; place-items: center; opacity: 0; transition: opacity var(--motion-feedback) var(--ease-out); }
 .journey-step-select input { margin: 0; }
+@media (hover: hover) { :where(.journey-mini[aria-pressed="false"]) + .journey-step-select { opacity: .55; } }
 .journey-sortable-step:hover .journey-step-select, .journey-step-select:focus-within, .journey-step-select:has(input:checked) { opacity: 1; }
 @media (hover: none) {
   .journey-zone-tools, .journey-drag-handle, .journey-step-select { opacity: 1; }

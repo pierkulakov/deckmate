@@ -1,27 +1,21 @@
-/* 2026-11-10: the Table is the card grid's twin, so a list reads the same in Cards and in Table, in a deck and in a
-   card scope; glass lanes, an inset heading and a 24 px gutter made it feel disconnected. A lane is the cards
-   view's heading (a 24 px line of muted 12 px text, the dashed rule, a quiet Add) over one 4 px-rounded block of
-   card-face rows with 1 px of card-edge between them; the state strip runs inside the block's corners. The table starts
-   at the results' left edge, like the first card column, the result line and the lane chips: the row checkbox sits
-   inside the row by its strip, the lane checkbox inside the heading, which slides 24 px to show it, as in the cards
-   view. Counters stay Geist Mono and tag chips glass. 34 px of row content on a 35 px pitch, the same column grid,
-   checkboxes, drag, keyboard, sorting and zones. */
+/* 2026-11-28: the table starts at the results edge like the card grid. Keeping selection inside the lane
+   lets its heading and card-face rows share a column without adding an outer gutter. */
 .deck-table-scroll { min-width: 0; width: 100%; overflow-x: auto; padding: 0 0 var(--space-3); container: deck-table / inline-size; }
 /* 2026-11-06: with lane headings the table starts 10 px down, so the first 24 px heading centers on the first rail
    button 22 px into the results; switching views does not move the first heading. */
 .deck-table-scroll:has(> .deck-table > tbody > .catalog-table-group) { padding-top: 10px; }
 .deck-table {
   --group-control-size: 24px;
+  --row-target: var(--space-6);
+  --row-select-track: calc(var(--space-1) + var(--row-target));
   --row-ink: var(--card-ink);
   --row-meta: var(--card-meta-ink, var(--card-muted));
   --row-strip: var(--card-strip, var(--card-metal));
   --row-ring: var(--card-current-ring, var(--card-highlight));
   --pill-face: var(--hero-metal);
   --pill-tint: var(--hero-chip);
-  /* 2026-11-06: one column grid for the whole table; tbody and rows take it by subgrid, so Priority, Effort, Tags and the right cell
-     start at the same x in every row and lane. The right cell is max-content: as wide as the widest row's indicators.
-     A subgrid row hands its 4 px strip and 8 px padding to its edge tracks, so the first track is 44 px: 4 + 8 + the 32 px Priority cell. */
-  display: grid; grid-template-columns: 54px 50px minmax(0, 1fr) 162px max-content; width: 100%; border-spacing: 0; font-size: 14px; line-height: 16px;
+  /* 2026-11-18: the first track pays for the state strip and the selection target, independently of Priority. */
+  display: grid; grid-template-columns: var(--row-select-track) var(--space-6) 50px minmax(0, 1fr) 162px max-content; width: 100%; border-spacing: 0; font-size: 14px; line-height: 16px;
 }
 :root.dark .deck-table { --row-ink: var(--ink); }
 .deck-table button { font: inherit; }
@@ -34,40 +28,37 @@
 .deck-table > tbody:not(:has(> .deck-table-row))::before { display: none; }
 .deck-table > tbody.is-zone-over::before { box-shadow: var(--card-row-shadow, var(--card-shadow)), inset 0 3px 0 var(--accent); }
 
-/* The lane heading is the cards view's: a 24 px line, the label with its icon and Geist Mono count, the dashed rule,
-   Add and the effort sum on hover. 12 px below it the rows begin (card-transfer.css starts its drop strip at 36 px). */
+/* 2026-11-28: a 24px heading and 12px gap keep the row block and its drop surface on the same top edge. */
 .deck-table .catalog-table-group { display: block; grid-column: 1 / -1; margin-bottom: var(--space-3); }
 .deck-table .catalog-table-group > th { display: block; padding: 0; font: inherit; text-align: left; }
 .deck-table .catalog-card-group-heading { position: relative; display: flex; align-items: center; gap: var(--space-3); height: 24px; min-height: 24px; margin: 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 14px; }
-.deck-table .catalog-table-group .catalog-card-group-heading > .catalog-group-label { background: none; }
-/* 2026-11-12: a zone's checkbox belongs to its label, leaving the preceding drag handle a separate target. */
-.deck-table .catalog-card-group-heading .catalog-group-label { position: relative; }
+.deck-table .catalog-group-label { max-width: calc(100% - 32px); padding-right: var(--space-2); }
 .deck-table .catalog-card-group-heading > .catalog-zone-handle { margin-right: 0; }
 .deck-table .catalog-card-group-heading .catalog-zone-title-input { font-size: 12px; }
-.deck-table .catalog-card-group-heading .catalog-group-count { font: 500 11px/12px 'Geist Mono', monospace; font-variant-numeric: tabular-nums; }
+.deck-table .catalog-card-group-heading .catalog-group-count { line-height: 12px; }
 .deck-table .catalog-card-group-heading .catalog-group-add { border: var(--control-hairline) solid var(--button-line); border-radius: var(--control-radius); background: transparent; color: var(--muted); box-shadow: none; }
 .deck-table .catalog-card-group-heading .catalog-group-add:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-.deck-table .catalog-card-group-heading > .catalog-zone-tools { grid-area: 1 / 3; margin-left: 16px; }
+.deck-table .catalog-card-group-heading > .catalog-zone-tools { margin-left: 16px; }
 .deck-table .catalog-zone-tools .ui-button { border-color: var(--button-line); border-radius: var(--control-radius); background: transparent; }
 /* The lane effort sum appears only while its heading is hovered; as a counter it is Geist Mono, like the home's numbers. */
-.deck-table .catalog-card-group-heading > .catalog-group-effort { grid-area: 1 / 4; gap: 6px; margin-left: 16px; font-family: 'Geist Mono', monospace; font-weight: 500; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity var(--motion-feedback); }
+.deck-table .catalog-card-group-heading > .catalog-group-effort { gap: 6px; margin-left: 16px; font: var(--page-number-font); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity var(--motion-feedback) var(--ease-out); }
 .deck-table .catalog-group-effort svg { width: 16px; height: 16px; }
 .deck-table .catalog-card-group-heading:hover > .catalog-group-effort, .deck-table .catalog-card-group-heading:focus-within > .catalog-group-effort { opacity: 1; }
-/* 2026-11-10: the lane checkbox sits inside the heading, as in the cards view: its label (a 26×26 target round the
-   16 px input) overlaps the start of the name, and hover, focus or a selection slides the name and rule 24 px. */
-.deck-table .catalog-card-group-heading .catalog-group-select { position: absolute; left: -5px; top: 50%; z-index: 2; translate: 0 -50%; padding: 5px; }
-.deck-table .catalog-card-group-heading .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { position: relative; z-index: 1; transition: transform var(--motion-feedback) var(--ease-out); }
-.deck-table .catalog-card-group-heading > .catalog-group-rule { transition: transform var(--motion-feedback) var(--ease-out), clip-path var(--motion-feedback) var(--ease-out); }
-.deck-table .catalog-card-group-heading:is(:hover, :focus-within, [data-selecting]) .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count),
-.deck-table .catalog-card-group-heading:has(.catalog-group-select input:is(:checked, :indeterminate)) .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { transform: translateX(24px); }
-.deck-table .catalog-card-group-heading:is(:hover, :focus-within, [data-selecting]) > .catalog-group-rule,
-.deck-table .catalog-card-group-heading:has(.catalog-group-select input:is(:checked, :indeterminate)) > .catalog-group-rule { transform: translateX(24px); clip-path: inset(0 24px 0 0); }
-.deck-table .catalog-card-group-heading .catalog-group-check { opacity: 0; transition: opacity var(--motion-feedback); }
-.deck-table .catalog-card-group-heading:hover .catalog-group-check, .deck-table .catalog-card-group-heading .catalog-group-check:is(:focus-visible, :checked, :indeterminate) { opacity: 1; }
+/* 2026-11-28: the row's 4px state strip precedes its checkbox target. Use the same track in the heading,
+   even with a zone handle, and centre the lane glyph in the following Priority track regardless of glyph size. */
+@container deck-table (width > 460px) {
+  @media (pointer: fine) {
+    .deck-table .catalog-card-group-heading { padding-left: var(--row-select-track); }
+    .deck-table .catalog-group-label { position: static; padding-left: 0; }
+    .deck-table .catalog-group-select { left: var(--space-1); width: var(--row-target); height: var(--row-target); padding: 0; }
+    .deck-table .catalog-group-filter:has(> [aria-hidden="true"], > svg) { display: inline-grid; grid-template-columns: var(--space-6) minmax(0, 1fr); }
+    .deck-table .catalog-group-filter > :is([aria-hidden="true"], svg) { justify-self: center; }
+  }
+}
 
 /* Card row: 34 px of content on the card face plus the lane's 1 px of card-edge below it, the 35 px pitch. The block's
    first and last rows round by 4 px, so the opaque state strip follows the block's corners. */
-.deck-table-row { position: relative; display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; height: 34px; margin-bottom: 1px; padding: 0 8px; border-left: 4px solid var(--row-strip); background: var(--card-face); color: var(--row-ink); transition: background-color var(--motion-feedback) ease-out, box-shadow var(--motion-feedback) ease-out; }
+.deck-table-row { position: relative; display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-height: 34px; margin-bottom: 1px; padding-right: var(--space-2); border-left: 4px solid var(--row-strip); background: var(--card-face); color: var(--row-ink); --control-hover-duration: 0ms; transition: background-color var(--control-hover-duration) var(--ease-out), box-shadow var(--control-hover-duration) var(--ease-out); }
 .deck-table > tbody > .deck-table-row:first-child, .deck-table .catalog-table-group + .deck-table-row { border-top-left-radius: 4px; border-top-right-radius: 4px; }
 .deck-table > tbody > .deck-table-row:last-child { margin-bottom: 0; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
 /* The strip shows card state; Task colors match the family panel rows. */
@@ -77,7 +68,7 @@
 .deck-table-row[data-state="accepted"] { --row-strip: var(--sub-card-state-accepted, var(--accepted-metal)); }
 /* Hover keeps the app's mint edge (DESIGN: hover and selection use a mint edge) over a faint mint wash of the card
    face; the ring rounds with the row. */
-.deck-table-row:hover { z-index: 1; background: color-mix(in srgb, var(--card-highlight) 7%, var(--card-face)); box-shadow: 0 0 5px 1px color-mix(in srgb, var(--card-highlight) 25%, transparent), 0 0 0 1px color-mix(in srgb, var(--card-highlight) 45%, transparent); }
+.deck-table-row:hover { --control-hover-duration: var(--motion-feedback); z-index: 1; background: color-mix(in srgb, var(--card-highlight) 7%, var(--card-face)); box-shadow: 0 0 5px 1px color-mix(in srgb, var(--card-highlight) 25%, transparent), 0 0 0 1px color-mix(in srgb, var(--card-highlight) 45%, transparent); }
 .deck-table-row.is-opened { z-index: 2; box-shadow: 0 0 5px 1px color-mix(in srgb, var(--row-ring) 45%, transparent), 0 0 0 1px var(--row-ring); }
 /* 2026-11-08: checked rows join into one recessed block, 22% check-on-face over the card face. */
 .deck-table-row.is-multi-selected { z-index: 2; background: color-mix(in srgb, var(--check-on-face) 22%, var(--card-face)); }
@@ -87,16 +78,12 @@
 .deck-table-row.is-card-order-target { z-index: 2; box-shadow: inset 0 2px 0 var(--accent), 0 -2px 6px color-mix(in srgb, var(--accent) 60%, transparent); }
 .deck-table-row:has(.catalog-table-title:focus-visible) { z-index: 2; }
 
-.deck-table-row > td { display: flex; align-items: center; min-width: 0; height: 100%; padding: 0 8px; }
-/* 2026-11-10: the row checkbox has its own place at the start of the row, 4 px clear of the state strip and 6 px clear of
-   the Priority icon (the first track grew 10 px and the Priority cell's inset 10 px): sitting on the strip, it overlapped
-   the icon, and its focus ring spilled over both. Keyboard focus
-   frames the row from inside instead of ringing the checkbox; a lane's checkbox shows an inset ring in its own box. */
-.deck-table-row > .deck-table-select { position: absolute; z-index: 3; top: 0; left: 4px; width: 16px; padding: 0; }
-.deck-table-row > .deck-table-priority { padding-left: 18px; }
+.deck-table-row > td { display: flex; align-items: center; min-width: 0; padding: 0 var(--space-2); }
+.deck-table-row > .deck-table-select, .deck-table-row > .deck-table-priority { justify-content: center; padding: 0; }
+.deck-table-select label { position: relative; z-index: 1; display: grid; place-items: center; width: var(--row-target); height: var(--row-target); cursor: pointer; }
 .deck-table .deck-table-row input.deck-table-check:focus-visible, .deck-table .catalog-card-group-heading input.catalog-group-check:focus-visible { outline: none; }
 .deck-table .catalog-card-group-heading .catalog-group-select { border-radius: var(--control-radius); }
-.deck-table-check { display: grid; opacity: 0; transition: opacity var(--motion-feedback); }
+.deck-table-check { display: grid; opacity: 0; transition: opacity var(--motion-feedback) var(--ease-out); }
 .deck-table-row:hover .deck-table-check, .deck-table-check:is(:focus-visible, :checked) { opacity: 1; }
 .deck-table-priority { color: var(--row-meta); }
 .deck-table-priority .journey-priority-icon { color: inherit; }
@@ -106,15 +93,15 @@
 .deck-table-effort > span { display: inline-flex; align-items: center; gap: var(--space-1); }
 .deck-table-effort > svg { flex: 0 0 auto; }
 
-/* Title: one line with an ellipsis; the button covers the row so the whole row opens and drags the card. */
-/* A row without tags lets the title take the Tags column too. */
+/* 2026-11-18: names that differ only at the end need to be distinguishable without entering a card. */
 .deck-table-card { gap: 4px; }
-.deck-table-card:has(+ .deck-table-tags:empty) { grid-column: 3 / 5; }
+.deck-table-card:has(+ .deck-table-tags:not(:has(.card-tags))) { grid-column: 4 / 6; }
 .deck-table .catalog-table-title { display: flex; align-items: center; flex: 0 1 auto; gap: 6px; min-width: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 14px; font-weight: 400; line-height: 16px; text-align: left; cursor: pointer; }
 .deck-table .catalog-table-title::after { content: ''; position: absolute; inset: 0; }
 .deck-table .catalog-table-title:disabled { cursor: default; }
 .deck-table .catalog-table-title:focus-visible { outline: none; }
-.deck-table .catalog-table-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-table .catalog-table-title > span { min-width: 0; overflow-wrap: anywhere; }
+.deck-table .catalog-table-title .card-title-tags { max-width: 100%; flex-wrap: wrap; }
 .deck-table .catalog-table-title > svg { flex: 0 0 auto; align-self: center; margin: 0; color: var(--row-meta); }
 /* The Hero label shrinks with an ellipsis beside a long title instead of spilling under the Tags cell. */
 .deck-table-row .card-family-trigger { position: relative; z-index: 1; flex: 0 1 auto; min-width: 48px; max-width: 155px; }
@@ -122,7 +109,7 @@
 
 /* Heroes with Sub Cards use a gold title chip and a 4 px progress strip: 115×25, padding 4/6, gap 8, radius 4.
    A light gold tint, thin edge and 500-weight pale gold title keep the chip quiet; unstarted steps stay faint. */
-.deck-table-hero { --sub-card-state-planned: color-mix(in srgb, var(--pill-tint) 28%, transparent); display: inline-flex; align-items: center; flex: 0 1 auto; gap: 8px; min-width: 0; height: 24px; padding: 3px 6px; border: 1px solid color-mix(in srgb, var(--pill-face) 60%, var(--card-face)); border-radius: 4px; background: color-mix(in srgb, var(--pill-face) 18%, var(--card-face)); color: var(--pill-tint); }
+.deck-table-hero { --sub-card-state-planned: color-mix(in srgb, var(--pill-tint) 28%, transparent); display: inline-flex; align-items: center; flex: 0 1 auto; gap: 8px; min-width: 0; min-height: 24px; padding: 3px 6px; border: 1px solid color-mix(in srgb, var(--pill-face) 60%, var(--card-face)); border-radius: 4px; background: color-mix(in srgb, var(--pill-face) 18%, var(--card-face)); color: var(--pill-tint); }
 /* 2026-11-08: pale gold remains the dark-theme tint, not the ink on a light gold face. */
 :root:not(.dark) .deck-table-hero { color: var(--hero-ink); }
 .deck-table-hero .catalog-table-title { font-weight: 500; }
@@ -134,21 +121,15 @@
 /* Tag labels keep their own shape and a flat face. */
 /* 2026-11-10: the tags keep the shared plaque corner; a 6px radius made them capsules in the Table only. */
 .deck-table-tags { overflow: hidden; }
-.deck-table-tags:empty { display: none; }
+.deck-table-row > .deck-table-tags:not(:has(.card-tags)), .deck-table .deck-table-disclose { display: none; }
 .deck-table-tags .card-tags { position: relative; z-index: 1; flex-wrap: nowrap; gap: 4px; max-width: 100%; overflow: hidden; }
 .deck-table-tags .tag-badge.is-project { background: var(--hover); color: var(--ink); }
 .deck-table-tags .tag-badge.is-project .tag-badge-glyph { color: var(--ink); }
-/* 2026-11-06: beside an open card or the deck info at 1024 px the table gets ~400 px, and the title was left 40 px under the Hero label.
-    Below 760 px of table width the Tags column folds to 0 and the title takes it; emoji and icon tags still lead the title. */
-@container deck-table (max-width: 760px) {
-  .deck-table { grid-template-columns: 54px 50px minmax(0, 1fr) 0 max-content; }
-  .deck-table-row > .deck-table-tags { display: none; }
-  .deck-table-card { grid-column: 3 / 5; }
-}
 
 /* Right cell: indicators, checklist, status icon (the tile's state mark), owner, drag handle on hover. */
-.deck-table-row > .deck-table-details { grid-column: 5; justify-content: flex-end; gap: 4px; min-width: 130px; color: var(--row-meta); }
+.deck-table-row > .deck-table-details { grid-column: 6; justify-content: flex-end; gap: var(--space-1); min-width: 130px; color: var(--row-meta); }
 .deck-table-details > * { position: relative; z-index: 1; }
+.deck-table-marks { display: inline-flex; align-items: center; gap: var(--space-1); }
 .deck-table-details .card-indicators { color: inherit; }
 /* The checklist fraction is a counter: Geist Mono, tabular. */
 .deck-table-checklist { display: inline-flex; align-items: center; gap: 3px; color: var(--card-muted); font-family: 'Geist Mono', monospace; font-weight: 500; font-size: 11px; line-height: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -156,63 +137,80 @@
 /* 2026-11-11: the mint fill is a surface, 1.23:1 on the light row; light rows take the mint ink (8.13:1), dark keeps the fill. */
 :root:not(.dark) .deck-table-state { color: var(--action-mint-ink); }
 
-/* 2026-11-08: below 460 px the title owns the first line; the parent and metrics share the second.
-   The nested subgrid keeps the parent inside its cell without letting it squeeze the title. */
+/* 2026-11-18: fold the row when the tag column folds. Keep time-critical marks in the scan line;
+   the disclosure reads the same labelled indicators as the wide row, including ones with no glyph in the title. */
+@container deck-table (max-width: 760px) {
+  .deck-table { grid-template-columns: var(--row-select-track) max-content minmax(0, 1fr) max-content max-content; }
+  .deck-table-row { grid-template-rows: minmax(var(--row-target), auto) minmax(var(--row-target), auto); row-gap: var(--space-1); padding-block: var(--space-1); }
+  .deck-table-row > .deck-table-select { grid-area: 1 / 1; }
+  .deck-table-row > .deck-table-priority { grid-area: 2 / 1; }
+  .deck-table-row > .deck-table-effort { grid-area: 2 / 2; padding-inline: var(--space-1); }
+  .deck-table .deck-table-row > .deck-table-card { display: grid; grid-template: subgrid / subgrid; grid-area: 1 / 1 / 3 / -1; align-self: stretch; padding: 0; gap: inherit; }
+  .deck-table-card > :is(.catalog-table-title, .deck-table-hero) { grid-area: 1 / 2 / 2 / 5; justify-self: start; max-width: 100%; }
+  .deck-table-card > .card-family-trigger { grid-area: 2 / 3; justify-self: start; min-width: 0; max-width: 100%; }
+  .deck-table .deck-table-row > .deck-table-tags { display: flex; grid-area: 1 / 5; justify-content: flex-end; padding: 0; }
+  .deck-table-tags > .card-tags, .deck-table-marks > .deck-table-checklist { display: none; }
+  .deck-table-row:has(.card-tags, .card-indicators, .deck-table-checklist) .deck-table-disclose { position: relative; z-index: 1; display: inline-flex; min-width: var(--row-target); min-height: var(--row-target); gap: 0; padding: 0 var(--space-1); }
+  .deck-table-row > .deck-table-details { display: grid; grid-template-columns: subgrid; grid-area: 2 / 4 / 3 / -1; min-width: 0; padding: 0; }
+  .deck-table-details > .deck-table-marks { grid-column: 1; justify-content: flex-end; padding-inline: var(--space-1); }
+  .deck-table-details > .card-transfer-handle { grid-column: 2; justify-self: end; }
+  .deck-table-marks .card-indicator:not(.card-due-indicator.is-urgent, .card-gate-indicator.is-blocked, .card-trash-indicator),
+  .deck-table-marks .card-indicators:not(:has(.is-urgent, .is-blocked, .card-trash-indicator)) { display: none; }
+}
+
 @container deck-table (max-width: 460px) {
+  /* 2026-11-18: one blocked card must not take space from every other parent's name on a phone.
+     Only the top line reserves the full checkbox; the Priority mark below needs a narrower track. */
+  .deck-table-row { grid-template-columns: var(--space-6) max-content minmax(0, 1fr) max-content max-content; }
+  .deck-table-row > .deck-table-select { grid-column: 1 / 3; justify-self: start; }
+  .deck-table-card > :is(.catalog-table-title, .deck-table-hero) { grid-column-start: 1; margin-inline-start: var(--row-target); max-width: calc(100% - var(--row-target)); }
+  .deck-table-card > .card-family-trigger { padding-inline: var(--space-1); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+  .deck-table-card .card-family-trigger-label { white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
   /* 2026-11-12: reserve selection space and move zone tools below the label, as in narrow card lanes. */
   .deck-table .catalog-table-group { margin-bottom: 0; padding-bottom: var(--space-3); background: var(--ground); }
   .deck-table .catalog-card-group-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--group-control-size); gap: var(--space-1) var(--space-2); height: auto; padding-block: var(--space-2); }
   .deck-table .catalog-card-group-heading > .catalog-zone-handle { grid-area: 1 / 1; }
-  .deck-table .catalog-table-group .catalog-card-group-heading > .catalog-group-label { grid-area: 1 / 1 / 2 / 4; max-width: 100%; padding-left: 24px; padding-right: 0; }
+  .deck-table .catalog-table-group .catalog-card-group-heading > .catalog-group-label { grid-area: 1 / 1 / 2 / 4; justify-self: start; max-width: 100%; padding-right: 0; }
   .deck-table .catalog-table-group .catalog-zone-heading > .catalog-group-label { grid-column-start: 2; }
-  .deck-table .catalog-table-group .catalog-card-group-heading .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { transform: none; }
-  .deck-table .catalog-card-group-heading .catalog-group-count { flex-shrink: 0; }
-  .deck-table .catalog-card-group-heading .catalog-group-filter { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+  .deck-table .catalog-card-group-heading .catalog-group-filter { overflow: visible; white-space: normal; }
   .deck-table .catalog-card-group-heading > .catalog-group-rule { display: none; }
   .deck-table .catalog-card-group-heading > .catalog-group-add { grid-area: 1 / 4; }
   .deck-table .catalog-card-group-heading > .catalog-zone-tools { grid-area: 2 / 1 / 3 / 3; flex-wrap: wrap; margin-left: 0; }
   .deck-table .catalog-card-group-heading > .catalog-group-effort { grid-area: 2 / 3 / 3 / 5; justify-self: end; margin-left: 0; }
   .deck-table .catalog-card-group-heading:not(:has(> .catalog-group-effort)) > .catalog-zone-tools { grid-column-end: -1; }
   .deck-table .catalog-card-group-heading .catalog-zone-title-input { width: 100%; min-width: 0; }
-  /* 2026-11-10: the two-line row keeps 24 px at its left for the checkbox inside it (always shown on touch), so the first
-     track grows from 36 px to 52 px: the 4 px strip, the 24 px, and the Priority cell. */
-  .deck-table { grid-template-columns: 52px max-content minmax(0, 1fr) 0 max-content; }
-  .deck-table > tbody > .deck-table-row { grid-template-rows: 28px 24px; row-gap: 2px; height: auto; padding-block: 4px; padding-left: 24px; }
-  .deck-table-row > td { padding: 0 4px; }
-  .deck-table-row > .deck-table-priority { grid-area: 2 / 1; padding-left: 4px; }
-  .deck-table-row > .deck-table-effort { grid-area: 2 / 2; }
-  .deck-table .deck-table-row > .deck-table-card { display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; grid-area: 1 / 1 / 3 / -1; gap: 0; }
-  .deck-table-card > :is(.catalog-table-title, .deck-table-hero) { grid-area: 1 / 1 / 2 / -1; justify-self: start; max-width: 100%; }
-  .deck-table-card > .card-family-trigger { grid-area: 2 / 3 / 3 / 5; justify-self: start; min-width: 0; max-width: 100%; }
-  .deck-table-row > .deck-table-details { grid-area: 2 / 5; min-width: 0; gap: 2px; }
-  .deck-table-row > .deck-table-details .card-indicators, .deck-table-row > .deck-table-details .deck-table-checklist { display: none; }
 }
+
+.deck-table-facts { display: grid; gap: var(--space-3); min-height: 0; overflow: auto; padding: var(--space-3); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
+.deck-table-facts header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.deck-table-facts .panel-title { margin: 0; overflow-wrap: anywhere; }
+.deck-table-facts .tag-badge { max-width: 100%; height: auto; min-height: var(--tag-height); }
+.deck-table-facts .tag-badge-name { white-space: normal; overflow-wrap: anywhere; }
+.deck-table-facts .card-indicators { display: grid; gap: var(--space-2); }
+.deck-table-facts .card-hand-number { display: none; }
+.deck-table-facts .card-indicator { display: grid; grid-template-columns: var(--space-10) minmax(0, 1fr); justify-items: start; column-gap: var(--space-2); }
+/* 2026-11-18: touch has no hover title; read out the indicator's own localized description without recomputing dates or blockers. */
+.deck-table-facts .card-indicator::after { content: attr(aria-label); grid-area: 1 / 2 / span 2; color: var(--ink); line-height: var(--text-ui-leading); white-space: normal; overflow-wrap: anywhere; }
+.deck-table-facts p { margin: 0; }
 
 /* Not-started states fade only on the dark row: at half opacity the light mint ink falls below 3:1, while the dark mint stays near it (≈3.7:1). */
 :root.dark .deck-table-row:is([data-state="planned"], [data-state="discuss"], [data-state="iteration"], [data-state="cancelled"]) .deck-table-state { opacity: .5; }
 .deck-table-owner { display: inline-flex; }
-.deck-table-owner .card-owner-avatar { width: 20px; height: 20px; font-size: 8px; }
-.deck-table-row .card-transfer-handle { --control-opacity-duration: var(--motion-feedback); width: 22px; height: 22px; padding: 3px; color: var(--row-meta); opacity: 0; }
+.deck-table-owner .card-owner-avatar { width: 20px; height: 20px; font-size: var(--text-help-size); }
+.deck-table-row .card-transfer-handle { --control-opacity-duration: var(--motion-feedback); width: var(--row-target); height: var(--row-target); padding: var(--space-1); color: var(--row-meta); opacity: 0; }
 .deck-table-row:hover .card-transfer-handle, .deck-table-row .card-transfer-handle:focus-visible { opacity: 1; }
 
 /* 2026-11-10: the pointer-drag face is a card, not a lane row — it keeps the card corner of card-transfer.css instead
    of the lane's tangent rounding, and no seam. */
 .card-drag-face .deck-table > tbody > .deck-table-row { border-bottom: 0; border-radius: 4px; }
+.card-drag-face.is-table .card-drag-face-content { container: deck-table / inline-size; }
 
 @media (hover: none) {
-  .deck-table-select input, .deck-table .catalog-card-group-heading input[type="checkbox"], .deck-table .catalog-card-group-heading > .catalog-group-effort, .deck-table-row .card-transfer-handle { opacity: 1; }
-  /* The lane checkbox is always shown on touch, so its name and rule keep the 24 px slide. */
-  .deck-table .catalog-card-group-heading .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { transform: translateX(24px); }
-  .deck-table .catalog-card-group-heading > .catalog-group-rule { transform: translateX(24px); clip-path: inset(0 24px 0 0); }
+  .deck-table-select input, .deck-table .catalog-card-group-heading > .catalog-group-effort, .deck-table-row .card-transfer-handle { opacity: 1; }
 }
 @media (pointer: coarse) {
-  .deck-table { --group-control-size: var(--control-target-touch); }
+  .deck-table { --group-control-size: var(--control-target-touch); --row-target: var(--control-target-touch); }
   .deck-table .catalog-table-group { margin-bottom: 0; padding-bottom: var(--space-3); background: var(--ground); }
   .deck-table .catalog-card-group-heading { height: auto; min-height: var(--control-target-touch); }
-  .deck-table .catalog-table-group .catalog-card-group-heading > .catalog-group-label { padding-left: calc(var(--control-target-touch) + var(--space-2)); }
-  .deck-table .catalog-card-group-heading .catalog-group-select { left: 0; justify-content: center; width: var(--control-target-touch); height: var(--control-target-touch); }
-  .deck-table .catalog-card-group-heading .catalog-group-filter { min-height: var(--control-target-touch); margin-block: 0; }
-  .deck-table .catalog-table-group .catalog-card-group-heading .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { transform: none; }
-  .deck-table .catalog-card-group-heading > .catalog-group-rule { transform: none; clip-path: none; }
 }
 @media (prefers-reduced-motion: reduce) { .deck-table-row, .deck-table-select input, .deck-table-row .card-transfer-handle { transition: none; } }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MembersEditor } from '../../client/components/MembersEditor.tsx';
 import { catalogStore } from '../../client/catalog-store.ts';
@@ -18,7 +18,8 @@ function Fixture() {
   const workspace = useWorkspace();
   const [open, setOpen] = useState(true);
   source = workspace.source;
-  return <div data-connection={workspace.connection}>
+  const connection = useSyncExternalStore(workspace.connection.subscribe, workspace.connection.read);
+  return <div data-connection={connection}>
     <button type="button" onClick={() => setOpen(true)}>Open members</button>
     {workspace.snapshot && <MembersEditor snapshot={workspace.snapshot} refreshKey={workspace.updatedAt}
       open={open} onOpenChange={setOpen} />}

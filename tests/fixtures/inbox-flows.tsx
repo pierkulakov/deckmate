@@ -11,6 +11,7 @@ import type { ProjectPulse } from '../../src/pulse-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { setLang } from '../../client/i18n.ts';
 import '../../client/styles.css';
+import '../../client/motion.css';
 import '../../client/deck-cover.css';
 import '../../client/deck-settings.css';
 import '../../client/card-family.css';
@@ -118,16 +119,35 @@ function render(scene: 'family' | 'cover' | 'settings' | 'gallery' | 'capture', 
     history.replaceState(null, '', '/');
     const generated: DeckSpec[] = options.empty ? [] : Array.from({ length: 8 }, (_, index) => ({ id: `deck:${index}`, title: `Deck ${index}`, kind: 'task' }));
     const catalog = catalogOf((options.decks as DeckSpec[] | undefined) ?? generated, null);
+    if (options.hero) catalog.cards = [{ ...parent, deckId: catalog.decks[0].id }];
     if (options.spaces) catalog.spaces = options.spaces as CatalogView['spaces'];
+    if (options.journeys) catalog.journeys = options.journeys as CatalogView['journeys'];
+    const uploads = new Map<string, string>();
     Object.assign(gallery, { response: options.response ?? 'success', catalog });
     const pulse: ProjectPulse = { inProgress: { count: 0, ownerIds: [] }, review: { count: 0, oldestSince: null, deckId: null }, accepted: { days: Array(14).fill(0), total: 0 }, run: null, withoutDeck: 0 };
     window.fetch = async (input, init) => {
       const url = String(input);
+      if (url.startsWith('/api/file?')) {
+        const data = uploads.get(new URL(url, location.href).searchParams.get('path') ?? '');
+        if (data) return realFetch(data);
+      }
       if (url.startsWith('/api/catalog?')) return Response.json(catalog);
       if (url.startsWith('/api/project-pulse?')) return Response.json(pulse);
+      if (options.hero && url.startsWith('/api/card-content?')) return Response.json({ cardId: parent.id, title: parent.title, markdown: parent.markdown, sourceHash: parent.sourceHash });
+      if (options.hero && url.startsWith('/api/notifications')) return Response.json({ watching: [], watchHash: '' });
+      if (options.hero && url.startsWith('/api/attachments')) return Response.json({ hash: '', files: [], warnings: [] });
+      if (options.hero && url.startsWith('/api/card-activity')) return Response.json({ events: [], nextCursor: null });
       if (url === '/api/catalog' && init?.method === 'POST') {
         const action = JSON.parse(String(init.body)) as CatalogAction;
         actions.push(action);
+        if (action.action === 'create-deck') catalog.decks.push({ ...action, id: action.deckId! });
+        if (action.action === 'upload-cover') {
+          if (gallery.response === 'upload-offline') throw new TypeError('offline');
+          const cover = `tasks/deckmate-assets/covers/${crypto.randomUUID()}.webp`;
+          uploads.set(cover, action.dataUrl);
+          Object.assign(catalog.decks.find(deck => deck.id === action.deckId)!, { cover, style: 'artwork' });
+        }
+        if (action.action === 'delete-deck' && gallery.response === 'rejected') return Response.json({ message: 'Deck deletion rejected by server' }, { status: 422 });
         if (action.action === 'delete-space') {
           if (action.manifestHash !== catalog.manifestHash) return Response.json({ message: 'The catalog changed. Reopen the confirmation.' }, { status: 409 });
           if (gallery.response === 'rejected') return Response.json({ message: 'Space deletion rejected by server' }, { status: 422 });

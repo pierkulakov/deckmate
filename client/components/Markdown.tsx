@@ -129,6 +129,8 @@ export function Markdown({ tree, source, path = 'features/match.md', onTaskToggl
   useEffect(() => () => window.clearTimeout(textToggle.current), []);
   const mentionNames = useMemo(() => editorMentionNames(members), [members]);
   const projectTagsByName = useMemo(() => new Map(projectTags.map(tag => [tag.name, tag])), [projectTags]);
+  // 2026-11-16: remark omits an initial BOM from its offsets; drop that byte so raw slices line up with node positions.
+  const raw = rawMarkdown === undefined || !rawMarkdown.startsWith('\uFEFF') ? rawMarkdown : rawMarkdown.slice(1);
   // Built on the first card link only: most texts have none, and hashing every card id costs milliseconds.
   const findCard = useMemo(() => {
     if (!cards) return undefined;
@@ -168,7 +170,7 @@ export function Markdown({ tree, source, path = 'features/match.md', onTaskToggl
     const children = 'children' in node && node.type !== 'table' ? node.children.map((child, index) => render(child as RootContent, index, childMentions)) : null;
     switch (node.type) {
       case 'text': return mentions ? renderText(node.value, key, node.position?.start.offset === undefined ? undefined
-        : rawMarkdown?.slice(node.position.start.offset, node.position.end.offset)) : node.value;
+        : raw?.slice(node.position.start.offset, node.position.end.offset)) : node.value;
       case 'paragraph': return <p key={key}>{children}</p>;
       case 'strong': return <strong key={key}>{children}</strong>;
       case 'emphasis': return <em key={key}>{children}</em>;

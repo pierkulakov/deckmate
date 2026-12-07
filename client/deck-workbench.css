@@ -18,30 +18,31 @@
    the workbench: the scope views dropped it too, because the card sheet's ground-backed sticky header read as a dark band on it. */
 /* 2026-11-10: 8px below, the gap the sticky card column keeps under the pinned toolbar, so a card section's column meets
    the toolbar at rest and while the deck scrolls (card-preview.css). */
-.deck-open-toolbar.page-head { position: relative; align-items: center; flex-wrap: nowrap; gap: var(--space-2); min-height: 64px; margin: 0 -16px 8px; padding: 8px 16px; }
-.deck-toolbar-content > .page-caption { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.deck-open-toolbar.page-head { position: relative; align-items: center; flex-wrap: nowrap; gap: var(--space-2); min-height: 52px; margin: 0 -16px 8px; padding: 8px 16px; }
+/* 2026-11-26: the title and its card count share a baseline, so the count reads as the title's continuation; the row
+   centres the pair with the tools. The count is the shared 12/16 caption. */
+.deck-toolbar-title { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.deck-toolbar-title > .page-caption { flex-shrink: 0; color: var(--muted); white-space: nowrap; }
 .deck-toolbar-content > .ui-button { flex-shrink: 0; }
-@media (max-width: 600px) { .deck-toolbar-content > .page-caption { display: none; } }
+@media (max-width: 600px) { .deck-toolbar-title > .page-caption { display: none; } }
 /* 2026-11-11: the inert normal row reserves its exact height while selection tools replace its contents. */
 .deck-toolbar-content { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
 .deck-open-toolbar .deck-tools-toggle { display: none; }
 .deck-open-toolbar.is-selection .deck-toolbar-content { visibility: hidden; }
 .deck-selection-slot { position: absolute; inset: 0; display: flex; align-items: center; min-width: 0; }
 .deck-selection-slot > .card-selection-bar { width: 100%; }
-/* 2026-11-10: 24px leading keeps a long two-line deck title inside the same 64px desktop row. */
+/* 2026-11-26: a one-line row is 52px, the top bar's height, so the two bars keep one rhythm; a title that wraps to two
+   lines (24px leading) grows the row to 64px. */
 .deck-open-toolbar h1.page-title { overflow: visible; color: var(--ink); font-size: 22px; font-weight: 600; line-height: 24px; letter-spacing: -.015em; white-space: normal; overflow-wrap: anywhere; }
 /* 2026-11-10: 32px tools use 20px glyphs, including the deck-type mark before the title. */
 .deck-open-toolbar .ui-button, .deck-open-toolbar .deck-toolbar-search { height: 32px; min-height: 32px; }
 .deck-open-toolbar .ui-button.button-size-icon { width: 32px; }
 .deck-open-toolbar :is(.ui-button, .deck-toolbar-search) > svg { width: 20px; height: 20px; }
 .deck-open-toolbar .deck-toolbar-search { max-width: 350px; margin-left: 0; font-size: 13px; }
-.deck-open-toolbar .deck-toolbar-search.control-field { border-color: var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); }
-.deck-open-toolbar .deck-toolbar-search.control-field:focus-within { border-color: var(--focus); }
 .deck-open-toolbar .deck-toolbar-search input { font-size: 13px; }
 .deck-open-toolbar .deck-journey-button.action-mint { height: 32px; min-height: 32px; gap: 6px; padding: 0 12px 0 9px; border-color: var(--action-mint-line); border-radius: var(--control-radius); background: transparent; color: var(--action-mint-ink); font-weight: 600; }
 /* 2026-11-10: the legacy toolbar selectors are stronger than the shared variants; keep their Foil states here too. */
 @media (hover: hover) {
-  .deck-open-toolbar .deck-toolbar-search.control-field:hover:not(:focus-within) { border-color: var(--button-line); }
   .deck-open-toolbar .deck-journey-button.action-mint:hover:not(:disabled) { border-color: var(--action-mint-line); background: var(--action-mint-hover); color: var(--action-mint-ink); }
 }
 @media (hover: none) { .deck-open-toolbar .deck-journey-button.action-mint:hover:not(:disabled) { background: transparent; } }
@@ -49,7 +50,8 @@
 @media (max-width: 1000px) {
   .deck-toolbar-content { flex-wrap: wrap; }
   .deck-open-toolbar .deck-open-tools.page-tools { margin-inline-start: 0; flex-wrap: nowrap; }
-  .deck-open-toolbar h1.page-title { flex: 1; }
+  /* 2026-11-26: the title pair takes the first row's free width and keeps the count beside the title. */
+  .deck-toolbar-title { flex: 1; }
 }
 @media (max-width: 760px) {
   .deck-open-toolbar .deck-tools-toggle { display: inline-flex; }
@@ -74,6 +76,7 @@
 /* Guardian, automation and deletion panels share the deck type menu's styling. 2026-11-06: menus and dialogs of the deck surface lift with
    the theme's --shadow (DESIGN: menus and dialogs), so each theme keeps its own depth. */
 .deck-settings-menu { z-index: 150; width: min(420px, calc(100vw - 24px)); max-height: min(560px, var(--radix-dropdown-menu-content-available-height)); padding: 0 0 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--glass-radius); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.deck-settings-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .deck-settings-heading { margin: 0; padding: 14px 18px 12px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
 .deck-settings-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .deck-settings-menu > .deck-settings-note { margin-inline: 18px; }
@@ -81,7 +84,8 @@
 .deck-settings-section + .deck-settings-section { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
 .deck-settings-section-title { display: block; font-size: 13px; font-weight: 600; }
 .deck-settings-field { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.deck-settings-field input, .deck-settings-field select, .deck-settings-field textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); font: inherit; }
+.deck-settings-field input, .deck-settings-field select, .deck-settings-field textarea { width: 100%; padding: 6px 8px; border-width: 1px; color: var(--ink); font: inherit; }
+.deck-settings-fields select.control-field { font-weight: 400; }
 @media (hover: hover) { .deck-settings-field :is(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--button-line); } }
 .deck-settings-field :is(input, select, textarea):focus { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); outline: none; }
 .deck-settings-field textarea { resize: vertical; min-height: 84px; font-family: var(--mono, monospace); }
@@ -100,7 +104,9 @@
 .deck-actions-menu .deck-guardians-toggle::after { content: attr(aria-label); white-space: normal; text-align: left; }
 .deck-actions-menu > .ui-button > svg { flex-shrink: 0; }
 .deck-actions-feedback { margin: 0; padding: var(--space-2); font-size: 12px; line-height: 18px; }
-.deck-space-menu { z-index: 150; max-width: min(340px, calc(100vw - 24px)); padding: var(--space-2); }
+.deck-space-menu { z-index: 150; max-width: min(340px, calc(100vw - 24px)); padding: var(--space-2); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.deck-space-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .deck-space-menu { animation: none; } }
 .deck-space-menu [role="menuitem"] { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-2); border-radius: var(--control-radius); color: var(--ink); font-size: 13px; outline: none; cursor: pointer; }
 .deck-space-menu [role="menuitem"] svg { flex-shrink: 0; }
 .deck-space-menu [data-highlighted] { background: var(--hover); }
@@ -115,17 +121,25 @@
 .deck-delete-menu { width: min(360px, calc(100vw - 24px)); }
 @media (prefers-reduced-motion: reduce) { .deck-settings-menu { animation: none; } }
 
-/* 2026-11-10: one grid for the workbench (open deck and card scopes): every column starts at its top edge, and the
-   first row of each (the rail's first button, the card's context bar, a left panel's heading) sits --workbench-row-inset
-   below it, 32 px tall, centered with the first lane heading (44 px) of the cards beside it. */
+/* 2026-11-28: the rail, panel, card context bar and first lane share a 32px row at the same inset,
+   so the first tiles can start level with the sheet below the bar. */
 .catalog-workbench.has-action-rail { --deck-rail-width: 36px; --workbench-row-inset: 6px; display: grid; grid-template-columns: var(--deck-rail-width) minmax(0, 1fr); gap: 12px; }
 /* 2026-11-07: the empty-deck hint shares the first rail button's 44px row. */
 .catalog-workbench.has-action-rail .catalog-results-body > .catalog-empty { display: flex; align-items: center; min-height: 44px; padding: 8px 0; }
 /* 2026-11-10: 32px buttons keep the 36px rail and 44px pitch; the mark identifies the open panel. */
 .deck-action-rail { position: sticky; top: var(--catalog-content-offset, 0px); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: var(--workbench-row-inset); padding-bottom: 24px; }
+/* 2026-11-26: the workbench rail's buttons start at its left edge, on the Close button's axis and the page's 16px inset;
+   Timeline's rail keeps its centred buttons. */
+.catalog-workbench.has-action-rail > .deck-action-rail { align-items: flex-start; }
+/* 2026-11-28: the rail takes the height of its buttons. Stretched with the workbench, it was as tall as the card list,
+   so its sticky offset never applied and New card, Info, Ordering, Tags and Activity scrolled out of reach. */
+.catalog-workbench.has-action-rail > .deck-action-rail { align-self: start; }
 /* 2026-11-10: rail buttons are 32×32 outline Buttons (surface.css draws the hairline, hover and the mark of the
    open panel); only their size and the muted icon live here. */
 .deck-action-rail button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--muted); }
+/* 2026-11-28: among five boxes of one shape the tint alone (1.4:1 to the page) did not say which panel is open. The
+   open panel's button carries the mark as a 2px inner edge on the side that faces its panel, as a section tab does. */
+.catalog-workbench.has-action-rail > .deck-action-rail button[aria-pressed="true"] { box-shadow: inset -2px 0 0 var(--mark); }
 @media (max-width: 600px) {
   .catalog-workbench.has-action-rail { gap: 8px; }
   .deck-action-rail { gap: 6px; padding-top: var(--workbench-row-inset); }
@@ -140,54 +154,61 @@
 /* 2026-11-10: the shelf uses u = 1.25: 165×225 faces, 20px gaps and a 120px window.
    The button clips only the upper part of its inner face; the gallery row grows by 9/8 into these same columns. */
 .deck-neighbor-rail { --cover-width: var(--shelf-cover-width); --cover-height: var(--shelf-cover-height); --cover-radius: calc(var(--cover-width) / 16.5); display: flex; align-items: flex-end; gap: 20px; height: 120px; overflow-x: auto; overflow-y: hidden; margin: 0 -16px; padding: 0 16px 0 35px; scrollbar-width: none; }
-/* 2026-11-11: enabled destinations retain readable names; the filled frame identifies the current deck. */
-.deck-neighbor-rail > .catalog-deck-cover { flex: 0 0 var(--shelf-cover-width); height: 120px; padding: 0; border-radius: 0 0 var(--cover-radius) var(--cover-radius); align-self: flex-end; background: transparent; box-shadow: none; transform: translateY(0); opacity: 1; transition: box-shadow var(--motion-feedback); }
+/* 2026-11-11: enabled destinations retain readable names; the filled frame identifies the current deck.
+   2026-11-28: let glass show through just the neighbors' color so a vivid destination doesn't outweigh the open deck.
+   The drawing in flight needs the same resting opacity as the shelf it lands on. */
+.deck-neighbor-rail, .deck-transition-ghost { --shelf-neighbor-opacity: .34; }
+.deck-neighbor-rail > .catalog-deck-cover { flex: 0 0 var(--shelf-cover-width); height: 120px; padding: 0; border-radius: 0 0 var(--cover-radius) var(--cover-radius); align-self: flex-end; background: transparent; box-shadow: none; transform: translateY(0); opacity: 1; transition: box-shadow var(--motion-feedback) var(--ease-out); }
+.deck-neighbor-rail .catalog-cover-backdrop::after { opacity: var(--deck-face-opacity, var(--shelf-neighbor-opacity)); transition: opacity var(--motion-material) var(--ease-out); }
 .deck-neighbor-window { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
 .deck-neighbor-window > .catalog-deck-cover { position: absolute; bottom: 0; left: 0; }
 /* 2026-11-10: the current deck's frame is filled with its color; its neighbors' frames are glass until the pointer or
    focus reaches them, with the satin's own fade (deck-cover.css). */
-.deck-neighbor-rail > .catalog-deck-cover:is([aria-current="page"], :hover:not(:disabled), :focus-visible:where(:root[data-tab-focus] *)) { --cover-rf: 1; }
-.deck-neighbor-rail > .catalog-deck-cover[aria-current="page"]::after { content: ''; position: absolute; bottom: -8px; left: calc(50% - 8px); border-inline: 8px solid transparent; border-bottom: 8px solid var(--sidebar); }
+.deck-neighbor-rail > .catalog-deck-cover:is([aria-current="page"], :not(:disabled):is(:hover, :focus-visible:where(:root[data-tab-focus] *))) { --cover-rf: 1; --deck-face-opacity: 1; }
+/* 2026-11-28: the caret sits on the frame's foot. Eight pixels below it, the shelf's own clipping hid it entirely. */
+.deck-neighbor-rail > .catalog-deck-cover[aria-current="page"]::after { content: ''; position: absolute; bottom: 0; left: calc(50% - 8px); border-inline: 8px solid transparent; border-bottom: 8px solid var(--sidebar); pointer-events: none; }
+.deck-neighbor-rail .catalog-cover-medallion { visibility: hidden; }
 /* Narrow screens keep the gallery's columns too: below 420 px the gallery starts at 16 px (2026-11-05). */
 @media (max-width: 420px) { .deck-neighbor-rail { padding-left: 16px; } }
-@media (prefers-reduced-motion: reduce) { .deck-neighbor-rail > .catalog-deck-cover { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .deck-neighbor-rail > .catalog-deck-cover, .deck-neighbor-rail .catalog-cover-backdrop::after { transition: none; } }
 
-/* 2026-11-10: keep the first heading on the workbench row; its 13px labels leave 24px to the tiles. */
-.catalog-card-group-heading { min-height: 25px; font-size: 13px; }
-.catalog-card-group > .catalog-card-group-heading { min-height: 44px; margin-bottom: 10px; }
-.catalog-results .catalog-card-group + .catalog-card-group { margin-top: 14px; }
+/* 2026-11-28: put the spare space above the name so it reads with its own tiles, without changing the pitch between lanes. */
+.catalog-card-group > .catalog-card-group-heading { min-height: 32px; margin: var(--workbench-row-inset, 6px) 0 var(--space-3); font-size: 13px; }
+.catalog-results .catalog-card-group + .catalog-card-group { margin-top: 18px; }
 .catalog-card-group { --group-rule-width: 225px; --group-control-size: 24px; container: card-group / inline-size; }
-/* Group headings show the lane icon, name and dashed rule at rest. Add Card and effort appear while the group is hovered or contains focus. */
+/* Group headings show the lane icon, name and dashed rule at rest. Add Card and effort appear while the group is hovered or contains focus.
+   2026-11-26: they ease in like a hover and leave at once, so a pointer moving between lanes never shows two sums or two
+   Add buttons. */
 /* 2026-11-06: in a narrow list column (card preview open at ~768px) the dashed rule gives way first; at an even share
    the lane icon collapsed to 1px, "Medium3" lost its gap and the hidden group checkbox covered the name. */
 .catalog-group-rule { width: min(var(--group-rule-width, 150px), 18vw); border-top: 1px solid var(--glass-seam); flex-shrink: 20; }
 .catalog-group-filter > svg, .catalog-card-group-heading .catalog-group-add { flex-shrink: 0; }
-.catalog-card-group-heading .catalog-group-add { --control-opacity-duration: var(--motion-feedback); width: var(--group-control-size, 24px); height: var(--group-control-size, 24px); padding: 0; border: 0; border-radius: var(--control-radius); color: var(--muted); background: transparent; opacity: 0; }
+.catalog-card-group-heading .catalog-group-add { width: var(--group-control-size, 24px); height: var(--group-control-size, 24px); padding: 0; border: 0; border-radius: var(--control-radius); color: var(--muted); background: transparent; opacity: 0; }
 @media (hover: hover) { .catalog-card-group-heading .catalog-group-add:hover:not(:disabled) { color: var(--ink); background: var(--hover); } }
-.catalog-group-effort { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity var(--motion-feedback); }
-:is(.catalog-card-group:hover, .catalog-card-group:focus-within, .catalog-card-group-heading:hover, .catalog-card-group-heading:focus-within) :is(.catalog-group-add, .catalog-group-effort) { opacity: 1; }
+.catalog-group-effort { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity var(--control-opacity-duration, 0ms) var(--ease-out); }
+:is(.catalog-card-group:hover, .catalog-card-group:focus-within, .catalog-card-group-heading:hover, .catalog-card-group-heading:focus-within) :is(.catalog-group-add, .catalog-group-effort) { --control-opacity-duration: var(--motion-feedback); opacity: 1; }
 @media (hover: none) { .catalog-card-group-heading :is(.catalog-group-add, .catalog-group-effort) { opacity: 1; } }
-/* The checkbox overlaps the start of the name; hover or selection mode shifts the name right to reveal it. 2026-11-09: the
-   label's parts are named; a :not(.catalog-group-select) after :hover made every hover change anywhere restyle the whole
-   hovered subtree (a whole lane, ~800 elements, on each move between cards). */
-.catalog-card-group > .catalog-card-group-heading .catalog-group-label { position: relative; }
-.catalog-card-group > .catalog-card-group-heading .catalog-group-select { position: absolute; left: -5px; top: 50%; z-index: 2; translate: 0 -50%; padding: 5px; transition: opacity var(--motion-feedback) ease-out; }
-.catalog-card-group > .catalog-card-group-heading .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { position: relative; z-index: 1; background: var(--ground); transition: transform var(--motion-feedback) var(--ease-out); }
-.catalog-card-group > .catalog-card-group-heading:is(:hover, :focus-within, [data-selecting]) .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count),
-.catalog-card-group > .catalog-card-group-heading:has(.catalog-group-select input:is(:checked, :indeterminate)) .catalog-group-label > :is(.catalog-group-filter, .catalog-zone-title-input, .catalog-group-count) { transform: translateX(var(--group-select-shift, 24px)); }
-/* 2026-11-06: the shifted name and count ran into the dashed rule, which showed through the gap between them ("High - 3 ---").
-   The rule now starts 24 px later with them and keeps its end, so Add Card and effort stay where they were. */
-.catalog-card-group > .catalog-card-group-heading > .catalog-group-rule { transition: transform var(--motion-feedback) var(--ease-out), clip-path var(--motion-feedback) var(--ease-out); }
-.catalog-card-group > .catalog-card-group-heading:is(:hover, :focus-within, [data-selecting]) > .catalog-group-rule,
-.catalog-card-group > .catalog-card-group-heading:has(.catalog-group-select input:is(:checked, :indeterminate)) > .catalog-group-rule { transform: translateX(var(--group-select-shift, 24px)); clip-path: inset(0 var(--group-select-shift, 24px) 0 0); }
+/* 2026-11-28: the start of the rule doubles as the selection target. Its ground fades with the checkbox,
+   so crossing a heading never moves the name, and even a long name leaves Add a separate target. */
+@container card-group (width > 460px) {
+  @media (hover: hover) and (pointer: fine) {
+    .catalog-card-group-heading > .catalog-group-label { padding-left: 0; }
+    .catalog-card-group-heading .catalog-group-select { left: calc(100% + var(--space-1)); background: var(--ground); }
+    .catalog-group-rule { min-width: var(--space-6); }
+    /* 2026-11-28: only the confirmation tools may wrap away. Leave the 30px handle, rule stub, Add and
+       their three gaps on the name's line so the checkbox can't hang outside a long zone. */
+    .catalog-zone-heading:has(.confirm-strip) > .catalog-group-label { max-width: calc(100% - 30px - var(--space-6) - var(--group-control-size) - 3 * var(--space-2)); }
+  }
+  .catalog-zone-heading:has(.confirm-strip) { flex-wrap: wrap; column-gap: var(--space-2); }
+  .catalog-zone-heading:has(.confirm-strip) > .catalog-group-rule { flex: 1 0 0; max-width: var(--group-rule-width); }
+  .catalog-zone-heading > .catalog-zone-tools:has(.confirm-strip) { flex-wrap: wrap; max-width: 100%; }
+}
 /* 2026-11-08: narrow lanes reserve the checkbox gutter in layout; secondary tools cannot consume the count/Add Card gap. */
 @container card-group (max-width: 460px) {
-  .catalog-card-group > .catalog-card-group-heading { --group-select-shift: 0px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--group-control-size); gap: 4px 8px; padding-block: 8px; }
+  .catalog-card-group > .catalog-card-group-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto var(--group-control-size); gap: 4px 8px; padding-block: 8px; }
   .catalog-card-group > .catalog-card-group-heading > .catalog-zone-handle { grid-area: 1 / 1; }
-  .catalog-card-group > .catalog-card-group-heading > .catalog-group-label { grid-area: 1 / 1 / 2 / 4; padding-left: 24px; }
+  .catalog-card-group > .catalog-card-group-heading > .catalog-group-label { grid-area: 1 / 1 / 2 / 4; }
   .catalog-card-group > .catalog-zone-heading > .catalog-group-label { grid-column-start: 2; }
-  .catalog-card-group > .catalog-card-group-heading .catalog-group-count { flex-shrink: 0; }
-  .catalog-card-group > .catalog-card-group-heading .catalog-group-filter { overflow-wrap: anywhere; }
   .catalog-card-group > .catalog-card-group-heading > .catalog-group-rule { display: none; }
   .catalog-card-group > .catalog-card-group-heading > .catalog-group-add { grid-area: 1 / 4; }
   .catalog-card-group > .catalog-card-group-heading > .catalog-zone-tools { grid-area: 2 / 1 / 3 / 3; flex-wrap: wrap; margin-left: 0; }
@@ -195,7 +216,6 @@
   .catalog-card-group > .catalog-card-group-heading:not(:has(> .catalog-group-effort)) > .catalog-zone-tools { grid-column-end: -1; }
   .catalog-card-group > .catalog-card-group-heading .catalog-zone-title-input { width: 100%; min-width: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .catalog-card-group > .catalog-card-group-heading :is(.catalog-group-label > *, .catalog-group-rule) { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .deck-action-rail button { transition: none; } }
 /* 2026-11-11: one bounded phone dock keeps destination switching above its scrolling targets. */
 .card-transfer-targets.is-mobile { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(320px, 40dvh); overflow: hidden; }
@@ -207,10 +227,7 @@
 .card-group-drop-panel.is-embedded { position: static; width: 100%; min-height: 0; padding: 0; border: 0; background: transparent; }
 @media (pointer: coarse) {
   .catalog-card-group { --group-control-size: var(--control-target-touch); }
-  .catalog-card-group > .catalog-card-group-heading { --group-select-shift: 0px; }
-  .catalog-card-group > .catalog-card-group-heading > .catalog-group-label { padding-left: calc(var(--control-target-touch) + var(--space-2)); }
-  .catalog-card-group > .catalog-card-group-heading .catalog-group-select { left: 0; justify-content: center; width: var(--control-target-touch); height: var(--control-target-touch); }
-  .catalog-card-group .catalog-group-filter { min-height: var(--control-target-touch); margin-block: 0; }
+  .catalog-card-group > .catalog-card-group-heading { min-height: var(--control-target-touch); }
   .deck-open-toolbar :is(.ui-button, .deck-toolbar-search), .deck-open-toolbar .deck-journey-button.action-mint { min-height: var(--control-target-touch, 44px); height: var(--control-target-touch, 44px); }
   .deck-open-toolbar .ui-button.button-size-icon, .deck-open-toolbar .deck-journey-button.action-mint { min-width: var(--control-target-touch, 44px); }
   .catalog-workbench.has-action-rail { --deck-rail-width: var(--control-target-touch, 44px); }

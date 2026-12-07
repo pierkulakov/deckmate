@@ -14,6 +14,7 @@ describe.skipIf(!browserPath)('file watching warning (browser)', () => {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await evaluate(`watcherTest.render(${JSON.stringify(options)})`);
     await until(`watcherTest.connected && Boolean(document.querySelector('.catalog-view'))`);
+    if (!('holdCatalog' in options)) await until(`Boolean(document.querySelector('.first-screen[data-state="ready"]'))`);
     await waitForLayout(evaluate, '.workspace-main');
   }
   async function screenshot(name: string) {
@@ -88,14 +89,14 @@ describe.skipIf(!browserPath)('file watching warning (browser)', () => {
     }
   });
 
-  it('shows a replayed startup failure before the first catalog arrives and retains it after loading', async () => {
+  it('stages a replayed watcher failure behind the opening scene and retains it after loading', async () => {
     await render({ failed: true, holdCatalog: true });
     await until(`Boolean(document.querySelector('${warning}'))`);
     expect(await evaluate(`document.querySelectorAll('.catalog-view [data-deck-card]').length`)).toBe(0);
-    expect(await evaluate(`document.querySelector('${warning}').checkVisibility()`)).toBe(true);
+    expect(await evaluate(`Boolean(document.querySelector('.first-screen[inert] ${warning}'))`)).toBe(true);
     await screenshot('loading-dark-1440-ru');
     await evaluate(`watcherTest.release('/api/catalog')`);
-    await until(`document.querySelector('.deck-gallery')?.dataset.state === 'empty'`);
+    await until(`document.querySelector('.first-screen[data-state="ready"] .deck-gallery')?.dataset.state === 'empty'`);
     expect(await evaluate(`document.querySelector('.gallery-resolution:not([hidden]) button').disabled`)).toBe(false);
     expect(await evaluate(`document.querySelector('${warning}').checkVisibility()`)).toBe(true);
   });

@@ -43,8 +43,9 @@ Object.assign(window, { questionSystem: { applyAll: async () => {
   await catalogStore('sandbox', 'test').refresh();
 } } });
 if (params.has('zonesTest')) {
-  catalog.deckOrder = { work: { zones: [{ id: 'long', title: 'Зона с длинным русским названием' }, { id: 'empty', title: 'Пустая зона' }],
-    zoneOrder: { long: cards.map(card => card.id), empty: [] } } };
+  catalog.deckOrder = { work: { zones: [{ id: 'long', title: 'Зона с длинным русским названием' }, { id: 'ready', title: 'Готово к проверке' },
+    { id: 'empty', title: 'Проверка совместимости сборки с сохранениями перед первым вечерним плейтестом на всех поддерживаемых платформах' }],
+    zoneOrder: { ready: cards.slice(2).map(card => card.id) } } };
 }
 if (params.has('linkTest')) {
   catalog.decks[0].id = 'work &/тест?';
@@ -71,13 +72,33 @@ window.fetch = async (input, init) => {
   if (url.pathname === '/api/snapshot') return Response.json({ projectName: 'Проверка колоды', source: params.get('catalogSource') ?? 'sandbox',
     writable: true, editMode: 'direct', token: 'test', iteration: { number: 1, goal: '', start: '' } });
   if (url.pathname === '/api/catalog') {
-    if (init?.method === 'POST') edits.push(JSON.parse(String(init.body)));
+    if (init?.method === 'POST') {
+      const action = JSON.parse(String(init.body));
+      edits.push(action);
+      if (action.action === 'set-deck-zones' && catalog.deckOrder?.[action.deckId]) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        catalog.deckOrder[action.deckId].zones = action.zones;
+      }
+    }
     return Response.json(catalog);
   }
   if (url.pathname === '/api/activity') {
     const mode = new URLSearchParams(location.search).get('activity');
     if (mode === 'loading') return new Promise<Response>(() => {});
     if (mode === 'error') return Response.json({ message: 'Не удалось загрузить журнал.' }, { status: 503 });
+    if (mode === 'series') {
+      const edit = (minute: number, summary: string, action = 'update-card-content') => ({ schema: 1, id: String(minute),
+        at: `2026-11-28T12:${minute}:00Z`, actor: 'Deckmate', actorMemberId: 'maya', action, summary,
+        cards: [{ id: cards[0].id, title: cards[0].title }], deckIds: ['work'], details: [summary] });
+      const events = [edit(24, 'Исправлен текст'), edit(21, 'Обновлено описание порядка проверки карточек перед выпуском на всех поддерживаемых платформах'),
+        edit(20, 'Добавлен раздел'), edit(14, 'Изменены связи', 'set-card-links')];
+      // The test raises this flag before a refresh: the same member has written again within the series' five minutes.
+      const newer = Boolean((window as unknown as { activityNewer?: boolean }).activityNewer);
+      if (newer) events.unshift(edit(26, 'Добавлен пункт'));
+      const first = newer ? 3 : 2;
+      const earlier = url.searchParams.get('cursor') === 'older';
+      return Response.json({ events: earlier ? events.slice(first - 1) : events.slice(0, first), nextCursor: earlier ? null : 'older', warnings: [] });
+    }
     return Response.json({ events: [], nextCursor: null, warnings: [] });
   }
   if (url.pathname === '/api/notifications') return Response.json({ source: 'sandbox', member: null, members: [], stacks: [], total: 0, watching: [], warnings: [] });

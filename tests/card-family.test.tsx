@@ -74,11 +74,16 @@ it('keeps glyphs in the title and bounds the remaining family tags without dupli
 });
 
 it('keeps blocked status and a useful empty family without invented metadata', () => {
-  const blocked = render([child('blocked', { dependsOn: ['card:missing'] })]);
+  // 2026-11-22: only a dependency the catalog can show blocks; an unknown id stays context, as in openDependencies.
+  const blocked = render([child('blocked', { dependsOn: ['card:prerequisite'] })], [child('prerequisite', { parentId: null, state: 'started' })]);
   expect(blocked).toContain('Заблокирована');
-  expect(blocked).toContain('card:missing');
+  expect(blocked).toContain('prerequisite');
+  const unknown = render([child('unknown', { dependsOn: ['card:missing'] })]);
+  expect(unknown).not.toContain('Заблокирована');
+  expect(unknown).not.toContain('card:missing');
   const empty = render([]);
-  expect(empty).toContain('Создайте Sub Card');
+  // 2026-11-18: the empty family offers Attach directly instead of pointing to a command elsewhere.
+  expect(empty).toMatch(/<div role="status"[^>]*card-family-empty[^>]*><p>Sub Cards ещё нет\.<\/p><button\b(?![^>]*\bdisabled\b)[^>]*type="button"[^>]*>Прикрепить существующие Sub Cards<\/button>/u);
   expect(empty).not.toContain('>—<');
   expect(empty).not.toContain('0 из 0');
 });

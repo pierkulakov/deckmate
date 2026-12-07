@@ -7,7 +7,7 @@ import { memberIdForOwner, memberIdPattern } from '../src/members.ts';
 import type { NotificationCard, NotificationChange, NotificationDismissRequest, NotificationMember, NotificationsView, NotificationStack, NotificationWatchRequest } from '../src/notification-contracts.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
 import type { FormatLanguage } from '../src/format-vocabulary.ts';
-import { displayActivityChange, journalEntries, listJournal } from './activity.ts';
+import { cardsLongestTitleFirst, displayActivityChange, displayEventSummary, journalEntries, listJournal, matchCardDetail, type JournalEvent } from './activity.ts';
 import { localIsoDate } from '../src/catalog-hand.ts';
 import { CatalogError, type CatalogService } from './catalog-service.ts';
 import { assertWritable, type ServerConfig } from './config.ts';
@@ -101,6 +101,22 @@ const deckChange = /^(?:Колода|Deck): (.*?) → (.*)$/u;
 // System events notify owners when the last blocker is accepted, even after their own actions.
 // Run carry-over also moves cards without a member acting.
 const systemActions = new Set(['card-unlocked', 'carry-over-runs']);
+// 2026-12-07: these actions rewrite the card body, so the journal line reads as a description edit; the event summary
+// says what happened, and a question also reaches the member it is addressed to, whoever owns the card.
+const narratedActions = new Set(['ask-question', 'assign-question', 'raise-decision', 'add-card-report', 'record-decision', 'apply-decision']);
+const questionActions = new Set(['ask-question', 'assign-question', 'raise-decision']);
+const descriptionChange = /^(?:Обновлено описание|Description updated)$/u;
+
+function questionsFor(card: CatalogCard | undefined, action: string, memberId: string): string[] {
+  if (!card || !questionActions.has(action)) return [];
+  return (card.openQuestions ?? []).filter(question => question.assignee === memberId).map(question => question.text);
+}
+
+function ownedLines(event: DeckActivityEvent, changes: string[], questions: string[], system: boolean): string[] {
+  const lines = (system ? changes : changes.filter(change => ownerFields.test(change))).map(readableChange);
+  if (!narratedActions.has(event.action)) return lines;
+  return [displayEventSummary(event.summary, event.action, serverLang()), ...questions, ...lines.filter(line => !descriptionChange.test(line))];
+}
 
 interface MemberDismissals { seenCards: Map<string, string>; owned: string | null; watching: string | null; watchedCards: Set<string> }
 interface StateFile { text: string; yamlStart: number; yamlEnd: number; yaml: string; members: Map<string, MemberDismissals>; warnings: string[] }
@@ -208,14 +224,18 @@ function pruneSeen(document: Document, memberId: string, oldestKept: string): vo
   }
 }
 
-/** Journal lines read «<card title>: <change>»; the longest title wins when one title starts another. */
-function changesByCard(event: DeckActivityEvent): Map<string, string[]> {
-  const cards = [...event.cards].sort((left, right) => right.title.length - left.title.length);
+function changesByCard(event: JournalEvent): Map<string, string[]> {
+  const { detailCardIndexes } = event;
+  const cards = cardsLongestTitleFirst(event.cards);
   const changes = new Map<string, string[]>();
-  for (const detail of event.details) {
-    const card = cards.find(candidate => detail.startsWith(candidate.title + ': '));
-    if (!card) continue;
-    changes.set(card.id, [...changes.get(card.id) ?? [], detail.slice(card.title.length + 2)]);
+  for (const [index, detail] of event.details.entries()) {
+    // 2026-11-29: cards that share a title record the owner of every line; matched by title alone, the first of
+    // them took the lines of the others, and their owners and watchers were told about the wrong card.
+    const owner = detailCardIndexes?.[index];
+    if (detailCardIndexes && owner == null) continue;
+    const match = matchCardDetail(detail, owner == null ? cards : [event.cards[owner]]);
+    if (!match) continue;
+    changes.set(match.id, [...changes.get(match.id) ?? [], match.change]);
   }
   return changes;
 }
@@ -253,6 +273,9 @@ function ownedStack(events: DeckActivityEvent[], catalog: CatalogView, member: C
   const cardsById = new Map(catalog.cards.map(card => [card.id, card]));
   const ownerAfter = new Map<string, string | null>();
   const groups = new Map<string, NotificationChange[]>();
+  // 2026-12-07: the journal does not record whom an event asked, so a member's open questions stand on the card's newest
+  // question event that reaches them; every older one repeated the same questions, also for events that asked others.
+  const questioned = new Set<string>();
   for (const event of events) {
     const system = systemActions.has(event.action);
     const notifies = system || ('actorMemberId' in event && event.actorMemberId !== member.id);
@@ -260,6 +283,8 @@ function ownedStack(events: DeckActivityEvent[], catalog: CatalogView, member: C
       const card = cardsById.get(cardId);
       if (!ownerAfter.has(cardId)) ownerAfter.set(cardId, card?.owner ?? null);
       const recipients = new Set([memberIdForOwner(ownerAfter.get(cardId), members)]);
+      const questions = questioned.has(cardId) ? [] : questionsFor(card, event.action, member.id);
+      if (questions.length) recipients.add(member.id);
       const handover = changes.map(change => ownerChange.exec(change)).find(match => match !== null);
       if (handover) {
         recipients.add(memberIdForOwner(handover[1], members));
@@ -268,8 +293,9 @@ function ownedStack(events: DeckActivityEvent[], catalog: CatalogView, member: C
       }
       if (!notifies || !card || !recipients.has(member.id)) continue;
       if ((dismissals.owned && event.at <= dismissals.owned) || event.at <= (dismissals.seenCards.get(cardId) ?? '')) continue;
-      const lines = (system ? changes : changes.filter(change => ownerFields.test(change))).map(readableChange);
+      const lines = ownedLines(event, changes, questions, system);
       if (!lines.length) continue;
+      if (questions.length) questioned.add(cardId);
       groups.set(cardId, [...groups.get(cardId) ?? [], { eventId: event.id, at: event.at, actor: actorLabel(event, members), lines }]);
     }
   }

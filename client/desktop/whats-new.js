@@ -1,8 +1,8 @@
 (() => {
 'use strict';
   const texts = {
-    en: { heading: version => `What's new in Deckmate ${version}`, since: version => `Since ${version}`, all: 'All changes on GitHub', empty: 'No changes found for this version range.', error: 'Could not load the changelog.' },
-    ru: { heading: version => `Что нового в Deckmate ${version}`, since: version => `После версии ${version}`, all: 'Все изменения на GitHub', empty: 'Для этого диапазона версий изменений не найдено.', error: 'Не удалось загрузить список изменений.' },
+    en: { heading: version => `What’s new in Deckmate${version ? ` ${version}` : ''}`, since: version => `Since ${version}`, all: 'All changes on GitHub', empty: 'No changes found for this version range.', error: 'Could not load the changelog.', retry: 'Try again', details: 'Technical details' },
+    ru: { heading: version => `Что нового в Deckmate${version ? ` ${version}` : ''}`, since: version => `После версии ${version}`, all: 'Все изменения на GitHub', empty: 'Для этого диапазона версий изменений не найдено.', error: 'Не удалось загрузить список изменений.', retry: 'Повторить', details: 'Технические подробности' },
   };
 
   function parseChangelog(markdown) {
@@ -68,22 +68,23 @@
     }
     parent.append(doc.createTextNode(text.slice(last)));
   }
-  function renderSection(section, doc = document) {
+  function renderSection(section, doc = document, expanded = true) {
     const article = doc.createElement('section');
     article.className = 'release';
-    const header = doc.createElement('div'); header.className = 'release-header';
+    const details = doc.createElement('details'); details.open = expanded;
+    const header = doc.createElement('summary'); header.className = 'release-header';
     const title = doc.createElement('h2'); title.textContent = section.version; header.append(title);
     if (section.date) { const date = doc.createElement('time'); date.dateTime = section.date; date.textContent = section.date; header.append(date); }
-    article.append(header);
+    details.append(header); article.append(details);
     let list = null;
     for (const line of section.lines) {
       const heading = /^###\s+(.+)$/.exec(line);
       const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
-      if (heading) { list = null; const node = doc.createElement('h3'); renderInline(node, heading[1], doc); article.append(node); }
+      if (heading) { list = null; const node = doc.createElement('h3'); renderInline(node, heading[1], doc); details.append(node); }
       else if (bullet) {
-        if (!list) { list = doc.createElement('ul'); article.append(list); }
+        if (!list) { list = doc.createElement('ul'); details.append(list); }
         const item = doc.createElement('li'); renderInline(item, bullet[1], doc); list.append(item);
-      } else if (line.trim()) { list = null; const node = doc.createElement('p'); renderInline(node, line, doc); article.append(node); }
+      } else if (line.trim()) { list = null; const node = doc.createElement('p'); renderInline(node, line, doc); details.append(node); }
     }
     return article;
   }
@@ -98,28 +99,59 @@
   };
   (async () => {
     const root = document.getElementById('whats-new');
-    try {
-      const data = window.__TAURI_INTERNALS__ ? await window.__TAURI_INTERNALS__.invoke('whats_new_get') : mock();
-      if (data.ok === false) throw new Error(data.message);
-      const language = data.language === 'ru' ? 'ru' : 'en';
+    let language = document.documentElement.getAttribute('data-shell-lang');
+    if (language !== 'ru' && language !== 'en') {
+      try { language = localStorage.getItem('deckmate-language'); } catch {}
+    }
+    language = language === 'ru' ? 'ru' : 'en';
+    const link = document.getElementById('releases');
+    link.href = 'https://github.com/pierkulakov/deckmate/releases';
+    const content = document.getElementById('content');
+    function setLanguage(value, version = '') {
+      language = value === 'ru' ? 'ru' : 'en';
       const t = texts[language];
       document.documentElement.lang = language;
-      document.getElementById('heading').textContent = t.heading(data.to);
-      document.title = t.heading(data.to);
+      document.getElementById('heading').textContent = t.heading(version);
+      document.title = t.heading(version);
+      link.textContent = t.all;
+    }
+    setLanguage(language);
+    async function load() {
+      root.setAttribute('aria-busy', 'true');
+      // 2026-11-22: replacing the children drops the retry button that may hold focus; remember it so focus stays inside.
+      const hadFocus = Boolean(document.activeElement) && typeof content.contains === 'function' && content.contains(document.activeElement);
+      content.replaceChildren();
+      try {
+      const data = window.__TAURI_INTERNALS__ ? await window.__TAURI_INTERNALS__.invoke('whats_new_get') : mock();
+      if (data.ok === false) throw new Error(data.message);
+      setLanguage(data.language, data.to);
+      const t = texts[language];
       const since = document.getElementById('since');
       if (data.from !== null) { since.textContent = t.since(data.from); since.hidden = false; }
-      const link = document.getElementById('releases');
-      link.textContent = t.all;
       if (safeLink(data.releasesUrl)) link.href = data.releasesUrl;
-      const content = document.getElementById('content');
       const sections = pickSections(parseChangelog(data.changelog), data.from, data.to);
-      if (sections.length) content.replaceChildren(...sections.map(section => renderSection(section)));
+      if (sections.length) content.replaceChildren(...sections.map((section, index) => renderSection(section, document, index === 0)));
       else { const empty = document.createElement('p'); empty.textContent = t.empty; content.append(empty); }
-    } catch (error) {
-      document.getElementById('heading').textContent = error.message || texts.en.error;
-    } finally {
-      await window.prepareDeckmatePage();
-      root.removeAttribute('aria-busy');
+      if (hadFocus && typeof content.querySelector === 'function') {
+        const summary = content.querySelector('summary');
+        if (summary) summary.focus();
+        else { const note = content.querySelector('h2, p'); if (note) { note.tabIndex = -1; note.focus(); } }
+      }
+      } catch (error) {
+        const t = texts[language];
+        const message = document.createElement('p'); message.textContent = t.error;
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = t.retry; retry.addEventListener('click', load);
+        content.append(message, retry);
+        if (error?.message) {
+          const details = document.createElement('details'); const summary = document.createElement('summary'); const reason = document.createElement('pre');
+          summary.textContent = t.details; reason.textContent = error.message; details.append(summary, reason); content.append(details);
+        }
+        if (hadFocus) retry.focus();
+      } finally {
+        await window.prepareDeckmatePage();
+        root.removeAttribute('aria-busy');
+      }
     }
+    await load();
   })();
 })();

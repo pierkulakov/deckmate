@@ -6,3 +6,8 @@ export function moveFocus(element: HTMLElement | null | undefined, options: Omit
   const { quiet = false, ...focusOptions } = options;
   element?.focus({ ...focusOptions, focusVisible: !quiet && document.documentElement?.hasAttribute('data-tab-focus') === true });
 }
+
+/** 2026-12-07: keys that move focus from item to item are navigation as Tab is; focus.js keeps the flag for Tab itself. */
+export function showKeyboardFocus(): void {
+  document.documentElement.setAttribute('data-tab-focus', '');
+}

@@ -19,14 +19,15 @@ import { runAsScript } from '../server/cli-entry.ts';
 import { adoptLegacyEnvironment, environmentValue } from '../server/environment.ts';
 import { cardStates, cardStateWords, readCardState } from '../src/format-vocabulary.ts';
 import { defineText, serverText } from '../server/i18n.ts';
+import { checkDataFolder } from '../server/cli.ts';
 
-const switches = new Set(['brief', 'json', 'samples', 'dry', 'read-only']);
+const switches = new Set(['brief', 'json', 'samples', 'dry', 'read-only', 'strict']);
 const allowed = ['source', 'text', 'deck', 'track', 'kind', 'state', 'owner', 'limit', 'fields', 'lines', 'budget',
   // Agent commands (brief/changes here, tools/commands/*.ts, 2026-11-05).
   'member', 'since', 'file', 'brief', 'json', 'stale-hours', 'to', 'target', 'as', 'note', 'samples', 'dry', 'reason',
   'priority', 'effort', 'parent', 'key', 'body-file', 'tracks', 'rev', 'about',
   // Data folder and write access, as for the board (2026-11-05).
-  'data', 'read-only'];
+  'data', 'read-only', 'strict'];
 /** 2026-11-09: options every command accepts; a command's own options come from its spec below. */
 const commonOptions = ['data', 'source', 'read-only'];
 const builtInCommands = ['summary', 'show', 'find', 'map', 'track', 'brief', 'changes', 'hand', 'step', 'pipelines', 'pipeline', 'boards', 'board', 'rebuild'];
@@ -35,7 +36,7 @@ const builtInCommands = ['summary', 'show', 'find', 'map', 'track', 'brief', 'ch
 interface CommandSpec { args: string; options: readonly string[]; example: string }
 
 const commandSpecs: Record<string, CommandSpec> = {
-  map: { args: '', options: [], example: 'deckmate project map --data <project>' },
+  map: { args: '', options: ['strict'], example: 'deckmate project map --data <project>' },
   summary: { args: '[track]', options: ['track', 'limit', 'stale-hours', 'fields'], example: 'deckmate project summary --track sound --data <project>' },
   show: { args: '<c-ref>', options: ['fields', 'lines'], example: 'deckmate project show c-1a2b3c4d5e --lines 12-40' },
   find: { args: '[text]', options: ['text', 'deck', 'track', 'kind', 'state', 'owner', 'limit', 'fields'], example: 'deckmate project find "audio" --kind task --owner agent --fields brief' },
@@ -55,11 +56,11 @@ const commandSpecs: Record<string, CommandSpec> = {
   question: { args: '<c-ref#N>', options: [], example: 'deckmate project question c-1a2b3c4d5e#1' },
   answer: { args: '<c-ref#N> "<answer>"', options: ['as', 'member', 'rev'], example: 'deckmate project answer c-1a2b3c4d5e#1 "60 FPS" --as human --member agent --rev 0123456789ab' },
   apply: { args: '<c-ref> <index>', options: ['note', 'rev'], example: 'deckmate project apply c-1a2b3c4d5e 0 --rev 0123456789ab --note "Rules updated"' },
-  report: { args: '<c-ref>', options: ['file', 'member', 'state'], example: 'deckmate project report c-1a2b3c4d5e --file report.md --member agent --state review' },
+  report: { args: '<c-ref>', options: ['file', 'member', 'state', 'rev'], example: 'deckmate project report c-1a2b3c4d5e --file report.md --member agent --state review' },
   attach: { args: '<c-ref>', options: ['file', 'member'], example: 'deckmate project attach c-1a2b3c4d5e --file ArtSource/Props/Birch/Birch.blend' },
   detach: { args: '<c-ref>', options: ['file', 'member'], example: 'deckmate project detach c-1a2b3c4d5e --file ArtSource/Props/Birch/Birch.blend' },
   state: { args: '<c-ref> <state>', options: ['member', 'reason'], example: 'deckmate project state c-1a2b3c4d5e done --member reviewer' },
-  create: { args: '[title]', options: ['file', 'deck', 'kind', 'owner', 'priority', 'effort', 'parent', 'key', 'body-file', 'member'], example: 'deckmate project create "Check audio" --deck inbox --member agent' },
+  create: { args: '[title]', options: ['file', 'deck', 'kind', 'owner', 'priority', 'effort', 'tracks', 'parent', 'key', 'body-file', 'member'], example: 'deckmate project create "Check audio" --deck inbox --member agent' },
   update: { args: '<c-ref>', options: ['state', 'reason', 'owner', 'priority', 'effort', 'deck', 'tracks', 'parent', 'rev', 'member'], example: 'deckmate project update c-1a2b3c4d5e --owner agent --state started --rev 0123456789ab' },
   inbox: { args: '[member]', options: ['member', 'since', 'limit'], example: 'deckmate project inbox agent --since 2026-11-09T00:00:00Z' },
   organize: { args: '', options: ['about'], example: 'deckmate project organize --about "new unit" --data <project>' },
@@ -67,7 +68,7 @@ const commandSpecs: Record<string, CommandSpec> = {
 
 /** Placeholders shown in help; a missing hint means the option is a valueless switch. */
 const optionHints: Record<string, string> = {
-  source: '<sandbox|live>', data: '<project>', text: '<text>', deck: '<id>', track: '<id>', kind: '<task|hero|doc>',
+  source: '<live|sandbox>', data: '<project>', text: '<text>', deck: '<id>', track: '<id>', kind: '<task|hero|doc>',
   state: '<state>', owner: '<id>', limit: '<n>', fields: '<brief>', lines: '<a-b>', budget: '<tokens>',
   member: '<id>', since: '<timestamp|sourceHash>', 'stale-hours': '<hours>', to: '<id>', target: '<c-ref[#section]>',
   as: '<human-id>', note: '<text>', file: '<path>', reason: '<text>',
@@ -76,7 +77,7 @@ const optionHints: Record<string, string> = {
 };
 
 const messages = defineText({
-  overviewHelp: (commands: string) => `Usage: deckmate project <command> [arguments] [--data <project>] [--source <sandbox|live>] [--read-only]\nCommands: ${commands}.\nRun deckmate project <command> --help for the command's arguments, options and an example.\nThe agent route is in skills/deckmate/workflows/work.md.`,
+  overviewHelp: (commands: string) => `Usage: deckmate project <command> [arguments] [--data <project>] [--source <live|sandbox>] [--read-only]\nCommands: ${commands}.\nRun deckmate project <command> --help for the command's arguments, options and an example.\nThe agent route is in skills/deckmate/workflows/work.md.`,
   commandHelp: (command: string, args: string, options: readonly string[], example: string) =>
     `Usage: deckmate project ${command}${args ? ' ' + args : ''} ${options.map(optionSyntax).join(' ')}\nExample: ${example}`,
   anyArguments: '[arguments]',
@@ -88,8 +89,20 @@ const messages = defineText({
   fieldsValue: '--fields accepts only brief.',
   sourceValue: '--source must be live or sandbox.',
   journeyOperation: (state: string, file: string) => `Unfinished Journey operation (${state}): ${file}. Pending reads use the coherent original snapshot; conflict/invalid reads use working files. Reading does not recover the operation.`,
+  boardNotFound: 'Board not found. Pass a board ID or v-ref from boards.',
+  cardMissing: (command: string) => `${command}: pass a card ID or c-ref.`,
+  cardNotFound: 'Card not found. Pass a card ID or c-ref.',
+  sinceMissing: 'Specify --since <ISO timestamp> or the sourceHash of an earlier read.',
+  handLimit: '--limit for hand must be an integer from 0 to 100.',
+  pipelineNotFound: 'Pipeline not found. Pass a pipeline ID or p-ref from pipelines.',
+  stepNotFound: (pipeline: string, steps: string) => `Step not found. Steps of ${pipeline}: ${steps}.`,
+  linesValue: '--lines must be an inclusive range a-b, starting at 1.',
+  kindValue: '--kind must be task, hero or doc.',
+  findLimit: '--limit must be an integer from 1 to 1000.',
+  trackNotFound: 'Track not found. Pass a track ID from map.',
+  stateValue: (states: string) => `--state must be one of: ${states}.`,
 }, {
-  overviewHelp: (commands: string) => `Использование: deckmate project <команда> [аргументы] [--data <проект>] [--source <sandbox|live>] [--read-only]\nКоманды: ${commands}.\nЗапустите deckmate project <команда> --help, чтобы увидеть аргументы, опции и пример команды.\nМаршрут агента — в skills/deckmate/workflows/work.md.`,
+  overviewHelp: (commands: string) => `Использование: deckmate project <команда> [аргументы] [--data <проект>] [--source <live|sandbox>] [--read-only]\nКоманды: ${commands}.\nЗапустите deckmate project <команда> --help, чтобы увидеть аргументы, опции и пример команды.\nМаршрут агента — в skills/deckmate/workflows/work.md.`,
   commandHelp: (command: string, args: string, options: readonly string[], example: string) =>
     `Использование: deckmate project ${command}${args ? ' ' + args : ''} ${options.map(optionSyntax).join(' ')}\nПример: ${example}`,
   anyArguments: '[аргументы]',
@@ -101,6 +114,18 @@ const messages = defineText({
   fieldsValue: '--fields допускает только brief.',
   sourceValue: '--source должен быть live или sandbox.',
   journeyOperation: (state: string, file: string) => `Незавершённая операция Journey (${state}): ${file}. При pending читается согласованный исходный снимок; при conflict/invalid — рабочие файлы. Чтение не завершает операцию.`,
+  boardNotFound: 'Доска не найдена. Укажите ID доски или v-ref из boards.',
+  cardMissing: (command: string) => `${command}: укажите ID карточки или c-ref.`,
+  cardNotFound: 'Карточка не найдена. Укажите ID карточки или c-ref.',
+  sinceMissing: 'Укажите --since <метка времени ISO> или sourceHash прошлого чтения.',
+  handLimit: '--limit для hand должен быть целым числом от 0 до 100.',
+  pipelineNotFound: 'Pipeline не найден. Укажите ID pipeline или p-ref из pipelines.',
+  stepNotFound: (pipeline: string, steps: string) => `Шаг не найден. Шаги ${pipeline}: ${steps}.`,
+  linesValue: '--lines должен быть диапазоном a-b включительно, начиная с 1.',
+  kindValue: '--kind допускает task, hero или doc.',
+  findLimit: '--limit должен быть целым числом от 1 до 1000.',
+  trackNotFound: 'Трек не найден. Укажите ID трека из map.',
+  stateValue: (states: string) => `--state допускает одно из значений: ${states}.`,
 });
 
 function journeyReadStatus(journey: CatalogJourney, catalog: CatalogView) {
@@ -116,6 +141,14 @@ function journeyReadStatus(journey: CatalogJourney, catalog: CatalogView) {
 function optionSyntax(name: string): string {
   const hint = optionHints[name];
   return hint ? `[--${name} ${hint}]` : `[--${name}]`;
+}
+
+/** 2026-12-07: a missing argument names the command, as report, state and update do; an unknown one is not found. */
+function requireCard(catalog: CatalogView, command: string, reference: string | undefined) {
+  if (!reference) throw new Error(serverText(messages).cardMissing(command));
+  const card = resolveReference(catalog.cards, 'c', reference);
+  if (!card) throw new Error(serverText(messages).cardNotFound);
+  return card;
 }
 
 function isCardKind(value: string): value is CardKind {
@@ -241,12 +274,13 @@ export async function projectCli(args = process.argv.slice(2)): Promise<void> {
   const source: DataSource = requestedSource;
   const briefFields = options.get('fields') === 'brief';
   selectDataFolder(options.get('data'));
+  await checkDataFolder(path.resolve(environmentValue('DATA')!));
   const config = await loadConfig({ readOnly: options.has('read-only') });
   if (command === 'boards' || command === 'board') {
     const boards = new Boards(config);
     const summaries = await boards.list(source);
     const selected = resolveReference(summaries, 'v', positionals[0] ?? '');
-    if (command === 'board' && !selected) throw new Error('Board not found. Pass a board ID or v-ref from boards.');
+    if (command === 'board' && !selected) throw new Error(text.boardNotFound);
     const value = command === 'boards' ? summaries.map(board => ({ ...board, ref: shortReference('v', board.id) })) : await boards.read(source, selected!.id);
     // 2026-11-03: agents need links/elements; image binaries remain separate local assets.
     if ('scene' in value) value.scene.files = {};
@@ -266,15 +300,14 @@ export async function projectCli(args = process.argv.slice(2)): Promise<void> {
   try {
     const catalog = service ? await service.get(source) : await readProjectCatalog(root);
     if (command === 'brief' || command === 'changes') {
-      const card = resolveReference(catalog.cards, 'c', positionals[0] ?? '');
-      if (!card) throw new Error('Card not found. Pass a card ID or c-ref.');
+      const card = requireCard(catalog, command, positionals[0]);
       if (command === 'brief') {
         const brief = await buildBrief(catalog, root, card, { budget: options.has('budget') ? Number(options.get('budget')) : undefined });
         if (options.has('json')) printJson(brief);
         else process.stdout.write(brief.markdown);
       } else {
         const since = options.get('since');
-        if (!since) throw new Error('Specify --since <ISO timestamp> or the sourceHash of an earlier read.');
+        if (!since) throw new Error(text.sinceMissing);
         printJson(await readAgentChanges(root, card, since));
       }
     } else if (command === 'summary') {
@@ -286,7 +319,7 @@ export async function projectCli(args = process.argv.slice(2)): Promise<void> {
       }, briefFields);
     } else if (command === 'hand') {
       const limit = Number(options.get('limit') ?? 5);
-      if (!Number.isInteger(limit) || limit < 0 || limit > 100) throw new Error('--limit for hand must be an integer from 0 to 100.');
+      if (!Number.isInteger(limit) || limit < 0 || limit > 100) throw new Error(text.handLimit);
       const hands = getCatalogHands(catalog);
       const selectedHands = positionals.length ? [selectCatalogHand(hands, positionals.join(' '))] : hands;
       console.log(JSON.stringify({ source, indexedAt: catalog.indexedAt, limit, hands: selectedHands.map(({ member, cards }) => ({
@@ -300,25 +333,26 @@ export async function projectCli(args = process.argv.slice(2)): Promise<void> {
         tracks: catalog.tracks, documents: catalog.documents.length, tasks: catalog.cards.filter(card => card.kind === 'task').length,
         pipelines: (catalog.journeys ?? []).map(({ steps, ...journey }) => ({ ...journey, steps: steps.length })),
         boards: await new Boards(config).list(source), warnings: catalog.warnings, indexedAt: catalog.indexedAt }, null, 2));
+      // 2026-11-22: CI passes --strict so catalog warnings fail the check; the JSON output stays identical either way.
+      if (options.has('strict') && catalog.warnings.length > 0) process.exitCode = 1;
     } else if (command === 'pipelines') {
       console.log(JSON.stringify((catalog.journeys ?? []).map(journey => ({ ref: shortReference('p', journey.id), title: journey.title, version: journey.version, path: journey.path,
         ...journeyReadStatus(journey, catalog),
         steps: journey.steps.map(step => ({ id: step.id, title: step.title, dependsOn: step.dependsOn, path: journey.path.replace(/index\.md$/u, `steps/${step.id}.md`) })) })), null, 2));
     } else if (command === 'pipeline' || command === 'step') {
       const journey = resolveReference(catalog.journeys ?? [], 'p', positionals[0] ?? '');
-      if (!journey) throw new Error('Pipeline not found. Pass a pipeline ID or p-ref from pipelines.');
+      if (!journey) throw new Error(text.pipelineNotFound);
       if (command === 'step') {
         const step = journey.steps.find(candidate => candidate.id === positionals[1]);
-        if (!step) throw new Error(`Step not found. Steps of ${shortReference('p', journey.id)}: ${journey.steps.map(candidate => candidate.id).join(', ')}.`);
+        if (!step) throw new Error(text.stepNotFound(shortReference('p', journey.id), journey.steps.map(candidate => candidate.id).join(', ')));
         console.log(JSON.stringify({ pipeline: shortReference('p', journey.id), version: journey.version,
           path: journey.path.replace(/index\.md$/u, `steps/${step.id}.md`), ...step, ...journeyReadStatus(journey, catalog) }, null, 2));
       } else console.log(JSON.stringify({ ...journey, steps: journey.steps.map(({ markdown, ...step }) => step), ...journeyReadStatus(journey, catalog) }, null, 2));
     } else if (command === 'show') {
-      const card = resolveReference(catalog.cards, 'c', positionals[0] ?? '');
-      if (!card) throw new Error('Card not found. Pass a card ID or c-ref from find.');
+      const card = requireCard(catalog, command, positionals[0]);
       if (options.has('lines')) {
         const range = /^([1-9]\d*)-([1-9]\d*)$/u.exec(options.get('lines')!);
-        if (!range) throw new Error('--lines must be an inclusive range a-b, starting at 1.');
+        if (!range) throw new Error(text.linesValue);
         printJson(await readFileLines(root, card.path, Number(range[1]), Number(range[2])));
         return;
       }
@@ -333,13 +367,13 @@ export async function projectCli(args = process.argv.slice(2)): Promise<void> {
       } }, briefFields);
     } else if (command === 'find' || command === 'track') {
       const kind = options.get('kind');
-      if (kind !== undefined && !isCardKind(kind)) throw new Error('--kind must be task, hero or doc.');
+      if (kind !== undefined && !isCardKind(kind)) throw new Error(text.kindValue);
       const limit = Number(options.get('limit') ?? 100);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('--limit must be an integer from 1 to 1000.');
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error(text.findLimit);
       const trackId = command === 'track' ? positionals[0] : options.get('track');
-      if (command === 'track' && !catalog.tracks.some(track => track.id === trackId)) throw new Error('Track not found. Pass a track ID from map.');
+      if (command === 'track' && !catalog.tracks.some(track => track.id === trackId)) throw new Error(text.trackNotFound);
       const state = options.get('state');
-      if (state !== undefined && !readCardState(state)) throw new Error(`--state must be one of: ${cardStates.flatMap(cardStateWords).join(', ')}.`);
+      if (state !== undefined && !readCardState(state)) throw new Error(text.stateValue(cardStates.flatMap(cardStateWords).join(', ')));
       const query: CatalogQuery = { text: options.get('text') ?? (command === 'find' ? positionals.join(' ') : undefined),
         deckId: options.get('deck'), trackId, kind, state: state === undefined ? undefined : readCardState(state), owner: options.get('owner'), limit };
       const cards = await service!.search(source, query, { hits: briefFields });

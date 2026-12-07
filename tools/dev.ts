@@ -44,7 +44,12 @@ function compileServer(): number {
 
 function optionValue(argumentsList: string[], name: string): string | undefined {
   const index = argumentsList.indexOf('--' + name);
-  if (index >= 0) return argumentsList[index + 1];
+  if (index >= 0) {
+    const value = argumentsList[index + 1];
+    // 2026-11-16: `--port --no-open` used to feed "--no-open" into DECKMATE_PORT and so into Vite's proxy target;
+    // the server CLI rejects the broken pair on its own, so a following flag is never the value here.
+    return value !== undefined && !value.startsWith('--') ? value : undefined;
+  }
   const prefix = '--' + name + '=';
   return argumentsList.find(argument => argument.startsWith(prefix))?.slice(prefix.length);
 }

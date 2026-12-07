@@ -83,6 +83,18 @@ it.each([400, 403, 409, 422, 500])('preserves a server message on HTTP %s', asyn
   expect(store.getSnapshot()).toMatchObject({ pending: false, error: message, warning: null });
 });
 
+it('leaves a card text conflict to its editor once the catalog is reloaded, without a page error', async () => {
+  const store = new CatalogStore('sandbox');
+  fetchMock.mockResolvedValueOnce(response(view('initial')))
+    .mockResolvedValueOnce(response({ code: 'CATALOG', message: 'The source changed in the files. Refresh the catalog and try again.', saved: false }, 409))
+    .mockResolvedValueOnce(response(view('refreshed')));
+  await store.load();
+  const textEdit: CatalogAction = { action: 'update-card-content', cardId: 'card:a', title: 'Draft', markdown: 'Body.', sourceHash: 'old' };
+  expect(await store.edit(snapshot, textEdit)).toBe(false);
+  expect(store.getSnapshot()).toMatchObject({ pending: false, loading: false, error: null, warning: null, catalog: { manifestHash: 'refreshed' } });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
 it.each([422, 500])('does not leak a JSON parser error for an HTML HTTP %s response', async status => {
   const store = new CatalogStore('sandbox');
   fetchMock.mockResolvedValueOnce(response(view('initial')))

@@ -299,7 +299,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
           add('focus/' + surface, token('focus'), token(surface), 3);
         }
         for (const ink of ['card-ink', 'card-muted']) add(ink + '/card-face', token(ink), token('card-face'));
-        for (const face of ['canvas', 'surface', 'ground']) for (const tint of ['mark-tint', 'mark-tint-strong']) {
+        // 2026-11-28: the open deck's toolbar sets chosen toggles on the sidebar surface.
+        for (const face of ['canvas', 'surface', 'ground', 'sidebar']) for (const tint of ['mark-tint', 'mark-tint-strong']) {
           add('mark/' + tint + '/' + face, token('mark'), token(tint), 4.5, token(face));
         }
         for (const name of ['violet', 'danger']) add(name + '-fill', token(name + '-fill-ink'), token(name + '-fill'));

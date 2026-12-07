@@ -1,47 +1,28 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WarmupQueue, WarmupTask } from '../client/first-screen-warmup.ts';
-import { loadInterfaceFonts, warmVisibleImages } from '../client/warmup-assets.ts';
+import { afterEach, expect, it, vi } from 'vitest';
+import { loadEditorFont, loadInterfaceFonts, prepareInitialImages } from '../client/warmup-assets.ts';
+import { loadDecodedImage } from '../client/decoded-image.ts';
 
 afterEach(() => vi.unstubAllGlobals());
-function collection() {
-  const tasks: WarmupTask[] = [];
-  const queue = { add: (task: WarmupTask) => { tasks.push(task); } } as unknown as WarmupQueue;
-  return { queue, tasks };
-}
 
-describe('interface assets', () => {
-  it('loads UI fonts together before revealing text without requesting the editor face', async () => {
-    const load = vi.fn(async (_font: string, _sample: string) => []);
-    vi.stubGlobal('document', { fonts: { load } });
-    await loadInterfaceFonts();
-    expect(load).toHaveBeenCalledTimes(6);
-    expect(load).toHaveBeenCalledWith('500 14px "Geist Mono"', '0123456789');
-    expect(load.mock.calls.some(([font]) => font.includes('Roboto Mono'))).toBe(false);
-    expect(load).toHaveBeenCalledWith('700 14px "Source Sans 3"', 'Deckmate Карточка');
-  });
+it('loads both editor scripts with the first-action code, independently of interface metrics', async () => {
+  const load = vi.fn(async () => []);
+  vi.stubGlobal('document', { fonts: { load } });
+  await loadInterfaceFonts(); expect(load).toHaveBeenCalledTimes(6);
+  expect(load).toHaveBeenCalledWith('700 14px "Source Sans 3"', 'Deckmate Карточка');
+  await loadEditorFont(); expect(load).toHaveBeenCalledWith('400 14px "Roboto Mono Variable"', 'Deckmate Карточка');
+});
 
-  it('decodes visible and nearby same-origin images once, without requesting distant or external assets', async () => {
-    const { queue, tasks } = collection();
-    const image = (src: string, top: number) => ({ src, currentSrc: '', decoding: 'auto', isConnected: true,
-      decode: vi.fn(async () => {}), getBoundingClientRect: () => ({ width: 165, height: 225, top, bottom: top + 225 }) });
-    const first = image('http://127.0.0.1:4317/cover.webp', 100);
-    const duplicate = image(first.src, 300); const nearby = image('http://127.0.0.1:4317/near.webp', 900);
-    const distant = image('http://127.0.0.1:4317/far.webp', 3000); const external = image('https://example.com/image.webp', 100);
-    vi.stubGlobal('document', { images: [first, duplicate, nearby, distant, external] });
-    vi.stubGlobal('location', new URL('http://127.0.0.1:4317/')); vi.stubGlobal('innerHeight', 800);
-    warmVisibleImages(queue); expect(tasks).toHaveLength(2);
-    for (const task of tasks) await task.run(new AbortController().signal);
-    expect(first.decode).toHaveBeenCalledOnce(); expect(first.decoding).toBe('async'); expect(nearby.decode).toHaveBeenCalledOnce();
-    for (const skipped of [duplicate, distant, external]) expect(skipped.decode).not.toHaveBeenCalled();
-  });
-
-  it('does not decode an aborted or removed image', async () => {
-    const { queue, tasks } = collection(); const decode = vi.fn();
-    const image = { src: 'http://127.0.0.1:4317/cover.webp', currentSrc: '', isConnected: true, decode,
-      getBoundingClientRect: () => ({ width: 165, height: 225, top: 0, bottom: 225 }) };
-    vi.stubGlobal('document', { images: [image] }); vi.stubGlobal('location', new URL('http://127.0.0.1:4317/')); vi.stubGlobal('innerHeight', 800);
-    warmVisibleImages(queue); const controller = new AbortController(); controller.abort();
-    await tasks[0].run(controller.signal); image.isConnected = false; await tasks[0].run(new AbortController().signal);
-    expect(decode).not.toHaveBeenCalled();
-  });
+it('gates only intersecting local images, sharing the cover decode with its real tile', async () => {
+  const location = new URL('http://localhost/');
+  vi.stubGlobal('location', location); vi.stubGlobal('document', { baseURI: location.href });
+  vi.stubGlobal('innerHeight', 800); vi.stubGlobal('innerWidth', 1200);
+  const decode = vi.fn(async () => {});
+  vi.stubGlobal('Image', class { naturalWidth = 50; decode = decode; });
+  const image = (src: string, top: number, left = 0) => ({ src, dataset: {}, loading: 'lazy', hasAttribute: () => true,
+    getBoundingClientRect: () => ({ top, left, right: left + 20, bottom: top + 20, width: 20, height: 20 }) });
+  const visible = image('/visible.webp', 20), offscreen = image('/near.webp', 801);
+  const images = [visible, offscreen, image('/side.webp', 0, -25), image('https://example.com/external.webp', 0)];
+  await Promise.all([prepareInitialImages({ querySelectorAll: () => images } as unknown as HTMLElement), loadDecodedImage(visible.src)]);
+  expect(decode).toHaveBeenCalledOnce(); expect(visible.loading).toBe('eager');
+  expect(visible.dataset).toHaveProperty('initialImage'); expect(offscreen.dataset).not.toHaveProperty('initialImage');
 });

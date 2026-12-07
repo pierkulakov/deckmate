@@ -4,7 +4,7 @@
 .card-properties-section:first-child { padding-top: 0; }
 /* 2026-11-06: every heading row is as tall as its 24 px Pick control, so sections with and without Pick keep one rhythm. */
 .card-properties-heading { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.card-properties-heading h3 { margin: 0; font-size: 12px; font-weight: 600; line-height: 14px; letter-spacing: .24px; text-transform: uppercase; }
+.card-properties-heading h3 { margin: 0; color: var(--muted); font-size: var(--text-ui-size); font-weight: 600; line-height: var(--text-ui-leading); }
 .card-properties-clear { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--control-radius); color: var(--muted); background: transparent; }
 .card-properties-clear:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 /* 2026-11-08: the Pick control sizes to its label — the Russian label needs more than 54 px (audit CP-07); min-width keeps the EN button at its former size. */
@@ -13,8 +13,10 @@
 .card-properties-pick > svg { flex-shrink: 0; }
 .card-properties-pick:hover:not(:disabled) { border-color: var(--button-line); background: var(--hover); }
 .card-properties-owner-value { display: flex; align-items: center; min-height: 28px; }
-/* 2026-11-10: centered, not top-aligned: the 40px minimum height left the avatar and name ~3px high. */
-.card-properties-owner { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--space-10); height: auto; padding: var(--space-2); border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--edit-link); background: var(--canvas); font-size: 14px; font-weight: 500; line-height: 20px; text-align: left; }
+/* 2026-11-22: the owner reads as a value line, like Run and Milestone below it; it still opens Quick Settings. */
+.card-properties-owner { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px; height: auto; margin-inline-start: calc(-1 * var(--space-1)); padding: var(--space-1); border: 0; border-radius: var(--control-radius); color: var(--ink); background: transparent; font-size: 14px; font-weight: 400; line-height: 20px; text-align: start; }
+@media (hover: hover) { .card-properties-owner:hover:not(:disabled) { background: var(--hover); } }
+@media (pointer: coarse) { .card-properties-owner { min-height: var(--control-target-touch); } }
 .card-properties-owner > span:last-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .card-properties-save-hint { margin: 0 0 var(--space-4); color: var(--muted); font-size: 12px; line-height: 1.5; }
 .card-properties-owner:hover:not(:disabled) { border-color: var(--button-line); background: var(--hover); }
@@ -25,24 +27,22 @@
 .card-properties-hand li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .card-properties-hand li > span:last-child { flex: none; color: var(--muted); }
 .card-properties-priorities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
-.card-properties-priorities button { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-2); border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--edit-link); background: var(--canvas); font-size: var(--text-ui-size); font-weight: 500; line-height: var(--text-ui-leading); }
+/* 2026-11-26: the priority choices, the effort scale and the custom effort field share one 32px row. */
+.card-properties-priorities button { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-2); border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--muted); background: var(--canvas); font-size: var(--text-ui-size); font-weight: 500; line-height: var(--text-ui-leading); }
 .card-properties-priorities button > span[aria-hidden="true"] > span { display: inline-flex; color: inherit; }
 .card-properties-priorities button:hover:not(:disabled):not([aria-pressed="true"]), .card-properties-effort-scale button:hover:not(:disabled):not([aria-pressed="true"]) { border-color: var(--button-line); background: var(--hover); }
-/* 2026-11-10, the Foil Rule: chosen property controls carry the accent mark and a flat tint, not a filled pill. */
-.card-properties-priorities button[aria-pressed="true"], .card-properties-effort-scale button[aria-pressed="true"] { border-color: var(--mark); color: var(--mark); background: var(--mark-tint); }
-/* 2026-11-10: hovering a chosen control deepens only the flat mark tint. */
-.card-properties-priorities button[aria-pressed="true"]:hover:not(:disabled), .card-properties-effort-scale button[aria-pressed="true"]:hover:not(:disabled) { background: var(--mark-tint-strong); }
-.card-properties-effort-form { display: flex; flex-direction: column; gap: 8px; }
-.card-properties-effort-values { display: flex; align-items: center; gap: 4px; }
-.card-properties-effort-scale { display: grid; flex: 1; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.card-properties-effort-scale button { display: grid; place-items: center; height: 31px; padding: 0 8px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: var(--canvas); color: var(--edit-link); font-size: var(--text-ui-size); font-weight: 500; line-height: var(--text-ui-leading); font-variant-numeric: tabular-nums; }
-.card-properties-effort-custom { display: block; flex: 0 0 32px; width: 32px; }
-.card-properties-effort-custom input { width: 32px; min-width: 0; height: 31px; padding: 7px 5px; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); color: var(--edit-link); background: var(--control-field); font-size: var(--text-ui-size); font-weight: 400; line-height: var(--text-ui-leading); text-align: center; }
-.card-properties-effort-draft-actions { display: flex; gap: 6px; }
+.card-properties-effort-form { display: flex; flex-direction: column; gap: var(--space-2); }
+.card-properties-effort-scale { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.card-properties-effort-scale button { display: grid; place-items: center; height: 32px; padding: 0 8px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: var(--canvas); color: var(--muted); font-size: var(--text-ui-size); font-weight: 500; line-height: var(--text-ui-leading); font-variant-numeric: tabular-nums; }
+.card-properties-effort-custom-row, .card-properties-effort-custom, .card-properties-effort-draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.card-properties-effort-custom-row { padding-block-start: var(--space-1); }
+.card-properties-effort-custom { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.card-properties-effort-custom input { width: calc(var(--space-6) * 3); max-width: 100%; min-height: calc(var(--space-4) * 2); padding: var(--space-1) var(--space-2); font-variant-numeric: tabular-nums; }
+.card-properties-effort-custom input[aria-invalid="true"]:not(:focus) { border-color: var(--danger); }
 .card-properties-total { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin: 0; color: var(--edit-hint); font-size: 12px; font-weight: 500; line-height: 16px; }
 .card-properties-total strong { color: var(--ink); font-size: var(--text-ui-size); font-weight: 700; }
 .card-properties-date { display: flex; flex-direction: column; gap: 8px; }
-.card-properties-date input { width: 100%; min-height: 32px; padding: 4px 8px; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); color: var(--ink); background: var(--control-field); }
+.card-properties-date input { width: 100%; min-height: 32px; padding: 4px 8px; color: var(--ink); }
 .card-properties-date > div { display: flex; gap: 6px; }
 .card-properties-error { color: var(--danger); }
 .card-properties-panel input { caret-color: var(--focus); }
@@ -54,6 +54,7 @@
 .card-properties-info { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--control-radius); color: var(--muted); background: transparent; cursor: help; }
 .card-properties-info:hover { color: var(--ink); background: var(--hover); }
 .card-properties-info-tip { z-index: 160; max-width: 260px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--glass-radius); color: var(--tag-foreground, var(--ink)); background: var(--tag-popover-background, var(--surface)); box-shadow: var(--shadow); font-size: 12px; line-height: 16px; animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.card-properties-info-tip[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 .card-properties-tag-chip { position: relative; display: inline-flex; align-items: center; max-width: 100%; height: 24px; padding: 0 6px; overflow: hidden; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--tag-chip-off-ink); background: transparent; font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; cursor: pointer; }
 .card-properties-tag-chip:hover:not(:disabled) { border-color: var(--button-line); background: var(--hover); }
 .card-properties-tag-chip:disabled { opacity: .5; cursor: default; }
@@ -63,7 +64,5 @@
 @media (pointer: coarse) {
   .card-properties-panel :is(button, input) { min-width: var(--control-target-touch); min-height: var(--control-target-touch); height: auto; }
   .card-properties-priorities, .card-properties-effort-scale { gap: var(--space-2); }
-  .card-properties-effort-values { flex-wrap: wrap; gap: var(--space-2); }
-  .card-properties-effort-scale { flex-basis: 100%; grid-template-columns: repeat(auto-fit, minmax(var(--control-target-touch), 1fr)); }
-  .card-properties-effort-custom { flex-basis: var(--control-target-touch); }
+  .card-properties-effort-scale { grid-template-columns: repeat(auto-fit, minmax(var(--control-target-touch), 1fr)); }
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { CatalogView, ProjectTemplate, ProjectTemplatePlan } from '../../src/catalog-contracts.ts';
+import type { CatalogImportEdit, CatalogView, ProjectTemplate, ProjectTemplatePlan } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { CsvImport } from '../../client/components/CsvImport.tsx';
 import { ProjectTemplates } from '../../client/components/ProjectTemplates.tsx';
@@ -18,6 +18,10 @@ const root = createRoot(document.getElementById('root')!);
 let instance = 0;
 const noop = () => {};
 let releasePlan = noop;
+let releaseApply = noop;
+const applied: (string | null)[] = [];
+const imports: CatalogImportEdit[] = [];
+const importActors: (string | null)[] = [];
 
 const catalog: CatalogView = { rootIdentity: 'import-templates', documents: [], cards: [], warnings: [],
   spaces: [{ id: 'space:one', title: 'Work' }],
@@ -25,6 +29,7 @@ const catalog: CatalogView = { rootIdentity: 'import-templates', documents: [], 
     { id: 'deck:one', title: 'Concepts', kind: 'task', spaceId: 'space:one', description: '', color: '#9258e5', icon: 'layers' },
     { id: 'deck:art', title: 'Art', kind: 'asset', spaceId: 'space:one', description: '', color: '#878787', icon: 'layers' },
   ],
+  members: [{ id: 'ira', label: 'Ira', kind: 'human', aliases: [] }, { id: 'ann', label: 'Ann', kind: 'human', aliases: [] }],
   tracks: [], formatLanguage: 'en', manifestHash: 'manifest-hash', configured: true, indexedAt: '', inboxDeckId: null } as CatalogView;
 
 const templates: ProjectTemplate[] = [
@@ -67,16 +72,29 @@ function TemplateProbe({ focusTest, keepOpener, readOnly }: { focusTest: boolean
   return <>
     {focusTest && <button type="button" className="mission-control-trigger">Menu</button>}
     {menuVisible && <button type="button" className="template-menu-item" onClick={() => { if (!keepOpener) setMenuVisible(false); setOpen(true); }}>Templates</button>}
-    {open && <ProjectTemplates snapshot={readOnly ? { ...snapshot, writable: false } : snapshot} refreshKey={0} onClose={() => setOpen(false)} onApplied={() => setOpen(false)}
+    {open && <ProjectTemplates snapshot={readOnly ? { ...snapshot, writable: false } : snapshot} refreshKey={0} onClose={() => setOpen(false)} onApplied={spaceId => { applied.push(spaceId); setOpen(false); }}
       testCopy={{ notice: 'read only', action: 'Open test copy', open: noop }} />}
   </>;
 }
 
 const realFetch = window.fetch.bind(window);
-function stubFetch(failures: { list?: boolean; plan?: boolean } = {}, existingPlan = false, planWait?: Promise<void>) {
+function stubFetch(failures: { list?: boolean; plan?: boolean } = {}, existingPlan = false, planWait?: Promise<void>, applyWait?: Promise<void>) {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.startsWith('/api/catalog?')) return Response.json(structuredClone(catalog));
+    // 2026-12-07: an applied template answers with the written catalog: a new manifest hash, a new space and its decks.
+    if (url === '/api/catalog' && init?.method === 'POST') {
+      await applyWait;
+      return Response.json({ ...structuredClone(catalog), manifestHash: 'manifest-after-template',
+        spaces: [...catalog.spaces, { id: 'space:production', title: 'Production' }],
+        decks: [...catalog.decks, { id: 'deck:party', title: 'Party', kind: 'asset', spaceId: 'space:production', description: '', color: '#9258e5', icon: 'users' }] });
+    }
+    if (url === '/api/catalog-import') {
+      const edit = JSON.parse(String(init?.body)) as CatalogImportEdit;
+      imports.push(edit);
+      importActors.push(new Headers(init?.headers).get('x-deckmate-actor'));
+      return Response.json({ created: edit.cards.map((_, index) => String(index)), unchanged: [], skipped: [], warnings: [] });
+    }
     if (url.startsWith('/api/project-templates/') && url.includes('/plan')) {
       await planWait;
       if (failures.plan) return Response.json({ message: 'plan unavailable' }, { status: 500 });
@@ -105,9 +123,13 @@ function chooseCsv(name: string, content: string) {
 }
 
 function render(scene: 'csv' | 'templates', options: Record<string, unknown> = {}) {
+  imports.length = 0;
+  importActors.length = 0;
   setLang(options.lang === 'ru' ? 'ru' : 'en');
   const planWait = options.holdPlan ? new Promise<void>(resolve => { releasePlan = resolve; }) : undefined;
-  stubFetch(options.failures as { list?: boolean; plan?: boolean } | undefined, options.existingPlan === true, planWait);
+  const applyWait = options.holdApply ? new Promise<void>(resolve => { releaseApply = resolve; }) : undefined;
+  applied.length = 0;
+  stubFetch(options.failures as { list?: boolean; plan?: boolean } | undefined, options.existingPlan === true, planWait, applyWait);
   const key = ++instance;
   if (scene === 'csv') {
     root.render(<CsvImport key={key} snapshot={snapshot} refreshKey={0} open initialDeckId={null}
@@ -117,5 +139,5 @@ function render(scene: 'csv' | 'templates', options: Record<string, unknown> = {
   root.render(<TemplateProbe key={key} focusTest={options.focusTest === true} keepOpener={options.keepOpener === true} readOnly={options.readOnly === true} />);
 }
 
-Object.assign(window, { importTemplatesTest: { render, chooseCsv, releasePlan: () => releasePlan(), actions: [] } });
+Object.assign(window, { importTemplatesTest: { render, chooseCsv, releasePlan: () => releasePlan(), releaseApply: () => releaseApply(), applied, actions: [], imports, importActors } });
 render('templates');

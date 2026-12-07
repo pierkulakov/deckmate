@@ -1,12 +1,13 @@
 // 2026-11-05: the quest engine turns app signals and server facts into quest progress. It owns no timers: the folder
 // facts are re-read on mount, on every workspace refresh (refreshKey), when the window regains focus and when the
 // Level panel opens (the badge calls refreshFacts), so a changed project folder is noticed without polling.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { OnboardingFacts } from '../../src/onboarding-contracts.ts';
 import { questsCompletedBy, type Quest } from './model.ts';
 import { completeQuests, questProgressNow } from './progress.ts';
 import { chapters } from './quests.ts';
 import { emitSignal, onSignal } from './signals.ts';
+import { addWarmupRead, useWarmupRead, WorkspaceWarmup } from '../first-screen-warmup.ts';
 
 /** Trust only a well-formed answer: anything else counts as no news, like a failed request. */
 function parseFacts(payload: unknown): OnboardingFacts | null {
@@ -34,7 +35,7 @@ export function useQuestEngine(projectKey: string, refreshKey: number, onComplet
     report(finished.filter(quest => fresh.has(quest.id)));
   }), []);
 
-  const refreshFacts = useCallback(async (): Promise<void> => {
+  const read = useCallback(async (): Promise<void> => {
     const request = ++requestNumber.current;
     setFactsLoading(true);
     try {
@@ -54,13 +55,20 @@ export function useQuestEngine(projectKey: string, refreshKey: number, onComplet
 
   useEffect(() => () => { requestNumber.current += 1; }, [projectKey]);
 
-  useEffect(() => { void refreshFacts(); }, [refreshFacts, refreshKey]);
+  const queue = useContext(WorkspaceWarmup);
+  const initial = useWarmupRead('onboarding-facts', read, refreshKey, 3);
+  const refreshFacts = useCallback(() => initial.ready() ? read() : initial.load(), [initial, read]);
 
   useEffect(() => {
-    const onFocus = () => { void refreshFacts(); };
+    let cancel: (() => void) | undefined;
+    const onFocus = () => {
+      if (!initial.ready()) return;
+      cancel?.();
+      cancel = addWarmupRead(queue, { key: 'onboarding-focus', priority: 3, run: () => { void refreshFacts(); } });
+    };
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [refreshFacts]);
+    return () => { cancel?.(); window.removeEventListener('focus', onFocus); };
+  }, [initial, queue, refreshFacts]);
 
   return { refreshFacts, factsFailed, factsLoading };
 }

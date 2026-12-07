@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { moveFocus } from '../focus.ts';
 import '../confirm-strip.css';
 
@@ -21,6 +21,7 @@ export function ConfirmStrip({ question, keepLabel, confirmLabel, danger = false
   onConfirm: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
+  const questionId = useId();
   const keepButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef<Element | null>(null);
   const escapeHandler = useRef(onEscape);
@@ -52,9 +53,9 @@ export function ConfirmStrip({ question, keepLabel, confirmLabel, danger = false
       event.stopPropagation();
       onEscape();
     }}>
-    <p className="confirm-strip-question">{question}</p>
+    <p id={questionId} className="confirm-strip-question">{question}</p>
     <div className="confirm-strip-actions">
-      <button ref={keepButton} type="button" className="ui-button button-default button-size-sm confirm-strip-keep" onClick={onKeep}>{keepLabel}</button>
+      <button ref={keepButton} type="button" aria-describedby={questionId} className="ui-button button-default button-size-sm confirm-strip-keep" onClick={onKeep}>{keepLabel}</button>
       <button type="button" className={'ui-button button-outline button-size-sm confirm-strip-confirm' + (danger ? ' is-danger' : '')} onClick={onConfirm}>{confirmLabel}</button>
     </div>
   </section>;

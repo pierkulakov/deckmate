@@ -21,6 +21,7 @@ export const browserFixtures = {
   'open-deck-chrome': 'tests/open-deck-chrome.test.ts',
   'first-use-navigation': 'tests/first-use-navigation.test.ts',
   'initial-load': 'tests/initial-load.test.ts',
+  'opening-budget': 'tests/opening-budget.test.ts',
   'hand-drag-performance': 'tests/hand-drag-performance.test.ts',
   'hero-return': 'tests/hero-return.test.ts',
   'small-dialogs': 'tests/small-dialogs.test.ts',
@@ -47,5 +48,5 @@ export const browserFixtures = {
 
 export type BrowserFixture = keyof typeof browserFixtures;
 // 2026-11-11: standalone browser tests need no fixture entry but still share the serial browser budget.
-export const browserFiles = [...Object.values(browserFixtures), 'tests/card-selection.test.tsx', 'tests/agent-collaboration-ux.test.ts',
+export const browserFiles = [...Object.values(browserFixtures), 'tests/scroll-quiet.test.ts', 'tests/deck-gesture-layout.test.ts', 'tests/card-selection.test.tsx', 'tests/agent-collaboration-ux.test.ts',
   'tests/headless-browser-cleanup.test.ts'];

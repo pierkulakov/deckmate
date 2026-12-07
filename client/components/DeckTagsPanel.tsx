@@ -4,7 +4,7 @@ import type { ProjectTag } from '../../src/project-tags.ts';
 import { TagBadge } from './CardTags.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import '../deck-panels.css';
-import { defineText, locale, useLang, useText } from '../i18n.ts';
+import { defineText, formatNumber, locale, useLang, useText } from '../i18n.ts';
 
 const text = defineText({
   heading: 'Tags', selectByTags: 'Display and select by tags', match: 'Tag match',
@@ -65,7 +65,6 @@ export function DeckTagsPanel({ cards, projectTags = [], pick, active, selectedC
 }) {
   const t = useText(text);
   const lang = useLang();
-  const numberFormat = new Intl.NumberFormat(locale(lang));
   const headingId = useId();
   const purpose = pick.purpose ?? 'show';
   const current = active ? pick : { ...emptyTagPick, mode: pick.mode, purpose };
@@ -84,7 +83,8 @@ export function DeckTagsPanel({ cards, projectTags = [], pick, active, selectedC
       .sort((first, second) => Number(Boolean(second.project)) - Number(Boolean(first.project)) || tagCollator.compare(first.name, second.name));
     return { notTagged, tags };
   }, [cards, projectByName, lang]);
-  const combinable = tagPickSize(current) >= 2;
+  // 2026-11-18: allow Any before combining a tag with Not tagged; All cannot hold both at once.
+  const combinable = rows.tags.length + Number(rows.notTagged > 0) >= 2;
   const matchingCount = cardsMatchingTagPick(cards, current).length;
   const shownCount = tagPickSize(current) > 0 ? matchingCount : cards.length;
   const selectionCount = selectedCount ?? matchingCount;
@@ -92,11 +92,11 @@ export function DeckTagsPanel({ cards, projectTags = [], pick, active, selectedC
 
   function toggleTag(name: string) {
     const tags = current.tags.includes(name) ? current.tags.filter(tag => tag !== name) : [...current.tags, name];
-    onPick({ ...current, tags });
+    onPick({ ...current, tags, notTagged: current.mode === 'and' && tags.length > 0 ? false : current.notTagged });
   }
 
   return <section className="deck-panel deck-tags-panel glass-panel" aria-labelledby={headingId}>
-    <header className="panel-head"><h3 className="panel-title" id={headingId}>{t.heading}</h3><span className="panel-count page-number">{numberFormat.format(rows.tags.length)}</span></header>
+    <header className="panel-head"><h2 className="panel-title" id={headingId}>{t.heading}</h2><span className="panel-count page-number">{formatNumber(rows.tags.length, 0, lang)}</span></header>
     <fieldset className="deck-tags-body" disabled={disabled}>
       <legend className="visually-hidden">{t.selectByTags}</legend>
       <div className="deck-tags-purpose control-segmented" role="group" aria-label={t.purpose}>
@@ -107,23 +107,23 @@ export function DeckTagsPanel({ cards, projectTags = [], pick, active, selectedC
         <span>{t.match}</span>
         {(['and', 'or'] as const).map(mode => <button key={mode} type="button" className="deck-panel-button control" disabled={!combinable}
           aria-pressed={current.mode === mode} title={mode === 'and' ? t.allTags : t.anyTag}
-          onClick={() => onPick({ ...current, mode })}>{mode === 'and' ? t.all : t.any}</button>)}
+          onClick={() => onPick({ ...current, mode, notTagged: mode === 'and' && current.tags.length > 0 ? false : current.notTagged })}>{mode === 'and' ? t.all : t.any}</button>)}
       </div>
       <div className="deck-tags-list">
         {rows.tags.length === 0 && <EmptyState message={cards.length === 0 ? t.noVisibleCards : t.empty} />}
         <button type="button" className="deck-panel-button control is-wide deck-tag-row" aria-pressed={current.notTagged} disabled={rows.notTagged === 0}
-          title={purpose === 'show' ? t.showUntagged : t.selectUntagged} onClick={() => onPick({ ...current, notTagged: !current.notTagged })}>
-          <span className="deck-tag-name">{t.notTagged}</span><span className="deck-tag-count page-number">{numberFormat.format(rows.notTagged)}</span>
+          title={purpose === 'show' ? t.showUntagged : t.selectUntagged} onClick={() => onPick({ ...current, tags: current.mode === 'and' && !current.notTagged ? [] : current.tags, notTagged: !current.notTagged })}>
+          <span className="deck-tag-name">{t.notTagged}</span><span className="deck-tag-count page-number">{formatNumber(rows.notTagged, 0, lang)}</span>
         </button>
         {rows.tags.map(tag => <button key={tag.name} type="button" className={'deck-panel-button control is-wide deck-tag-row' + (tag.project ? ' is-project' : '')}
           aria-pressed={current.tags.includes(tag.name)} title={purpose === 'show' ? t.showTag(tag.name) : t.selectTag(tag.name)} onClick={() => toggleTag(tag.name)}>
           <TagBadge name={tag.name} definition={tag.project} />
-          <span className="deck-tag-count page-number">{numberFormat.format(tag.count)}</span>
+          <span className="deck-tag-count page-number">{formatNumber(tag.count, 0, lang)}</span>
         </button>)}
       </div>
       <div className="deck-tags-summary">
-        <p role="status">{purpose === 'show' ? t.shown(numberFormat.format(shownCount), numberFormat.format(cards.length))
-          : t.selected(numberFormat.format(selectionCount), numberFormat.format(cards.length))}</p>
+        <p role="status">{purpose === 'show' ? t.shown(formatNumber(shownCount, 0, lang), formatNumber(cards.length, 0, lang))
+          : t.selected(formatNumber(selectionCount, 0, lang), formatNumber(cards.length, 0, lang))}</p>
         {canReset && <button type="button" className="deck-tags-reset deck-panel-button control control-ghost"
           onClick={() => onPick({ ...emptyTagPick, mode: current.mode, purpose })}>{t.reset}</button>}
       </div>

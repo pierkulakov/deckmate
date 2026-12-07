@@ -10,10 +10,10 @@ const messages = defineText({
   parentInactive: "The parent is in Archive or Trash.",
   familyCycle: "Nested families and cycles are not allowed.",
 }, {
-  invalidChildKind: "Подкарточкой может быть Task или Doc.",
+  invalidChildKind: "Sub Card может быть только Task или Doc.",
   restoreChildFirst: "Сначала восстановите карточку из архива или удаления.",
   journeyParentMove: "Карточку Journey нельзя переносить к другому Hero отдельно от конвейера.",
-  childHasChildren: "Карточка со своими Sub Cards не может стать подкарточкой.",
+  childHasChildren: "Карточка со своими Sub Cards не может стать Sub Card.",
   invalidParentKind: "Родителем может быть только существующий Hero или Doc.",
   parentInactive: "Родитель находится в архиве или удалён.",
   familyCycle: "Нельзя создать вложенную семью или цикл.",

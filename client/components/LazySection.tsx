@@ -1,10 +1,11 @@
-import { Component, Suspense, type ReactNode } from 'react';
+import { Component, Suspense, useContext, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { defineText, useText } from '../i18n.ts';
-import { useScrollportFitHeight } from '../scrollport-fit.ts';
+import { fitSelf, useScrollportFitHeight } from '../scrollport-fit.ts';
 import { InitialLoadingStarted, LoadingState } from './LoadingState.tsx';
 import { Button } from './ui/button.tsx';
+import { InitialScreenReady, useInitialSection } from '../opening-ready.ts';
 import './lazy-section.css';
 
 const text = defineText({
@@ -19,9 +20,9 @@ const text = defineText({
 
 type Props = { children: ReactNode; mode?: 'page' | 'panel' | 'dialog'; active?: boolean; resetKey?: string; onClose?: () => void; onFailure?: () => void };
 
-const fitPanel = (element: HTMLElement) => element;
+function PanelCommitted() { useInitialSection(useContext(InitialScreenReady), true); return null; }
 function PanelFrame({ children }: { children: ReactNode }) {
-  const frame = useScrollportFitHeight(fitPanel, '--lazy-section-height');
+  const frame = useScrollportFitHeight(fitSelf, '--lazy-section-height');
   return <section ref={frame} className="lazy-section-panel">{children}</section>;
 }
 
@@ -43,9 +44,8 @@ function SectionFailure({ mode, onClose }: Pick<Props, 'mode' | 'onClose'>) {
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose?.(); }}><Dialog.Portal>
     <Dialog.Overlay className="lazy-section-scrim" />
     <Dialog.Content className="lazy-section-dialog-error dialog-panel" aria-describedby={undefined}>
-      <header className="dialog-head"><Dialog.Title className="dialog-title">{t.failed}</Dialog.Title>
-        <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label={t.close}><X size={17} /></Button></Dialog.Close>
-      </header><div className="dialog-body">{message}</div>
+      <DialogHeader title={t.failed}><Dialog.Close asChild><DialogCloseButton aria-label={t.close} /></Dialog.Close></DialogHeader>
+      <div className="dialog-body">{message}</div>
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;
 }
@@ -63,9 +63,9 @@ export class LazySection extends Component<Props, { failed: boolean; resetKey?: 
   render() {
     const { children, mode = 'page', active = true, onClose } = this.props;
     if (this.state.failed && !active) return null;
-    if (this.state.failed) return <SectionFailure mode={mode} onClose={onClose} />;
+    if (this.state.failed) return <><SectionFailure mode={mode} onClose={onClose} />{mode === 'panel' && <PanelCommitted />}</>;
     return <InitialLoadingStarted.Provider value={mode === 'page' ? this.startedAt : undefined}>
-      <Suspense fallback={<SectionLoading active={active} mode={mode} />}>{children}</Suspense>
+      <Suspense fallback={<SectionLoading active={active} mode={mode} />}>{children}{mode === 'panel' && active && <PanelCommitted />}</Suspense>
     </InitialLoadingStarted.Provider>;
   }
 }

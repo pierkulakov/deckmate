@@ -100,10 +100,16 @@ describe('desktop frontend build', () => {
     expect(css).toContain('color-mix(in srgb, var(--danger) 90%, var(--ink))');
   });
 
-  it('reserves diagnostic height and captures the README with room for the covers', async () => {
+  it('reserves footer space, gives diagnostics one bounded scroller and leaves room for README covers', async () => {
     const css = await readFile('client/desktop/start.css', 'utf8');
-    expect(css).toMatch(/\.bar\s*\{[^}]*height:\s*96px/u);
-    expect(css).toMatch(/\.status-copy\s*\{[^}]*max-height:\s*87px;\s*overflow:\s*auto/u);
+    // 2026-11-18: long diagnostics can grow the footer, but scroll within one viewport-bounded region.
+    const footer = css.match(/\.bar\s*\{([^}]*)\}/u)?.[1];
+    expect(footer).toMatch(/(?:^|;)\s*min-height:\s*96px\s*;/u);
+    expect(footer).not.toMatch(/(?:^|;)\s*height:/u);
+    expect(css).toMatch(/\.status-copy\s*\{[^}]*;\s*max-height:\s*40vh;\s*overflow:\s*auto\s*;/u);
+    const diagnostic = css.match(/\.status pre\s*\{([^}]*)\}/u)?.[1];
+    expect(diagnostic).toContain('white-space: pre-wrap');
+    expect(diagnostic).not.toMatch(/(?:^|;)\s*(?:max-height|overflow(?:-[xy])?):/u);
     for (const theme of ['dark', 'light'] as const) {
       const frame = launcherReadmeFrame(theme);
       expect(frame).toMatchObject({ theme, lang: 'en', size: [1280, 820], covers: 'visible' });

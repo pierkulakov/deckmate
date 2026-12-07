@@ -51,6 +51,7 @@ decks:
     icon: flag
     color: "#5e7bd6"
     art: rules
+    journey: release
     description: "Version history, migration notes and deprecations."
   - id: engineering
     space: production
@@ -91,7 +92,7 @@ samples:
     markdown: "Call fn up to attempts times with backoff between tries. Throws the last error after the final attempt; attempts below 1 throws immediately. Public since 2.1."
   - deck: issues
     title: retry() ignores AbortSignal
-    markdown: "retry() keeps retrying after the caller aborts. It should reject on abort and stop further attempts; reproduction and discussion link on the card."
+    markdown: "Steps: Start retry() and abort its signal before all attempts finish.\nExpected: The call rejects and stops further attempts.\nActual: retry() continues retrying.\nEnvironment: Library call with an abort signal.\nVersion: Not recorded."
   - deck: docs
     title: Getting Started
     markdown: "Install the package, create a client with one option and make the first call in under five minutes. Ends with fixes for the three most common setup errors."

@@ -99,8 +99,16 @@ describe.skipIf(!browserPath)('Vision popover dismissal (browser)', () => {
           await until(`document.querySelector('.color-picker-input')?.value === 'aabbcc'`);
         } else if (tool === 'text') {
           const font = await page.evaluate(`[...document.querySelectorAll('.properties-content button[value]')].find(button => button.textContent.trim() === 'Nunito').value`);
+          // 2026-11-18: Radix's deferred close autofocus calls Excalidraw's onClose even after the list
+          // unmounts. Let that cleanup settle before opening the next list, which it would otherwise close.
+          await page.evaluate(`{
+            window.fontPickerClosed = false;
+            document.querySelector('${content}').addEventListener('focusScope.autoFocusOnUnmount', () => {
+              requestAnimationFrame(() => requestAnimationFrame(() => { window.fontPickerClosed = true; }));
+            }, { once: true });
+          }`);
           await click(`.properties-content button[value="${font}"]`);
-          await until(`!document.querySelector('${content}')`);
+          await until(`window.fontPickerClosed && !document.querySelector('${content}')`);
           await click(trigger);
           await until(`Boolean(document.querySelector('.properties-content button[value="${font}"].dropdown-menu-item--selected'))`);
           // 2026-11-14: keep the selected font in the results; Excalidraw 0.18.1 updates its parent during render otherwise.

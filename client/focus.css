@@ -29,10 +29,19 @@
 
 :is(.button-primary, .button-default, .card-edit-save) { --focus-ink: var(--violet-fill-ink); }
 :is(.button-default.destructive, .button-default.is-danger) { --focus-ink: var(--danger-fill-ink); }
+/* 2026-11-18: dark primary hover swaps the fill and its readable ink together. Do not interpolate between
+   opposite-contrast faces while the Tab edge is visible. */
+@media (hover: hover) {
+  :root.dark[data-tab-focus] :is(.button-default:not(.destructive, .action-mint), .button-primary):hover:focus-visible:not(:disabled, [aria-disabled="true"]) {
+    --focus-ink: currentColor;
+    --control-hover-duration: 0ms;
+  }
+}
 :is(.card-preview-material-band, .deck-card-metric, .deck-card-settings) { --focus-ink: var(--card-metal-ink); }
 :is(.card-preview-parent, .card-family-trigger) { --focus-ink: var(--hero-ink); }
 .card-draft-banner-actions { --focus-ink: var(--draft-banner-ink); }
 
 @media (forced-colors: active) {
-  :root[data-tab-focus] { --focus: Highlight; --focus-ink: Highlight; }
+  :root[data-tab-focus] { --focus: Highlight; }
+  :root[data-tab-focus] :focus-visible { outline-color: Highlight; }
 }

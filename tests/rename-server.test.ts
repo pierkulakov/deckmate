@@ -220,7 +220,7 @@ it('normalizes old actors without rewriting journals and appends to the existing
   const next = await readActivity(root, 'audio', 1, first.nextCursor!);
   expect(next.events[0]).toMatchObject({ actor: 'Deckmate', at: '2026-11-05T12:00:01.000Z' });
   expect(next.nextCursor).toBeNull();
-  expect((await readCardActivity(root, 'card:sample')).created?.actor).toBe('Deckmate');
+  expect((await readCardActivity(root, 'card:sample')).events.map(event => event.actor)).toEqual(['Deckmate', 'Deckmate']);
   const appended = eventAt(3);
   await appendActivity(root, appended, 'en');
   expect((await readActivity(root, 'audio')).events.map(event => event.actor)).toEqual(['Deckmate', 'Deckmate', 'Deckmate']);

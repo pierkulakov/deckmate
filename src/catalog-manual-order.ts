@@ -4,8 +4,16 @@ import { defaultLang, defineText, type Lang } from './i18n.ts';
 const text = defineText({ duplicateCards: 'Duplicate Cards in the manual order.', zoneNotFound: 'Zone not found in this Deck.' },
   { duplicateCards: 'Повторяющиеся карточки в ручном порядке.', zoneNotFound: 'Зона не найдена в этой колоде.' });
 
-const titleCollator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 const priorityValues = { low: 1, medium: 2, high: 3 } as const;
+
+// 2026-11-27: building a collator loads collation data, which the board paid while evaluating its startup bundle;
+// the first comparison builds it instead.
+let titleCollator: Intl.Collator | undefined;
+/** Card and tag titles compare numerically and without case or accents, in the same order on the client and server. */
+export function compareTitles(first: string, second: string): number {
+  titleCollator ??= new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+  return titleCollator.compare(first, second);
+}
 
 function creationValue(card: CatalogCard): number | null {
   if (!card.createdAt) return null;
@@ -40,7 +48,7 @@ export function compareManualFallback(first: CatalogCard, second: CatalogCard): 
     if (secondCreated === null) return -1;
     return firstCreated - secondCreated;
   }
-  return titleCollator.compare(first.title, second.title) || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0);
+  return compareTitles(first.title, second.title) || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0);
 }
 
 /**

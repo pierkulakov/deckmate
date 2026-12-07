@@ -2,17 +2,17 @@
    dialog-panel/dialog-head/dialog-body/dialog-foot and the fields are the shared hairline fields (.control-field).
    The panel stays anchored under the top-bar “+”, so only position, the saved state and the notes live here. */
 
-.quick-capture-trigger.ui-button { width: var(--control-target-touch, 44px); height: var(--control-target-touch, 44px); color: var(--ink); }
+.quick-capture-trigger.ui-button { color: var(--ink); }
 @media (hover: hover) { .quick-capture-trigger.ui-button:hover:not(:disabled) { background: var(--hover); } }
 
 /* The width matches the Create space popover (380px, 12px gutters); the entrance is the popover slide from its anchor. */
 .quick-capture-panel { position: fixed; top: calc(var(--topbar-height, 52px) + var(--space-2)); right: 12px; z-index: 60; display: flex; flex-direction: column;
   width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - var(--topbar-height, 52px) - var(--space-2) - var(--space-3)); overflow: hidden;
   scrollbar-width: thin; animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); transform-origin: top right; }
+.quick-capture-panel[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
 
-.quick-capture-close.ui-button { flex-shrink: 0; width: 32px; height: 32px; }
 .quick-capture-body { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.quick-capture-caption { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; text-wrap: pretty; }
+.quick-capture-caption { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); text-wrap: pretty; }
 
 .quick-capture-form { display: flex; flex-direction: column; min-height: 0; }
 .quick-capture-form > .dialog-foot { flex: 0 0 auto; }
@@ -28,23 +28,26 @@
 .quick-capture-warning p { margin: 4px 0 8px; }
 .quick-capture-warning .ui-button { max-width: 100%; white-space: normal; }
 .quick-capture-warning .ui-button[aria-disabled="true"] { opacity: .55; cursor: wait; }
-.quick-capture-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; text-wrap: pretty; }
+.quick-capture-note { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; text-wrap: pretty; }
 .quick-capture-note > .spin { vertical-align: -2px; margin-right: 4px; }
 .quick-capture-missing { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .quick-capture-missing .quick-capture-field { width: 100%; }
 .quick-capture-missing select { width: 100%; min-width: 0; }
 
 /* dialog-foot pushes the save action to the end; the keyboard hint keeps its place at the start of the row. */
-.quick-capture-hint { margin-inline-end: auto; color: var(--muted); font-size: 12px; line-height: 16px; }
+.quick-capture-hint { margin-inline-end: auto; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 
-.quick-capture-saved { display: flex; align-items: center; gap: 10px; }
+.quick-capture-saved { display: flex; align-items: flex-start; gap: var(--space-2); }
 .quick-capture-saved-mark { display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--link-ink); }
 .quick-capture-saved-text { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .quick-capture-saved-text > strong { color: var(--ink); font-size: 13px; }
+.quick-capture-saved-text > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) { .quick-capture-panel { animation: none; } }
 @media (pointer: coarse) {
-  .quick-capture-close.ui-button { width: var(--control-target-touch, 44px); height: var(--control-target-touch, 44px); }
   .quick-capture-field > .control-field { min-height: var(--control-target-touch, 44px); }
   .quick-capture-footer .ui-button, .quick-capture-missing .ui-button { min-height: var(--control-target-touch, 44px); }
 }
+/* 2026-12-07: a touch screen without a hovering pointer has no Enter, Ctrl or Esc to learn, and above the on-screen
+   keyboard the hint took a line the fields need. A tablet with a keyboard and trackpad reports hover and keeps it. */
+@media (pointer: coarse) and (hover: none) { .quick-capture-hint { display: none; } }

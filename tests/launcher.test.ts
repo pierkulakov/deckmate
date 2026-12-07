@@ -63,6 +63,16 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     expect(await text('.ownership')).toContain('Markdown');
     expect(await text('.template-help')).toContain('всегда создаётся демо');
   });
+  it('distinguishes a failed initial read from an empty project list and retries it', async () => {
+    await render({ delayState: true }, false);
+    await evaluate(`window.launcherTest.resolve('getState', {ok:false,code:'load-failed',message:'offline'})`);
+    await until(ready);
+    expect(await evaluate(`!document.querySelector('.list-error').hidden && document.querySelector('#welcome').hidden && document.querySelector('#recent').hidden && !document.querySelector('#open-folder').disabled`)).toBe(true);
+    await evaluate(`window.launcherTest.releaseState()`);
+    await click('.list-error button');
+    await until(`!document.querySelector('.list-error') && !document.querySelector('#recent').hidden`);
+    expect((await calls('getState')).length).toBe(2);
+  });
   it('keeps the dev mock on the native snapshot contract for state and every list mutation', async () => {
     await render({ demo: true });
     const results = await evaluate(`(async () => {
@@ -134,6 +144,8 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
   });
   it('confirms before writing, sends only {folder}, and supports Back, cancellation and failed dialogs', async () => {
     await render(); await click('#create-project'); await until(`!document.querySelector('#create-panel').hidden`);
+    expect(await text('#create-project')).toContain('Change folder');
+    expect(await evaluate(`document.querySelectorAll('.button-primary:not([hidden])').length`)).toBe(1);
     expect(await calls('createProject')).toEqual([]);
     await click('#create-back'); await until(`document.querySelector('#create-panel').hidden`);
     expect(await active()).toBe('create-project');
@@ -195,7 +207,7 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
       await click(selector); await status('error');
       expect(await text('#status-text')).toBe(lang === 'en'
         ? 'The workspace holds up to 30 projects. Remove one to add another.'
-        : 'В пространстве может быть до 30 проектов. Уберите один, чтобы добавить другой.');
+        : 'В рабочем пространстве может быть до 30 проектов. Уберите один, чтобы добавить другой.');
       expect(await text('#status-technical')).toBe('native limit');
       expect(await evaluate(`document.querySelector('#status-retry').hidden`)).toBe(true);
       expect(await calls('openProject')).toEqual([]);

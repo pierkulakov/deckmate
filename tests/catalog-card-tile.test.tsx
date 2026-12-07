@@ -6,6 +6,7 @@ import { CardFamilyPanel } from '../client/components/CardFamily.tsx';
 import { buildCatalogLookups } from '../client/catalog-lookups.ts';
 import { setLang } from '../client/i18n.ts';
 import { EffortIcon } from '../client/components/EffortIcon.tsx';
+import { CardIndicators } from '../client/components/CardIndicators.tsx';
 
 vi.hoisted(() => {
   vi.stubGlobal('document', { documentElement: { lang: '' }, cookie: '' });
@@ -32,6 +33,19 @@ function renderTile(overrides: Partial<CatalogCard> = {}, calendarDay?: string, 
   return renderToStaticMarkup(<CatalogCardTile card={card} lookups={buildCatalogLookups([card])} members={[]}
     handPositions={handPositions} calendarDay={calendarDay} selected={false} checked={false} selectionActive={false} disabled={false} onOpen={noop} onToggle={noop} onFamilyOpen={noop} />);
 }
+
+it('names the number of open dependencies in Russian for each plural form', () => {
+  setLang('ru');
+  const base: CatalogCard = { id: 'target', kind: 'task', title: 'Target', path: 'target.md', version: null, state: 'not-started', owner: null,
+    markdown: '', sourceHash: 'hash', range: null, deckId: 'deck', trackIds: [], parentId: null };
+  for (const [count, label] of [[0, 'незакрытых зависимостей'], [1, 'незакрытая зависимость'], [2, 'незакрытые зависимости'], [5, 'незакрытых зависимостей']] as const) {
+    const dependencies = Array.from({ length: 5 }, (_, index) => ({ ...base, id: `dep${index}`, state: index < count ? 'not-started' as const : 'done' as const }));
+    const card = { ...base, dependsOn: dependencies.map(dependency => dependency.id) };
+    const html = renderToStaticMarkup(<CardIndicators card={card} lookups={buildCatalogLookups([card, ...dependencies])} members={[]} variant="table" />);
+    expect(html).toContain(`(${count} ${label})`);
+  }
+});
+
 
 it('exposes selection mode on the tile checkbox without changing its checked state', () => {
   const card: CatalogCard = { id: 'card:selection', kind: 'task', title: 'Selectable', path: 'cards/selection.md', version: null,
@@ -297,7 +311,7 @@ it('shows a known parent in the gold affiliation strip without putting it inside
   const noop = () => {};
   const html = renderToStaticMarkup(<CatalogCardTile card={child} lookups={buildCatalogLookups([hero, child])} members={[]}
     selected={false} checked={false} selectionActive={false} disabled={false} onOpen={noop} onToggle={noop} onFamilyOpen={noop} />);
-  expect(html).toMatch(/class="card-family-trigger"[^>]*>.*<span class="card-family-trigger-label"><span>Combat Arena<\/span><\/span><\/button>/);
+  expect(html).toMatch(/class="card-family-trigger"[^>]*>.*<span class="card-family-trigger-label"><span title="Combat Arena">Combat Arena<\/span><\/span><\/button>/);
   expect(html).toContain('class="deck-card-title">Create Room Art Assets</span>');
 });
 

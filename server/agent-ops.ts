@@ -35,6 +35,13 @@ import { cardStates, cardStateWords, readCardState } from '../src/format-vocabul
 import { markdownParser } from '../src/markdown-model.ts';
 import { decisionAnswerText, parseDecisionTarget } from '../src/open-questions.ts';
 import { decisionTargetRange } from './decision-target.ts';
+import { defineText, serverText } from './i18n.ts';
+
+const messages = defineText({
+  cardNotFound: 'Card not found. Pass a card ID or c-ref from show/find.',
+}, {
+  cardNotFound: 'Карточка не найдена. Укажите ID карточки или c-ref из show/find.',
+});
 
 export interface AgentProject {
   config: ServerConfig;
@@ -117,7 +124,7 @@ function cardHead(catalog: CatalogView, card: CatalogCard): AgentCardHead {
 
 function resolveCard(catalog: CatalogView, reference: string): CatalogCard {
   const card = resolveReference(catalog.cards, 'c', reference);
-  if (!card) throw new Error('Card not found. Pass a card ID or c-ref from show/find.');
+  if (!card) throw new Error(serverText(messages).cardNotFound);
   return card;
 }
 

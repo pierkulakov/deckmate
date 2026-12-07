@@ -9,14 +9,18 @@ import { fetchCardAttachments, formatAttachmentSize } from '../attachments.ts';
 import { parseEditorMarkdown, toggleEditorChecklist } from '../editor-checklists.ts';
 import { Markdown } from './Markdown.tsx';
 import { EditorCommandMenu, type EditorCommandHandle } from './EditorCommandMenu.tsx';
+import { cardFocusPortal } from './CardFocusMode.tsx';
 import { defineText, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { primaryModifierPressed } from '../shortcut-format.ts';
 import { Keys } from './Keys.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
+import '../card-editor.css';
 
 const text = defineText({
   commandHintStart: 'Type ',
   commandHintEnd: ' to see commands.',
+  titleHint: 'Enter a title on the first line.',
   edit: 'Edit',
   preview: 'Preview',
   cancel: 'Cancel',
@@ -28,8 +32,9 @@ const text = defineText({
   retry: 'Try again',
   attachmentMissing: 'File missing',
 }, {
-  commandHintStart: 'Нажмите ',
+  commandHintStart: 'Введите ',
   commandHintEnd: ' — появятся команды.',
+  titleHint: 'Введите название в первой строке.',
   edit: 'Правка',
   preview: 'Предпросмотр',
   cancel: 'Отмена',
@@ -60,7 +65,7 @@ export function splitDraft(text: string, originalMarkdown?: string): { title: st
 // Cards and Journey steps share the same text editor:
 // hint row, one monospace Markdown box with the «/», «$», «#», «@» menus, footer Preview · Cancel Esc · Save Ctrl+Enter.
 export function CardEditForm({ draft, onDraftChange, catalog, source, path, cardId, writable, busy, saving = false, blocked = false,
-  saveLabel, textLabel, maxLength, hintActions, notice, cancelButton = true, confirmStrip, footerTarget, children, onSave, onCancel }: {
+  saveLabel, textLabel, comparisonLabel, maxLength, hintActions, notice, cancelButton = true, confirmStrip, footerTarget, children, onSave, onCancel }: {
   draft: string;
   onDraftChange: (value: string) => void;
   catalog: CatalogView;
@@ -76,6 +81,7 @@ export function CardEditForm({ draft, onDraftChange, catalog, source, path, card
   blocked?: boolean;
   saveLabel?: string;
   textLabel?: string;
+  comparisonLabel?: string;
   maxLength?: number;
   hintActions?: ReactNode;
   notice?: string;
@@ -95,8 +101,15 @@ export function CardEditForm({ draft, onDraftChange, catalog, source, path, card
   const formRef = useRef<HTMLFormElement>(null);
   const formId = useId();
   const editorRef = useRef<EditorCommandHandle>(null);
-  useTextFitsCard(formRef, draft, preview);
+  useTextFitsCard(formRef, preview, Boolean(comparisonLabel));
+  useFocusedTextInView(formRef, Boolean(comparisonLabel));
   const parts = splitDraft(draft);
+  // 2026-11-22: an untouched form states the rule once in its hint; the missing-title message is for text that
+  // has no first line yet, so opening the form does not start with a complaint.
+  const titleMissing = draft.trim() !== '' && !parts.title;
+  const hintId = `${formId}-commands`;
+  const titleHintId = `${formId}-title`;
+  const fieldId = `${formId}-text`;
   const textDisabled = !writable || busy || Boolean(confirmStrip);
   // The strip replaces the footer, so the button focus came from is gone; after Keep the edit continues in the text box.
   const asked = useRef(false);
@@ -120,18 +133,21 @@ export function CardEditForm({ draft, onDraftChange, catalog, source, path, card
       <button type="submit" form={formId} className="card-edit-save" disabled={!writable || busy || blocked || !parts.title}>{saving ? <><LoaderCircle size={14} className="spin" aria-hidden="true" /><span className="visually-hidden">{resolvedSaveLabel}</span></> : resolvedSaveLabel}</button></span>
   </footer>;
   return <form id={formId} ref={formRef} className="card-edit" data-local-escape onKeyDown={handleKeyDown} onSubmit={event => { event.preventDefault(); onSave(); }}>
-    <div className="card-edit-hint-row"><div className="card-edit-hints"><span className="card-edit-hint">{t.commandHintStart}<Keys combo={{ key: '/' }} /> <Keys combo={{ key: 'Enter' }} />{t.commandHintEnd}</span>
+    <div className="card-edit-hint-row"><div className="card-edit-hints"><span id={hintId} className="card-edit-hint">{t.commandHintStart}<Keys combo={{ key: '/' }} />{t.commandHintEnd}</span>
       {cardId && path && <AttachmentInsertMenu key={`${source}:${cardId}`} source={source} cardId={cardId} disabled={textDisabled || preview}
         onInsert={attachment => editorRef.current?.insert(attachmentMarkdown(path, attachment))} onFocusText={() => editorRef.current?.focus()} />}
     </div>{hintActions}</div>
     {children}
-    <div className="card-edit-box">
+    {!preview && comparisonLabel && <label className="card-edit-draft-label" htmlFor={fieldId}>{comparisonLabel}</label>}
+    {titleMissing && <p id={titleHintId} className="card-edit-title-hint" role="status">{t.titleHint}</p>}
+    <div className={'card-edit-box' + (preview ? ' is-preview' : '')}>
       {preview ? <div className="card-edit-preview"><h2 className="card-preview-title">{parts.title}</h2><Markdown tree={parseEditorMarkdown(parts.markdown)} rawMarkdown={parts.markdown} projectTags={catalog.projectTags} source={source} path={path} members={catalog.members} showChecklistCount cards={catalog.cards}
         taskToggleDisabled={textDisabled} onTaskToggle={(offset, checked) => {
           const updated = toggleEditorChecklist(parts.markdown, offset, checked);
           if (updated !== null) onDraftChange(draft.slice(0, draft.length - parts.markdown.length) + updated);
         }} /></div>
-        : <EditorCommandMenu ref={editorRef} value={draft} onChange={onDraftChange} catalog={catalog} disabled={textDisabled} label={textLabel} maxLength={maxLength} />}
+        : <EditorCommandMenu ref={editorRef} id={fieldId} value={draft} onChange={onDraftChange} catalog={catalog} disabled={textDisabled} label={comparisonLabel ?? textLabel}
+          describedBy={titleMissing ? `${titleHintId} ${hintId}` : hintId} invalid={titleMissing} maxLength={maxLength} />}
     </div>
     {notice && <p className="card-content-notice" role="status">{notice}</p>}
     {footerTarget ? createPortal(footer, footerTarget) : footer}
@@ -148,6 +164,7 @@ function AttachmentInsertMenu({ source, cardId, disabled, onInsert, onFocusText 
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const restoreTextFocus = useRef(true);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const visible = open && !disabled;
   useEffect(() => {
     if (!visible) return;
@@ -165,14 +182,15 @@ function AttachmentInsertMenu({ source, cardId, disabled, onInsert, onFocusText 
     if (next) { setFiles(null); setFailed(false); restoreTextFocus.current = true; }
     setOpen(next);
   }}>
-    <DropdownMenu.Trigger asChild><button type="button" className="card-edit-link card-edit-insert" disabled={disabled} title={t.insertAttachment}>
+    <DropdownMenu.Trigger asChild><button ref={triggerRef} type="button" className="card-edit-link card-edit-insert" disabled={disabled} title={t.insertAttachment}>
       <Paperclip size={14} aria-hidden="true" />{t.insertAttachment}
     </button></DropdownMenu.Trigger>
-    <DropdownMenu.Portal><DropdownMenu.Content className="dropdown card-edit-attachments" align="start" sideOffset={6} collisionPadding={12}
+    {/* 2026-11-26: one container for the menu's whole life, so a closing menu fades where it stood instead of being moved. */}
+    <DropdownMenu.Portal container={cardFocusPortal(triggerRef.current)}><HeldWhileClosing open={visible} onCloseAutoFocus={event => { event.preventDefault(); if (restoreTextFocus.current) onFocusText(); }}>
+    <DropdownMenu.Content className="dropdown card-edit-attachments" align="start" sideOffset={6} collisionPadding={12}
       aria-label={t.insertAttachment} onKeyDown={event => event.stopPropagation()}
       onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); setOpen(false); }}
-      onInteractOutside={() => { restoreTextFocus.current = false; }}
-      onCloseAutoFocus={event => { event.preventDefault(); if (restoreTextFocus.current) onFocusText(); }}>
+      onInteractOutside={() => { restoreTextFocus.current = false; }}>
       <DropdownMenu.Label className="dropdown-label">{t.insertAttachment}</DropdownMenu.Label>
       {failed ? <><p className="card-edit-attachments-status" role="alert">{t.attachmentsFailed}</p>
         <DropdownMenu.Item className="dropdown-item" onSelect={event => { event.preventDefault(); setAttempt(value => value + 1); }}>{t.retry}</DropdownMenu.Item></>
@@ -185,18 +203,44 @@ function AttachmentInsertMenu({ source, cardId, disabled, onInsert, onFocusText 
               <span className="card-edit-attachment-meta">{attachment.mime} · {formatAttachmentSize(attachment.bytes)}{attachment.missing && ` · ${t.attachmentMissing}`}</span></span>
           </DropdownMenu.Item>)}
         </>}
-    </DropdownMenu.Content></DropdownMenu.Portal>
+    </DropdownMenu.Content></HeldWhileClosing></DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }
 
 const minimumTextHeight = 144;
 
 /**
+ * 2026-12-07: the conflict notice opens above the field being typed in; in a low window it pushed the field and its caret
+ * below the edge of the card's scroll area. A focused field comes back into view when the comparison starts.
+ */
+function useFocusedTextInView(formRef: RefObject<HTMLFormElement | null>, comparing: boolean) {
+  useLayoutEffect(() => {
+    const text = formRef.current?.querySelector<HTMLTextAreaElement>('.card-edit-text');
+    if (comparing && text && document.activeElement === text) text.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [formRef, comparing]);
+}
+
+/**
+ * 2026-12-07: the box around the text shrinks with the card while the text keeps a minimum height. In a low window the
+ * last lines of the text then stood below the border of the box, and the card's scroll area did not overflow by as much.
+ * A box that scrolls its own content (New Card) is not measured: there the text is meant to be taller than the box.
+ */
+function spillFromBox(text: HTMLTextAreaElement): number {
+  const box = text.parentElement;
+  if (!box) return 0;
+  const style = getComputedStyle(box);
+  if (style.overflowY !== 'visible') return 0;
+  const spill = text.offsetHeight - (box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+  // Whole-pixel rounding of the two heights can differ by one.
+  return spill > 1 ? spill : 0;
+}
+
+/**
  * The text box grows with the text until the card meets the bottom of its own scroll area (the card preview), then
  * scrolls inside, so Save, the tags and the Effort/Priority strip stay in view (2026-11-05).
  * Without a scroll area of its own inside the page (narrow screens, New Card at the page end) the box simply grows.
  */
-function useTextFitsCard(formRef: RefObject<HTMLFormElement | null>, draft: string, preview: boolean) {
+function useTextFitsCard(formRef: RefObject<HTMLFormElement | null>, preview: boolean, comparing: boolean) {
   const fit = useCallback(() => {
     const form = formRef.current;
     const text = form?.querySelector<HTMLTextAreaElement>('.card-edit-text');
@@ -205,15 +249,17 @@ function useTextFitsCard(formRef: RefObject<HTMLFormElement | null>, draft: stri
     text.style.maxHeight = '';
     text.style.minHeight = '';
     if (!scroller) return;
-    const excess = scroller.scrollHeight - scroller.clientHeight;
+    const excess = Math.max(scroller.scrollHeight - scroller.clientHeight, spillFromBox(text));
     if (excess > 0) {
-      // 2026-11-10: status text and wrapped card chrome can leave less than 144px; keep Save inside the scrollport.
-      const height = Math.max(0, text.offsetHeight - excess);
+      // 2026-11-18: while comparing, scroll the sheet rather than taking the last editable lines away.
+      const height = Math.max(comparing ? minimumTextHeight : 0, text.offsetHeight - excess);
       text.style.minHeight = `${Math.min(minimumTextHeight, height)}px`;
       text.style.maxHeight = `${height}px`;
     }
-  }, [formRef]);
-  useLayoutEffect(fit, [fit, draft, preview]);
+  }, [formRef, comparing]);
+  // 2026-11-26: field-sizing handles typing within a line. Refit on an actual size change rather than
+  // dropping the cap and forcing a layout for every character.
+  useLayoutEffect(fit, [fit, preview]);
   useEffect(() => {
     const form = formRef.current;
     if (!form) return;
@@ -227,12 +273,14 @@ function useTextFitsCard(formRef: RefObject<HTMLFormElement | null>, draft: stri
     const scroller = form.closest('.card-preview-panels') ?? cardScroller(form);
     if (scroller) observer.observe(scroller);
     observer.observe(form);
+    const text = form.querySelector('.card-edit-text');
+    if (text) observer.observe(text);
     window.addEventListener('resize', schedule);
     return () => {
       observer.disconnect(); cancelAnimationFrame(frame);
       window.removeEventListener('resize', schedule);
     };
-  }, [fit, formRef]);
+  }, [fit, formRef, preview]);
 }
 
 /** The nearest scrolling ancestor below the page itself. */

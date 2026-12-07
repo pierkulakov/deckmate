@@ -49,7 +49,7 @@ it('switches tooltip dates and wording without changing card data', () => {
   setLang('ru');
   const russian = renderCard(value);
   expect(russian).toContain('aria-label="Свойства карточки"');
-  expect(russian).toContain('Срок: 06.11.2026 · 1 рабочих дней');
+  expect(russian).toContain('Срок: 06.11.2026 · 1 рабочий день');
   expect(russian).toContain('Milestone: Релиз · 30.11.2026 · карточек: 1 · принято 0');
   expect(value).toEqual(original);
 });

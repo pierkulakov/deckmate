@@ -6,11 +6,11 @@ export function rgbOf(hex: string): Rgb {
   return hex.slice(1).match(/../g)!.map(channel => Number.parseInt(channel, 16));
 }
 
+/** Decodes one 0–1 sRGB channel to linear light; the shared first step of WCAG luminance and OKLab conversion (2026-11-16). */
+export const toLinear = (value: number) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+
 function luminance(color: Rgb): number {
-  return color.map(channel => {
-    const value = channel / 255;
-    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
-  }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+  return color.map(channel => toLinear(channel / 255)).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
 }
 
 export function contrastRatio(first: Rgb, second: Rgb): number {

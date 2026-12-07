@@ -8,8 +8,8 @@ Use it when planning cards for that area to turn its requirements into verifiabl
 - Use 5–8, 5–7, 4–6, 4–6, and 3–4 lines per section, respectively; keep the entire file within 35 lines.
 - Put one verifiable rule or question on each line. Omit generic praise and domain history.
 - In "Requirements", cover readability, visual consistency with rules, budgets, and the area's responsibility boundaries.
-- Establish scale, entity counts, camera, target frame time, and acceptance criteria before proposing a solution.
-- In "References", name the game and behavior to observe; link each line to GDC, the developer, or an analysis.
+- Establish scale, entity counts, camera, target frame time, and acceptance criteria before proposing a solution; for software, establish data volumes, load, p95 latency budgets, and SLOs instead of camera and frame time.
+- In "References", name the game and behavior to observe; link each line to GDC, the developer, or an analysis. For software, link each line to a standard, platform documentation, or a published postmortem.
 - Do not add unsourced lines. Prefer primary sources and do not attribute an analyst's conclusions to the developer.
 - Describe observable defects in "Warning signs" and tie "How to verify" to measurements and a demonstration to a person.
 - Do not copy project-specific facts, limits, or paths into a lens: they become stale and replace research.

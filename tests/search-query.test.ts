@@ -182,6 +182,26 @@ describe('search query compatibility', () => {
     ]);
   });
 
+  it('distinguishes unknown finite values from empty intersections without changing match semantics', () => {
+    const catalog = fixture();
+    const query = 'deck:missing state:опечатка !due:never';
+    const result = runSearch(catalog, query);
+    expect(result.total).toBe(0);
+    expect(result.invalidFilters?.map(({ token }) => token.raw)).toEqual(['state:опечатка', '!due:never']);
+    expect(result.invalidFilters?.[0].examples).toContain('started');
+    expect(runSearch(catalog, 'state:done kind:hero')).toMatchObject({ total: 0 });
+    expect(runSearch(catalog, 'state:done kind:hero').invalidFilters).toBeUndefined();
+    expectCards(catalog, 'deck:Au !state:опечатка', ['b', 'a']);
+    for (const token of ['kind:oops', 'effort:oops', 'priority:oops', 'hand:oops']) {
+      expect(runSearch(catalog, token).invalidFilters?.[0].token.raw).toBe(token);
+    }
+  });
+
+  it('removes only the faulty filter without rewriting whitespace inside a quoted term', () => {
+    const raw = '#"two  words" state:опечатка "two  more"';
+    expect(withoutToken(raw, parseSearch(raw)[1])).toBe('#"two  words" "two  more"');
+  });
+
   it('R20 resolves exact members before partial owner matches, including aliases and Unicode', () => {
     const catalog = fixture([
       card('al', { owner: 'Alex' }), card('alias', { owner: 'АЛЕКС' }),

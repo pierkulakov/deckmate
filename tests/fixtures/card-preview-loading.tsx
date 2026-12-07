@@ -22,7 +22,7 @@ const catalog: CatalogView = { rootIdentity: 'loading-test', cards, documents: [
   members: [{ id: 'maya', label: 'Maya', kind: 'human', aliases: [] }], runs: [], milestones: [] };
 const snapshot = { projectName: 'Loading', source: 'sandbox', writable: true, editMode: 'direct', token: 'test', iteration: { number: 1, goal: '', start: '' } } as const;
 const api = {
-  delay: 180, fail: false, revision: 0, startedAt: 0, finishedAt: 0, completed: 0, requests: [] as string[], saves: [] as unknown[],
+  delay: 180, fail: false, revision: 0, bodyNote: '', startedAt: 0, finishedAt: 0, completed: 0, requests: [] as string[], saves: [] as unknown[],
   select: (_index: number) => {}, refresh: () => {}, focus: () => {},
 };
 window.fetch = async input => {
@@ -32,7 +32,7 @@ window.fetch = async input => {
     const card = cards.find(card => card.id === url.searchParams.get('cardId'))!;
     api.requests.push(card.id);
     api.startedAt = performance.now();
-    const result = { cardId: card.id, title: `File ${card.title}`, markdown: `File body ${card.title}\r\n`, sourceHash: `${card.sourceHash}-${api.revision}` };
+    const result = { cardId: card.id, title: `File ${card.title}`, markdown: `File body ${card.title}${api.bodyNote}\r\n`, sourceHash: `${card.sourceHash}-${api.revision}` };
     await new Promise(resolve => setTimeout(resolve, api.delay));
     // 2026-11-10: let abandoned responses settle too, so navigation tests exercise the component's stale-result guard.
     api.completed++;

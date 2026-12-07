@@ -73,6 +73,10 @@ function EntranceProbe() {
     <button id="hide" onClick={() => setOpen(false)}>Hide</button>
     {open && <div ref={prepareEntrance} id="entrance-root" style={{ position: 'absolute', left: 100, top: 100 }}>
       <div id="entrance-target" style={{ font: '24px "Motion probe font"', animation: 'dialog-drop var(--motion-spring-firm) var(--ease-spring-firm)' }}>Motion 0123456789</div>
+      {new URLSearchParams(location.search).has('images') && <div style={{ overflow: 'hidden', height: 20 }}>
+        {['visible', 'clipped'].map(id => <img key={id} data-probe-image={id} width="12" height="12" alt="" style={{ display: 'block', marginTop: id === 'clipped' ? 30 : 0 }}
+          src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'/%3E" />)}
+      </div>}
     </div>}
   </>;
 }

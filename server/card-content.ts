@@ -4,12 +4,12 @@ import { isMechanicPath, parseDocument } from '../src/markdown.ts';
 import { markdownParser } from '../src/markdown-model.ts';
 import type { ByteRange, ParsedDocument } from '../src/contracts.ts';
 import type { CardContent, CatalogEdit } from '../src/catalog-contracts.ts';
-import { editNativeCardContent, nativeCardPath, patchManagedMarkdown, readNativeCard, readProjectMarkdown, replaceProjectMarkdown } from './native-cards.ts';
+import { editNativeCardContent, nativeCardPath, patchManagedMarkdown, readNativeCard, readProjectMarkdown, replacementBody, replaceProjectMarkdown } from './native-cards.ts';
 import { canonicalDataPath } from '../src/brand-compat.ts';
 import { cardStateMarkWords } from '../src/format-vocabulary.ts';
 
 const messages = defineText({
-  catalogProtected: 'The workspace catalog (tasks/deckmate.md) is managed through Deck and Track settings, not the text editor.',
+  catalogProtected: 'The project catalog (tasks/deckmate.md) is managed through Deck and Track settings, not the text editor.',
   iterationBoardProtected: 'Tools/board.py rebuilds the iteration board (tasks/iteration-board.md) from slices; edit the slices in mechanic files.',
   journeyDocumentProtected: 'Journey templates (tasks/journeys/…) contain workflow metadata; edit them through the Journey.',
   duplicateHero: (filename: string, number: string) => `Duplicate Hero number ${filename}#${number}`,
@@ -34,7 +34,7 @@ const messages = defineText({
   reportHeadings: "Legacy report headings must use #### or deeper so the report stays inside the card.",
   reportBoundary: "The report would change the card boundary or existing bytes. Check headings, code fences and line endings.",
 }, {
-  catalogProtected: 'Каталог рабочих пространств (tasks/deckmate.md) управляется настройками колод и треков, а не текстовым редактором.',
+  catalogProtected: 'Каталог проекта (tasks/deckmate.md) управляется настройками колод и треков, а не текстовым редактором.',
   iterationBoardProtected: 'Доска итераций (tasks/iteration-board.md) пересобирается Tools/board.py из срезов; меняйте срезы в файлах механик.',
   journeyDocumentProtected: 'Journey-шаблоны (tasks/journeys/…) — метаданные конвейера, а не обычный документ; изменяйте их через конвейер.',
   duplicateHero: (filename: string, number: string) => `Повтор номера эпика ${filename}#${number}`,
@@ -388,6 +388,11 @@ function patchDocument(relative: string, bytes: Buffer, title: string, markdown:
   const newline = fileNewline(parseBomText(bytes));
   const body = replacementBody(bytes, layout.bodyRange, markdown, newline, preserveBodyNewlines);
   if (title === layout.title && markdown === bytes.subarray(layout.bodyRange.start).toString('utf8')) return bytes;
+  // 2026-12-07: without an H1 the title comes from the file name, so a body-only edit writes no heading.
+  if (!layout.titleRange && title === layout.title) {
+    const kept = bytes.subarray(0, layout.bodyRange.start);
+    return Buffer.concat([kept, Buffer.from(body.length ? afterFrontmatter(bytes, kept, newline) : ''), body]);
+  }
   if (layout.titleRange) {
     const separator = bodySeparator(bytes, layout.bodyRange.start, body, newline);
     return Buffer.concat([
@@ -400,31 +405,12 @@ function patchDocument(relative: string, bytes: Buffer, title: string, markdown:
   const separator = remainder.toString('utf8').trim() ? newline + newline : newline;
   const heading = `# ${title}` + separator;
   const prefix = bytes.subarray(0, layout.insertRange.start);
-  const frontmatterSeparator = prefix.length > (hasBom(bytes) ? 3 : 0) && !/[\r\n]$/u.test(prefix.toString('utf8')) ? newline : '';
-  return Buffer.concat([prefix, Buffer.from(frontmatterSeparator + heading), body]);
+  return Buffer.concat([prefix, Buffer.from(afterFrontmatter(bytes, prefix, newline) + heading), body]);
 }
 
-function replacementBody(bytes: Buffer, range: ByteRange, markdown: string, newline: string, preserveBodyNewlines: boolean): Buffer {
-  const original = bytes.subarray(range.start, range.end);
-  const previous = original.toString('utf8');
-  if (markdown === previous) return original;
-  let body = markdown;
-  if (!preserveBodyNewlines) {
-    let start = 0;
-    while (start < previous.length && start < markdown.length && previous[start] === markdown[start]) start += 1;
-    let suffix = 0;
-    while (suffix < previous.length - start && suffix < markdown.length - start
-      && previous[previous.length - suffix - 1] === markdown[markdown.length - suffix - 1]) suffix += 1;
-    // 2026-11-11: a shared CR or LF alone is not an unchanged CRLF pair.
-    if (start > 0 && (previous.slice(start - 1, start + 1) === '\r\n' || markdown.slice(start - 1, start + 1) === '\r\n')) start -= 1;
-    if (suffix > 0 && (previous.slice(previous.length - suffix - 1, previous.length - suffix + 1) === '\r\n'
-      || markdown.slice(markdown.length - suffix - 1, markdown.length - suffix + 1) === '\r\n')) suffix -= 1;
-    const end = markdown.length - suffix;
-    body = markdown.slice(0, start) + markdown.slice(start, end).replace(/\r\n|\r|\n/gu, newline) + markdown.slice(end);
-  }
-  // A following heading belongs to another card and must always start on its own line.
-  if (range.end < bytes.length && body && !/[\r\n]$/u.test(body)) body += newline;
-  return Buffer.from(body);
+/** Front matter whose closing line ends the file has no line break of its own for what is written after it. */
+function afterFrontmatter(bytes: Buffer, prefix: Buffer, newline: string): string {
+  return prefix.length > (hasBom(bytes) ? 3 : 0) && !/[\r\n]$/u.test(prefix.toString('utf8')) ? newline : '';
 }
 
 function bodySeparator(bytes: Buffer, start: number, body: Buffer, newline: string): Buffer {
@@ -519,7 +505,7 @@ export async function appendCardReport(root: string, relative: string,
   }
   let candidate: Buffer;
   if (native) {
-    // 2026-11-05: the shared native writer normalizes the whole body; reject a report that would rewrite old bytes.
+    // 2026-11-16: report admission retains its stricter append-only title and newline checks.
     if (content.title !== content.title.trim() || content.markdown.replace(/\r\n|\r|\n/gu, newline) !== content.markdown) {
       throw new CardContentError(422, serverText(messages).reportBoundary);
     }

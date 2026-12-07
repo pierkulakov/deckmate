@@ -12,9 +12,11 @@ import { Markdown } from './Markdown.tsx';
 import { CardEditForm, composeDraft, splitDraft } from './CardEditForm.tsx';
 import { ConfirmStrip, useConfirmStrip } from './ConfirmStrip.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import { defineText, locale, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { priorityLabel } from '../locales/common.ts';
+import '../card-preview.css';
 import '../journey-step.css';
 
 const stepText = defineText({
@@ -30,6 +32,11 @@ const stepText = defineText({
   stepLength: (titleLimit: number, markdownLimit: number) => `The step title is limited to ${new Intl.NumberFormat(locale('en')).format(titleLimit)} characters and instructions to ${new Intl.NumberFormat(locale('en')).format(markdownLimit)} characters.`,
   stepTitleRequired: 'Enter the step title.',
   cancelConfirm: 'Discard the step edit? The text returns to the start of editing.',
+  newStep: 'New step',
+  addStep: 'Add step',
+  newStepStatus: 'This step has not been added to the Journey yet.',
+  discardNewQuestion: 'Discard this new step and its properties?',
+  discardNew: 'Discard step',
   keepEditing: 'Keep editing',
   discardChanges: 'Discard changes',
   unsavedText: 'The step text has not been saved. Correct it or discard the edit.',
@@ -51,7 +58,6 @@ const stepText = defineText({
   dependenciesLegend: 'Dependencies — this step waits for',
   noOtherSteps: 'There are no other steps yet.',
   cycleTitle: 'This step already depends on the current one: a cycle would be created.',
-  newStep: 'New step',
   reverseDependency: 'Reverse dependency',
   missingDependency: (id: string) => `Unavailable step: ${id}`,
   removeDependency: 'Remove the dependency before saving.',
@@ -76,6 +82,11 @@ const stepText = defineText({
   stepLength: (titleLimit: number, markdownLimit: number) => `Название шага ограничено ${new Intl.NumberFormat(locale('ru')).format(titleLimit)} знаками, инструкция — ${new Intl.NumberFormat(locale('ru')).format(markdownLimit)} знаками.`,
   stepTitleRequired: 'Укажите название шага.',
   cancelConfirm: 'Отменить правку шага? Текст вернётся к началу правки.',
+  newStep: 'Новый шаг',
+  addStep: 'Добавить шаг',
+  newStepStatus: 'Шаг ещё не добавлен в Journey.',
+  discardNewQuestion: 'Отбросить новый шаг вместе с его свойствами?',
+  discardNew: 'Отбросить шаг',
   keepEditing: 'Продолжить правку',
   discardChanges: 'Отменить изменения',
   unsavedText: 'Текст шага не сохранён. Исправьте его или отмените правку.',
@@ -97,7 +108,6 @@ const stepText = defineText({
   dependenciesLegend: 'Зависимости — шаг ждёт',
   noOtherSteps: 'Других шагов ещё нет.',
   cycleTitle: 'Этот шаг уже зависит от текущего: возникнет цикл.',
-  newStep: 'Новый шаг',
   reverseDependency: 'Обратная зависимость',
   missingDependency: (id: string) => `Недоступный шаг: ${id}`,
   removeDependency: 'Снимите зависимость перед сохранением.',
@@ -126,6 +136,8 @@ interface JourneyStepPanelProps {
   feedback?: ReactNode;
   saveStatus?: string;
   onLocalUnsavedChange?: (unsaved: boolean) => void;
+  onCreate?: () => void;
+  removeDisabled?: boolean;
   onChange: (patch: Partial<CatalogJourneyStep>) => void;
   onClose: () => void;
   onRemove: () => void;
@@ -145,18 +157,18 @@ function createsDependencyCycle(stepId: string, dependencyId: string, steps: Cat
 const stepTitleLimit = 200;
 const stepMarkdownLimit = 50000;
 
-// The step sheet presents a card with Edit; the sliders icon opens properties.
-// Edit mode is the card's text editor (CardEditForm): first line — title, every keystroke goes to the Journey draft and its autosave.
-// A template step reuses the sheet with readOnly: Edit/Delete hidden, fields locked, the role shown instead of the deck.
+// 2026-11-18: only an added step belongs to autosave. Until then, closing its sheet must not change the Journey.
 export function JourneyStepPanel({
-  step, steps, catalog, source, path, disabled, readOnly = false, targetLabel, feedback, saveStatus, onLocalUnsavedChange, onChange, onClose, onRemove,
+  step, steps, catalog, source, path, disabled, readOnly = false, targetLabel, feedback, saveStatus, onLocalUnsavedChange, onCreate, onChange, onClose, onRemove, removeDisabled,
 }: JourneyStepPanelProps) {
   const t = useText(stepText);
+  const layer = useHeldLayer();
   const closeButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const locked = disabled || readOnly;
   const [editing, setEditing] = useState(() => !locked && !step.title.trim());
   const [text, setText] = useState(() => composeDraft(step.title, step.markdown));
+  const initialStep = useRef(step);
   // Cancel returns the step to this text; autosave has already written the intermediate edits.
   const origin = useRef({ title: step.title, markdown: step.markdown });
   const [propertiesOpen, setPropertiesOpen] = useState(() => Boolean(step.owner) || step.dependsOn.length > 0);
@@ -169,12 +181,15 @@ export function JourneyStepPanel({
   const missingDependencies = step.dependsOn.filter(id => !dependencies.some(candidate => candidate.id === id));
   const ownerUnavailable = Boolean(step.owner && !catalog.members?.some(member => member.label === step.owner));
   const targetUnavailable = Boolean(step.deckId && !targets.some(deck => deck.id === step.deckId));
+  const invalidNewTarget = Boolean(onCreate && (!step.deckId || targetUnavailable));
+  const creationBlocked = invalidNewTarget || Boolean(onCreate && (ownerUnavailable || missingDependencies.length));
   const instruction = useMemo(() => parseEditorMarkdown(step.markdown), [step.markdown]);
   const localUnsaved = editing && Boolean(editError);
+  const newStepChanged = Boolean(onCreate) && (Boolean(text.trim()) || JSON.stringify(step) !== JSON.stringify(initialStep.current));
   useEffect(() => {
-    onLocalUnsavedChange?.(localUnsaved);
+    onLocalUnsavedChange?.(localUnsaved || newStepChanged);
     return () => onLocalUnsavedChange?.(false);
-  }, [localUnsaved, onLocalUnsavedChange]);
+  }, [localUnsaved, newStepChanged, onLocalUnsavedChange]);
 
   function startEditing() {
     if (locked) return;
@@ -196,8 +211,9 @@ export function JourneyStepPanel({
     onChange({ title, markdown });
   }
   function finishEditing() {
+    if (locked || strip.confirming || creationBlocked) return;
     if (!splitDraft(text).title) { setEditError(t.stepTitleRequired); return; }
-    if (!editError) setEditing(false);
+    if (!editError) { onCreate?.(); setEditing(false); }
   }
   function discardEditing() {
     const { title, markdown } = origin.current;
@@ -209,6 +225,7 @@ export function JourneyStepPanel({
     setCloseAfterDiscard(false);
   }
   function cancelEditing() {
+    if (onCreate) { closeNewStep(); return; }
     const { title, markdown } = origin.current;
     setCloseAfterDiscard(false);
     if (localUnsaved && text !== composeDraft(title, markdown)) {
@@ -218,8 +235,16 @@ export function JourneyStepPanel({
     if (text !== composeDraft(title, markdown) && !strip.escape()) return;
     discardEditing();
   }
+  function closeNewStep() {
+    if (!newStepChanged) onClose();
+    else if (strip.confirming) strip.keep();
+    else strip.request();
+  }
   function requestClose() {
-    if (localUnsaved) { setCloseAfterDiscard(true); strip.request(); return; }
+    if (onCreate) { closeNewStep(); return; }
+    // 2026-11-16: useConfirmStrip's contract — an attempt declined by Escape lets the next close leave without asking again.
+    if (localUnsaved && !strip.request()) { setCloseAfterDiscard(true); return; }
+    if (localUnsaved) { discardEditing(); onClose(); return; }
     onClose();
   }
 
@@ -229,22 +254,26 @@ export function JourneyStepPanel({
     onChange({ dependsOn });
   }
 
-  return <Dialog.Root open onOpenChange={open => { if (!open) requestClose(); }}>
+  let description = readOnly ? t.descriptionReadonly : t.descriptionEditable;
+  let status = localUnsaved ? t.unsavedText : saveStatus;
+  if (onCreate) { description = t.newStepStatus; status = t.newStepStatus; }
+
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open) requestClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="journey-step-overlay" />
-      <Dialog.Content className="journey-step-sheet"
+      <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="journey-step-sheet"
         onOpenAutoFocus={event => { event.preventDefault(); if (!editing) moveFocus(closeButton.current); }}
         onCloseAutoFocus={event => { event.preventDefault(); if (opener.current?.isConnected) moveFocus(opener.current); }}
         onEscapeKeyDown={event => {
           event.preventDefault();
           // In edit mode Escape belongs to the editor, as on a card: its menus close first, then the form cancels the edit.
-          if (editing && event.target instanceof Element && event.target.closest('.card-edit')) return;
+          if (event.target instanceof Element && (event.target.closest('.confirm-strip[data-local-escape]') || (editing && event.target.closest('.card-edit')))) return;
           event.stopPropagation();
           requestClose();
         }}
         onPointerDownOutside={event => { event.preventDefault(); requestClose(); }}>
         <header className="journey-step-sheet-header">
-          <Dialog.Title>{t.step}</Dialog.Title>
+          <Dialog.Title>{onCreate ? t.newStep : t.step}</Dialog.Title>
           {readOnly ? <span className="journey-step-target" title={t.roleTitle}>
             <Layers size={13} aria-hidden="true" />
             <span className="visually-hidden">{t.stepRole}</span>
@@ -260,18 +289,16 @@ export function JourneyStepPanel({
           </label>}
           <button ref={closeButton} type="button" className="ui-button button-ghost button-size-icon" onClick={requestClose} aria-label={t.closeStep}><X size={18} /></button>
         </header>
-        <Dialog.Description className="visually-hidden">{readOnly
-          ? t.descriptionReadonly
-          : t.descriptionEditable}</Dialog.Description>
+        <Dialog.Description className="visually-hidden">{description}</Dialog.Description>
         <div className="journey-step-sheet-body">
           <article className={'journey-step-document' + (editing ? ' is-editing' : '')}>
             <div className="journey-step-content">
               {editing ? <CardEditForm draft={text} onDraftChange={changeText} catalog={catalog} source={source} path={path}
-                writable={!locked} busy={false} blocked={Boolean(editError)} saveLabel={t.done} textLabel={t.textLabel}
+                writable={!locked} busy={false} blocked={Boolean(editError) || creationBlocked} saveLabel={onCreate ? t.addStep : t.done} textLabel={t.textLabel}
                 maxLength={stepTitleLimit + 2 + stepMarkdownLimit} notice={editError} onSave={finishEditing} onCancel={cancelEditing}
                 confirmStrip={strip.confirming
-                  ? <ConfirmStrip question={t.cancelConfirm} keepLabel={t.keepEditing} confirmLabel={t.discardChanges}
-                      onKeep={() => { setCloseAfterDiscard(false); strip.keep(); }} onConfirm={discardEditing} />
+                  ? <ConfirmStrip question={onCreate ? t.discardNewQuestion : t.cancelConfirm} keepLabel={t.keepEditing} confirmLabel={onCreate ? t.discardNew : t.discardChanges}
+                      onKeep={() => { setCloseAfterDiscard(false); strip.keep(); }} onConfirm={onCreate ? onClose : discardEditing} />
                   : undefined} /> : <>
                 <h3 className="journey-step-title">{journeyStepLabel(step.title)}</h3>
                 {step.markdown.trim() ? <div className="journey-step-markdown"><Markdown tree={instruction} rawMarkdown={step.markdown} projectTags={catalog.projectTags} source={source} path={path} members={catalog.members} cards={catalog.cards} taskToggleDisabled /></div> : <p className="journey-step-empty">{readOnly ? t.noInstructionReadonly : t.noInstructionEditable}</p>}
@@ -293,7 +320,7 @@ export function JourneyStepPanel({
                     const cyclic = !checked && createsDependencyCycle(step.id, dependency.id, steps);
                     return <label key={dependency.id} title={cyclic ? t.cycleTitle : undefined}>
                       <input type="checkbox" checked={checked} disabled={locked || cyclic} onChange={event => toggleDependency(dependency.id, event.target.checked)} />
-                      <span>{dependency.title || t.newStep}{cyclic && <small>{t.reverseDependency}</small>}</span>
+                      <span>{journeyStepLabel(dependency.title)}{cyclic && <small>{t.reverseDependency}</small>}</span>
                     </label>;
                   })}
                   {missingDependencies.map(dependencyId => <label key={dependencyId} className="journey-step-missing-dependency">
@@ -302,7 +329,7 @@ export function JourneyStepPanel({
                   </label>)}
                 </fieldset>
               </div>}
-              {!readOnly && targetUnavailable && <p className="journey-step-field-error" role="alert">{t.targetInvalid}</p>}
+              {!readOnly && (targetUnavailable || (invalidNewTarget && targets.length > 0)) && <p className="journey-step-field-error" role="alert">{t.targetInvalid}</p>}
               {!readOnly && targets.length === 0 && <p className="journey-step-field-error">{t.targetRequired}</p>}
               {!readOnly && ownerUnavailable && <p className="journey-step-field-error" role="alert">{t.ownerInvalid}</p>}
             </div>
@@ -321,14 +348,14 @@ export function JourneyStepPanel({
             </footer>
           </article>
           <nav className="journey-step-rail" aria-label={t.stepActions}>
-            <Button type="button" variant="ghost" size="icon" aria-pressed={propertiesOpen} aria-controls={'journey-step-properties-' + step.id} aria-label={t.propertiesAria} title={t.properties} onClick={() => setPropertiesOpen(previous => !previous)}><SlidersHorizontal size={18} /></Button>
-            {!readOnly && <Button type="button" variant="ghost" size="icon" className="journey-step-delete" disabled={disabled || localUnsaved} aria-label={t.deleteStep} title={t.deleteStep} onClick={onRemove}><Trash2 size={17} /></Button>}
+            <Button type="button" className="control-toggle" variant="ghost" size="icon" aria-pressed={propertiesOpen} aria-controls={'journey-step-properties-' + step.id} aria-label={t.propertiesAria} title={t.properties} onClick={() => setPropertiesOpen(previous => !previous)}><SlidersHorizontal size={18} /></Button>
+            {!readOnly && !onCreate && <Button type="button" variant="ghost" size="icon" className="journey-step-delete" disabled={disabled || removeDisabled || localUnsaved} aria-label={t.deleteStep} title={t.deleteStep} onClick={onRemove}><Trash2 size={17} /></Button>}
           </nav>
         </div>
-        {(feedback || saveStatus || localUnsaved) && <div className="journey-step-feedback">{feedback}
-          {(saveStatus || localUnsaved) && <p className="journey-step-save-state" role="status">{localUnsaved ? t.unsavedText : saveStatus}</p>}
+        {(feedback || status) && <div className="journey-step-feedback">{feedback}
+          {status && <p className="journey-step-save-state" role="status">{status}</p>}
         </div>}
-      </Dialog.Content>
+      </Dialog.Content></HeldWhileClosing>
     </Dialog.Portal>
   </Dialog.Root>;
 }

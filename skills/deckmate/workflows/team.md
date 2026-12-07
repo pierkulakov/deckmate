@@ -32,7 +32,13 @@ members:
   - { id: build-agent, label: Build Agent, kind: agent, aliases: [] }
 ```
 
-## 3. One person with several agents
+## 3. Software team
+- **Members:** human developers and optional agent members, with explicit roles and aliases; a reviewer is never the member who built the card.
+- **Hand:** each builder has 3–5 next cards. Treat a Run as a sprint with one goal, and plan from accepted effort in earlier Runs.
+- **Review and acceptance:** use independent code review against the Task's Done checks. Set guardians on Releases and Incidents when only designated members may accept those decks.
+- **Git:** name branches from c-ref and link commits and PRs with `Deckmate: <c-ref>`; keep the merge and CI rules in [Team through git](../references/git.md).
+
+## 4. One person with several agents
 - **Members:** the human plus agent members (`kind: agent`), one agent per card.
 - **Hand:** each agent's own Hand, filled by the person; an agent works the Task chosen by `next <agent>`, or a specific c-ref the person explicitly hands over — the [readiness checks](work.md) apply to both.
 - **Review:** a separate reviewer agent checks reports and returns with a reason; an agent never reviews its own submitted work.
@@ -41,6 +47,8 @@ members:
 - **Assignments:** preview `analyze`/`audit` with `deckmate agents run <workflow> <area> --dry --project <project>`. Launch only with permission; when roles print `manual: no launcher`, do their saved assignments yourself in sequence. Owner assignment never launches anything.
 - **Loop:** builder `next` → `state … started` → `report … --state review` ([work](work.md)); reviewer checks and returns with `state … not-started --reason` or recommends acceptance ([review](review.md)); the human accepts per the [acceptance policy](review.md#acceptance-policy).
 - **Ceremonies:** the same weekly Run as a small team.
+
+For agents in Git worktrees, record the board-location policy from [Team through git](../references/git.md#agents-in-git-worktrees). By default every board command uses the main checkout's absolute `--data` path (`--project` for `deckmate agents run`), and the agent does not commit its worktree's `cards/` or `tasks/` copies. Carry the board in the branch only by explicit team choice. The `DECKMATE_WRITE` sandbox is a separate application copy, not the agent's worktree.
 
 ```yaml
 members:

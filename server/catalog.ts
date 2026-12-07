@@ -31,8 +31,10 @@ import { heroCountedTasks } from '../src/hero-done.ts';
 import { deckTypeChangeIssue } from '../src/deck-type-policy.ts';
 import { currentCatalogSnapshot, readCatalogSnapshot } from './catalog-snapshot.ts';
 import { defineText, serverText, serverLang } from './i18n.ts';
+import { clientMessage } from './client-message.ts';
 import { cardStates, cardStateWords, projectFormatLanguage, readCardState, writeCardState, type CardState, type FormatLanguage } from '../src/format-vocabulary.ts';
 import { decisionTargetRange } from './decision-target.ts';
+import { assertNoGitMergeConflict } from './git-merge-conflict.ts';
 
 const catalogText = defineText({
   invalidMembers: "Invalid project member list.",
@@ -116,6 +118,7 @@ const catalogText = defineText({
   selfAcceptance: "An agent cannot accept its own work. Pass the card to an independent reviewer.",
   stateStage: "state",
   ownerStage: "Owner on start",
+  propertiesStage: "Owner, Effort and Priority",
   handStage: "top of Hand",
   acceptedDateStage: "acceptance date",
   repeatState: "Retrying the state change is safe: completed stages are skipped.",
@@ -179,6 +182,7 @@ const catalogText = defineText({
   guardianActor: (deck: { title: string } | undefined, guardianNames: string[], actorName: string) => `Only a Guardian can accept a card in deck “${deck!.title}”: ${guardianNames.join(', ')}. Request author ${actorName} is not a Guardian.`,
   guardianRequired: (deck: { title: string } | undefined, guardianNames: string[]) => `Only a Guardian can accept a card in deck “${deck!.title}”: ${guardianNames.join(', ')}. Set acceptedBy to the exact Guardian name or pass the card to a Guardian.`,
   partialAction: (done: string[], remaining: string[], repeatHint: string, error: unknown) => `Action partially completed: done — ${done.join(', ') || 'nothing'}; pending — ${remaining.join(', ')}. ${repeatHint} ${error instanceof Error ? error.message : String(error)}`,
+  stageFailed: "The file could not be written.",
 }, {
   invalidMembers: "Некорректный список участников проекта.",
   invalidMember: "Некорректный участник проекта или повтор ID.",
@@ -211,7 +215,7 @@ const catalogText = defineText({
   spaceMissing: "Пространство не найдено.",
   spaceNotEmpty: "Сначала перенесите или удалите колоды этого пространства",
   selfDeckOrder: "Нельзя поставить колоду перед самой собой.",
-  selfSpaceOrder: "Нельзя поставить Space перед самим собой.",
+  selfSpaceOrder: "Пространство нельзя поставить перед самим собой.",
   deckInsertion: "Колода для вставки должна находиться в целевом пространстве.",
   autoTagOrNull: "Автотег колоды — непустая строка до 80 символов или null.",
   templateEffortOrNull: "Оценка шаблона — число не меньше нуля или null.",
@@ -253,7 +257,7 @@ const catalogText = defineText({
   stateTaskOnly: "Состояние можно менять только у Task; Hero можно только отметить выполненной.",
   heroMarkStates: "Hero можно только отметить выполненной или снять эту отметку.",
   heroLegacyMark: "Отметить выполненной можно только Hero с собственным файлом карточки, но не Hero из документа механики.",
-  heroHasTasks: (accepted: number, total: number) => `Hero с Task Sub Cards становится выполненной, когда приняты все они: пока принято ${accepted} из ${total}.`,
+  heroHasTasks: (accepted: number, total: number) => `Hero с Task Sub Cards становится выполненным, когда приняты все они: пока принято ${accepted} из ${total}.`,
   invalidState: `Недопустимое состояние Task. Допустимо: ${cardStates.flatMap(cardStateWords).join(', ')}.`,
   returnReason: "Причина возврата — одна строка до 500 символов.",
   returnReasonRequired: "Для возврата карточки с приёмки нужна непустая причина.",
@@ -261,10 +265,11 @@ const catalogText = defineText({
   selfAcceptance: "Агент не может принять собственную работу. Передайте карточку независимому рецензенту.",
   stateStage: "статус",
   ownerStage: "исполнитель по старту",
-  handStage: "голова руки",
+  propertiesStage: "исполнитель, оценка и приоритет",
+  handStage: "начало Hand",
   acceptedDateStage: "дата приёмки",
   repeatState: "Повтор смены состояния безопасен: готовые этапы пропускаются.",
-  handDuplicates: "Порядок руки — без повторов карточек.",
+  handDuplicates: "Порядок Hand — без повторов карточек.",
   newCardId: "Идентификатор новой карточки должен быть вида card:<UUID>.",
   newCardKind: "Тип новой карточки — task, hero или doc.",
   newCardTitle: "Название карточки — одна строка от 1 до 1000 символов.",
@@ -318,12 +323,13 @@ const catalogText = defineText({
   explicitYaml: (key: string) => `${key} должен быть явным YAML-значением.`,
   explicitYamlField: (key: string) => `${key} должно быть явным YAML-значением.`,
   questionTaskMissing: (taskRef: string) => `Задача вопроса ${taskRef} не найдена в каталоге.`,
-  questionTaskUnrelated: (taskRef: string) => `Задача вопроса ${taskRef} не является подзадачей этой карты.`,
+  questionTaskUnrelated: (taskRef: string) => `Задача вопроса ${taskRef} не является Sub Card этой карточки.`,
   linkedJourneys: (deck: { title: string }, journeyBlockers: { title: string }[]) => `Сначала удалите Journey, связанные с колодой «${deck.title}»: ${journeyBlockers.map(journey => `«${journey.title}»`).join(', ')}.`,
   partialChanges: (updated: string[], changes: readonly unknown[], pending: string[], error: unknown) => `Часть изменений сохранена: ${updated.length} из ${changes.length}. Сохранены: ${updated.join(', ')}. Остались: ${pending.join(', ') || 'нет'}. Обновите каталог перед повтором. ${error instanceof Error ? error.message : String(error)}`,
   guardianActor: (deck: { title: string } | undefined, guardianNames: string[], actorName: string) => `Принять карточку колоды «${deck!.title}» может только страж: ${guardianNames.join(', ')}. Автор запроса ${actorName} — не страж.`,
   guardianRequired: (deck: { title: string } | undefined, guardianNames: string[]) => `Принять карточку колоды «${deck!.title}» может только страж: ${guardianNames.join(', ')}. Назовите стража полем acceptedBy (точное имя) или передайте карточку стражу.`,
   partialAction: (done: string[], remaining: string[], repeatHint: string, error: unknown) => `Действие выполнено частично: сделано — ${done.join(', ') || 'ничего'}; не сделано — ${remaining.join(', ')}. ${repeatHint} ${error instanceof Error ? error.message : String(error)}`,
+  stageFailed: "Файл не удалось записать.",
 });
 
 
@@ -499,6 +505,7 @@ export async function readManifest(root: string) {
 
 export function parseManifestBytes(bytes: Buffer) {
   const text = bytes.toString('utf8');
+  assertNoGitMergeConflict(text, catalogPath);
   const match = /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text);
   if (!match) throw new Error(serverText(catalogText).yamlMissing);
   const start = text.indexOf(match[1]);
@@ -1637,6 +1644,8 @@ function manifestValueEdits(yaml: string, node: unknown, previous: unknown, next
     }
     if (next.length > previous.length) {
       const added = next.slice(previous.length);
+      const blockList = flow ? undefined : emptyFlowAsBlockList(yaml, start, end, added, newline);
+      if (blockList) return [blockList];
       if (node.flow) {
         const position = node.items.length ? rangeOf(node.items.at(-1))[1] : start + 1;
         const values = added.map(value => manifestYaml(value, newline, indent, true));
@@ -1654,6 +1663,20 @@ function manifestValueEdits(yaml: string, node: unknown, previous: unknown, next
   const suffix = start === end && yaml[end] === '#' ? ' ' : '';
   const token = isMap(node) || isSeq(node) || isScalar(node) ? node.srcToken : undefined;
   return [manifestReplacement(yaml, token, start, end, separator + manifestYaml(next, newline, indent, flow || collectionFlow, node) + suffix)];
+}
+
+/**
+ * 2026-12-07: a new manifest writes `decks: []`; its first records go on their own lines like every
+ * rendered list instead of one ever-growing flow line. Commented or nested flow stays as written.
+ */
+function emptyFlowAsBlockList(yaml: string, start: number, end: number, values: unknown[], newline: string): ManifestTextEdit | undefined {
+  const lineStart = yaml.lastIndexOf('\n', start - 1) + 1;
+  const keyText = yaml.slice(lineStart, start);
+  if (!/^\[[ \t]*\]$/u.test(yaml.slice(start, end)) || !/:[ \t]*$/u.test(keyText) || !/^[ \t]*(?:\r?\n|$)/u.test(yaml.slice(end))) return undefined;
+  const keyColumn = /^[ \t]*(?:-[ \t]+)*/u.exec(keyText)![0].length;
+  const indent = ' '.repeat(keyColumn + 2);
+  const colon = lineStart + keyText.lastIndexOf(':') + 1;
+  return { start: colon, end, text: newline + indent + manifestYaml(values, newline, indent, false) };
 }
 
 function removeManifestItem(yaml: string, sequence: YAMLSeq, index: number): ManifestTextEdit[] {
@@ -2196,7 +2219,7 @@ async function setCardAttributes(root: string, source: ManifestSource, edit: Ext
   const plan = await prepareCardOptionsPatch(root, catalog.optionsHash ?? '', { [card.id]: history });
   return runDecisionStages([
     { title: serverText(catalogText).ownerStage, run: async () => { await plan.publish(verify); return [cardOptionsPath]; } },
-    { title: serverText(catalogText).ownerStage, run: publishProperties },
+    { title: serverText(catalogText).propertiesStage, run: publishProperties },
   ], serverText(catalogText).repeatState);
 }
 
@@ -2322,16 +2345,20 @@ type DecisionEdit = RaiseDecisionEdit | RecordDecisionEdit;
  */
 async function runDecisionStages(stages: Array<{ title: string; run: () => Promise<string[]> }>, repeatHint: string): Promise<string[]> {
   const done: string[] = [];
+  const finished = new Set<number>();
   const paths: string[] = [];
-  for (const stage of stages) {
+  for (const [index, stage] of stages.entries()) {
     try {
       paths.push(...await stage.run());
       done.push(stage.title);
+      finished.add(index);
     } catch (error) {
-      const remaining = stages.filter(item => !done.includes(item.title)).map(item => item.title);
-      const failure = new Error(serverText(catalogText).partialAction(done, remaining, repeatHint, error));
-      if (done.length) Object.assign(failure, { saved: true });
-      throw failure;
+      // 2026-12-07: with nothing saved the action simply failed; the original error keeps its code for clientMessage.
+      if (!done.length) throw error;
+      // 2026-11-16: distinct stages may share a title; only finished positions are done.
+      const remaining = stages.filter((_, position) => !finished.has(position)).map(item => item.title);
+      const reason = clientMessage(error, serverText(catalogText).stageFailed);
+      throw Object.assign(new Error(serverText(catalogText).partialAction(done, remaining, repeatHint, reason)), { saved: true });
     }
   }
   return [...new Set(paths)];

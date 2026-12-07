@@ -1,5 +1,5 @@
 import { pendingDecisions as catalogPendingDecisions, waitingOn as catalogWaitingOn, type CatalogCard, type CatalogDecision, type CatalogOpenQuestion, type CatalogView } from '../src/catalog-contracts.ts';
-import { resolvedDecisionsOf } from '../src/open-questions.ts';
+import { mayHaveDecisions, resolvedDecisionsOf } from '../src/open-questions.ts';
 import { resolveReference, shortReference } from '../src/references.ts';
 import { parseEditorMarkdown } from './editor-checklists.ts';
 import { defineText, type Lang } from './i18n.ts';
@@ -19,7 +19,10 @@ export function decisionsOf(card: CatalogCard): Decision[] {
   if (projected != null) return projected;
   const cached = legacyDecisions.get(card);
   if (cached) return cached;
-  const entries = resolvedDecisionsOf(parseEditorMarkdown(card.markdown)).map((entry, index) => ({
+  // 2026-11-27: the catalog omits an empty list, so most cards reach this fallback. Parsing all of them was the
+  // slowest part of the board's first render; the shared section scan skips every card without a decided section.
+  const resolved = mayHaveDecisions(card.markdown) ? resolvedDecisionsOf(parseEditorMarkdown(card.markdown)) : [];
+  const entries = resolved.map((entry, index) => ({
     index, question: entry.question, answer: entry.answer, by: entry.author, date: entry.date, target: null, applied: null, nodes: entry.nodes,
   }));
   legacyDecisions.set(card, entries);

@@ -20,7 +20,7 @@ async function coldPage(rate: number, query = '') {
   await page.send('Network.setCacheDisabled', { cacheDisabled: true });
   await page.send('Emulation.setCPUThrottlingRate', { rate });
   await page.send('Page.navigate', { url: browserFixtureUrl('cold-motion') + '?view=deck&catalogSource=sandbox' + query });
-  await untilMotionReady(page, `document.querySelector('${query.includes('entrance') ? '#show' : '[data-deck-cover]'}')`);
+  await untilMotionReady(page, `document.querySelector('${query.includes('entrance') ? '#show' : '.first-screen[data-state="ready"] [data-deck-cover]'}')`);
   return page;
 }
 
@@ -41,11 +41,8 @@ function expectDeckPath(sample: MotionSample) {
     expect(Math.abs(frame.box![axis] - expected), `axis ${axis} at ${frame.time}ms`).toBeLessThanOrEqual(2);
   }
   expect(motionMetrics(sample).clockErrorMs).toBeLessThanOrEqual(.01);
-  const prepared = sample.frames.filter(frame => frame.clocks.some(clock => clock.role === 'target' && clock.playState === 'paused'));
-  expect(prepared.length).toBeGreaterThan(0);
-  for (const frame of prepared) for (let axis = 0; axis < 4; axis++) {
-    expect(Math.abs(frame.box![axis] - from[axis]), `prepared axis ${axis}`).toBeLessThanOrEqual(2);
-  }
+  // 2026-11-26: the frozen, already painted row doesn't depend on any document-wide font or decode barrier.
+  expect(sample.frames.some(frame => frame.clocks.some(clock => clock.playState === 'paused'))).toBe(false);
   for (const frame of moving) {
     const travel = frame.clocks.find(clock => clock.role === 'target')!;
     const clip = frame.clocks.find(clock => clock.role === 'clip')!;
@@ -72,7 +69,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         const travel = opened.frames.flatMap(frame => frame.clocks).find(clock => clock.role === 'target')!;
         for (const reveal of reveals) {
           expect(reveal.duration).toBe(150);
-          expect(reveal.delay).toBe(travel.duration);
+          expect(reveal.delay).toBe(Math.round(travel.duration * .8));
           if (reveal.currentTime! <= reveal.delay) expect(reveal.progress).toBe(0);
         }
         closing.push(await sampleMotion(page, cover, click('.deck-open-toolbar button'), 800, { synchronized: { clip: '.deck-transition-layer' } }));
@@ -103,11 +100,11 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         const frames = preview.frames.filter(frame => frame.box);
         const landing = frames.at(-1)!.box!;
         for (const frame of frames) {
-          expect(frame.box![0]).toBeGreaterThanOrEqual(landing[0] - .1);
-          expect(frame.box![0]).toBeLessThanOrEqual(landing[0] + 5.1);
+          expect(Math.abs(frame.box![0] - landing[0])).toBeLessThanOrEqual(.1);
+          expect(frame.progress).toBeNull();
           expect(Math.abs(frame.box![1] - landing[1])).toBeLessThanOrEqual(2);
         }
-        expect(motionMetrics(preview).clockErrorMs).toBeLessThanOrEqual(.01);
+        expect(await page.evaluate(`document.querySelector('section.card-preview-panel').hasAttribute('data-entrance')`)).toBe(false);
         await untilMotionReady(page, `document.querySelector('.card-title-edit:not(:disabled)')`);
         for (const panel of ['properties', 'attachments', 'dependencies', 'questions', 'history']) {
           const action = click(`.card-preview-action-rail button[aria-controls$="-${panel}"]`);
@@ -117,11 +114,14 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
           await page.evaluate(action);
         }
         // 2026-11-13: the shell jumps by the parent strip; the content panel owns the entrance and comparable progress.
-        const child = await record('child', '.card-preview-panel[data-panel="content"]', click('[data-journey-card-id="card:1"]'),
+        await page.evaluate(`void (window.readerShell = document.querySelector('aside.card-preview'))`);
+        const child = await record('child', '.card-preview-panel[data-entrance]', click('[data-journey-card-id="card:1"]'),
           `document.querySelector('.card-preview-task')`);
-        const returned = await record('return', '.card-preview-panel[data-panel="content"]', click('.card-preview-parent'),
+        expect(await page.evaluate(`document.querySelector('aside.card-preview') === window.readerShell`)).toBe(true);
+        const returned = await record('return', '.card-preview-panel[data-entrance]', click('.card-preview-parent'),
           `document.querySelector('.card-preview-hero')`);
         for (const [name, sample] of [['child', child], ['return', returned]] as const) {
+          expect(sample.frames.flatMap(frame => frame.clocks).every(clock => clock.duration === 150)).toBe(true);
           expect(sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1).length,
             `${name}: ${JSON.stringify(sample.frames.filter(frame => frame.clocks.length))}`).toBeGreaterThanOrEqual(5);
         }
@@ -129,6 +129,11 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         const toast = await record('toast', '.card-id-feedback:not(:empty)', click('.card-id-chip'));
         expect(toast.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1).length).toBeGreaterThanOrEqual(5);
         expect(motionMetrics(toast).clockErrorMs).toBeLessThanOrEqual(.01);
+        // 2026-11-26: the very same Sub Card reached through its tile is a plain switch, even just after a Hero return.
+        const switched = await record('tile', '.card-preview-panel[data-panel="content"]', click('[data-card-id="card:1"] .deck-card-open'),
+          `document.querySelector('.card-preview-task')`);
+        expect(switched.frames.every(frame => frame.progress === null)).toBe(true);
+        expect(await page.evaluate(`document.querySelector('section.card-preview-panel').hasAttribute('data-entrance')`)).toBe(false);
         await page.evaluate(click('.card-preview-tools button'));
         await waitForLayout(page.evaluate, '.catalog-results');
       }
@@ -139,7 +144,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
   it('holds the actual animated layer until a cold font is ready, then restores its layer hint', async () => {
     const page = await coldPage(4, '&entrance');
     try {
-      await page.send('Network.emulateNetworkConditions', { offline: false, latency: 350, downloadThroughput: 1_000_000, uploadThroughput: 1_000_000 });
+      await page.send('Network.emulateNetworkConditions', { offline: false, latency: 25, downloadThroughput: 50_000_000, uploadThroughput: 1_000_000 });
       const sample = await sampleMotion(page, '#entrance-target', click('#show'), 1200);
       expect(sample.frames.some(frame => frame.box && !frame.fontsReady)).toBe(true);
       const moving = sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1);
@@ -149,6 +154,22 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
       expect(moving.every(frame => Math.abs(frame.box![2] - width) <= 2)).toBe(true);
       expect(await page.evaluate(`document.querySelector('#entrance-target').style.willChange`)).toBe('');
       expect(await page.evaluate(`document.querySelector('#entrance-root').style.willChange`)).toBe('');
+    } finally { await page.close(); }
+  });
+
+  it('releases the entrance on its overall deadline without decoding a clipped image or cancelling the slow font', async () => {
+    const page = await coldPage(1, '&entrance&images');
+    try {
+      await page.send('Network.emulateNetworkConditions', { offline: false, latency: 450, downloadThroughput: 1_000_000, uploadThroughput: 1_000_000 });
+      await page.evaluate(`window.decoded = []; const decode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function () { if (!this.dataset.probeImage) return decode.call(this);
+          decoded.push(this.dataset.probeImage); return new Promise(() => {}); }`);
+      const sample = await sampleMotion(page, '#entrance-target', click('#show'), 1000);
+      const moving = sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1);
+      expect(moving.some(frame => !frame.fontsReady)).toBe(true);
+      expect(moving[0].time).toBeLessThan(250);
+      expect(await page.evaluate('decoded')).toEqual(['visible']);
+      expect(await page.evaluate(`document.fonts.check('24px "Motion probe font"') && !document.querySelector('#entrance-target').style.willChange`)).toBe(true);
     } finally { await page.close(); }
   });
 

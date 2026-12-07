@@ -1,10 +1,9 @@
 // Card tile shared by the deck grid and the hand (moved out of Deck.tsx on 2026-11-04: one tile, not two copies).
-import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { Check, Crown, Eye, GripVertical, Hourglass, ListChecks, NotebookText, Play } from 'lucide-react';
 import type { CardKind, CatalogCard, CatalogMember, CatalogView } from '../../src/catalog-contracts.ts';
-import { openDependencies } from '../../src/dependency-contracts.ts';
 import { catalogDocExcerpt, type DocExcerptBlock } from '../doc-excerpt.ts';
 import { pendingDecisionsOf } from '../question-model.ts';
 import { sameCardTileData, type CardTileCatalog, type CardTileLookups } from '../card-tile-equality.ts';
@@ -60,8 +59,8 @@ const text = defineText({
   priority: (priority: string) => 'Приоритет: ' + priority,
   noSubCards: 'Без Sub Cards',
   tags: (names: string) => 'теги: ' + names,
-  heroDone: 'Hero выполнена',
-  familyDone: 'Hero выполнена: все Sub Cards приняты',
+  heroDone: 'Hero выполнен',
+  familyDone: 'Hero выполнен: все Sub Cards приняты',
   acceptedCount: (done: string, total: string) => `${done} из ${total}`,
   progress: (count: string) => `${count} принято; длина сегмента — оценка Sub Card`,
   quickSettings: (title: string) => 'Быстрые настройки: ' + title,
@@ -101,21 +100,27 @@ export function useCardTransferDrag(card: CatalogCard) {
   const context = useContext(CardTransferContext);
   const enabled = context.enabled && context.canDrag(card.id);
   const drag = useDraggable({ id: 'card-transfer:' + card.id, disabled: !enabled, data: { kind: 'card-transfer', cardId: card.id } });
-  function onPointerDown(event: PointerEvent<HTMLElement>) {
+  const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (!enabled || event.defaultPrevented) return;
     const target = event.target as Element;
     if (target.closest('.card-tags, .card-tag-pie')) return;
     const control = target.closest('button, a, input, select, textarea, [role="button"], [contenteditable]:not([contenteditable="false"])');
     // 2026-11-04: the open button is the card face; other controls retain their own actions.
     if (control && !control.matches('.deck-card-open, .catalog-table-title, .card-transfer-handle')) return;
+    // 2026-12-07: a finger on the face may be starting a scroll; the browser takes that gesture with pointercancel
+    // before dnd-kit can report a cancel, so touch lifts a card only from its grip, which opts out of panning.
+    if (event.pointerType === 'touch' && !target.closest('.card-transfer-handle')) return;
     drag.listeners?.onPointerDown?.(event);
-  }
-  const handle = context.enabled ? <button type="button" ref={drag.setActivatorNodeRef} {...drag.attributes}
+  }, [enabled, drag.listeners]);
+  const handle = useMemo(() => context.enabled ? <button type="button" ref={drag.setActivatorNodeRef} {...drag.attributes}
     className="card-transfer-handle" aria-label={t.transferCard(card.title)}
     aria-disabled={!enabled} tabIndex={enabled ? 0 : -1}
     title={enabled ? t.transferHint : t.transferLimit}
-    onKeyDown={event => { if (enabled) drag.listeners?.onKeyDown?.(event); }}><GripVertical size={14} aria-hidden="true" /></button> : null;
-  return { ...drag, isDragging: drag.isDragging || Boolean(context.sourceIds?.has(card.id)), enabled, anyDragging: context.active, onPointerDown, handle };
+    onKeyDown={event => { if (enabled) drag.listeners?.onKeyDown?.(event); }}><GripVertical size={14} aria-hidden="true" /></button> : null,
+  [context.enabled, enabled, drag.attributes, drag.setActivatorNodeRef, drag.listeners, t, card.title]);
+  const isDragging = drag.isDragging || Boolean(context.sourceIds?.has(card.id));
+  return useMemo(() => ({ setNodeRef: drag.setNodeRef, isDragging, enabled, anyDragging: context.active, onPointerDown, handle }),
+    [drag.setNodeRef, isDragging, enabled, context.active, onPointerDown, handle]);
 }
 
 interface CatalogCardTileProps {
@@ -158,7 +163,7 @@ export const CatalogCardTile = memo(function CatalogCardTile(props: CatalogCardT
   return transfer.available ? <TransferCardTile {...props} /> : <CardTileFace {...props} transfer={inactive} />;
 }, sameCardTileProps);
 
-function CardTileFace({ card, lookups, members, tagDefinitions, currentMemberId, handPositions, selected, checked, selectionActive, disabled, onOpen, onToggle, onFamilyOpen, onStart, onQuickSettings, selectable = true, transfer }: CatalogCardTileProps & { transfer: TileTransfer }) {
+const CardTileFace = memo(function CardTileFace({ card, lookups, members, tagDefinitions, currentMemberId, handPositions, selected, checked, selectionActive, disabled, onOpen, onToggle, onFamilyOpen, onStart, onQuickSettings, selectable = true, transfer }: CatalogCardTileProps & { transfer: TileTransfer }) {
   const t = useText(text);
   const lang = useLang();
   const [familyHovered, setFamilyHovered] = useState(false);
@@ -262,7 +267,7 @@ function CardTileFace({ card, lookups, members, tagDefinitions, currentMemberId,
       </div>
     </article>
   </div>;
-}
+});
 
 function sameCardTileProps(previous: CatalogCardTileProps, next: CatalogCardTileProps) {
   return previous.selected === next.selected && previous.checked === next.checked
@@ -273,7 +278,6 @@ function sameCardTileProps(previous: CatalogCardTileProps, next: CatalogCardTile
   && previous.onOpen === next.onOpen && previous.onToggle === next.onToggle
   && previous.onFamilyOpen === next.onFamilyOpen && previous.onStart === next.onStart
   && previous.onQuickSettings === next.onQuickSettings
-  && (previous.lookups === next.lookups || openDependencies(previous.card.dependsOn, previous.lookups.cardById).length === openDependencies(next.card.dependsOn, next.lookups.cardById).length)
   && sameCardTileData(previous, next);
 }
 CatalogCardTile.displayName = 'CatalogCardTile';

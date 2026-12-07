@@ -4,9 +4,12 @@ import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { defineText, formatNumber, useLang, useText } from '../i18n.ts';
 import { pendingDecisions, targetDetails } from '../question-model.ts';
 import { useCatalog } from '../useCatalog.ts';
+import { useInitialSection, type InitialReady } from '../opening-ready.ts';
 import { EmptyState } from './EmptyState.tsx';
 import { ErrorState } from './ErrorState.tsx';
 import { LoadingState } from './LoadingState.tsx';
+import { ShortcutsHelp } from './ShortcutsHelp.tsx';
+import type { ShortcutScreen } from '../keyboard-shortcuts.ts';
 import '../decision-pool.css';
 
 const text = defineText({
@@ -20,19 +23,25 @@ const text = defineText({
   emptyDescription: 'Здесь появляются ответы, которые ещё нужно внести.',
   pendingHint: 'Внесите ответ в указанную цель, затем подтвердите внесение отдельно через CLI или с помощью агента. Агент автоматически не запускается.',
   question: 'Вопрос', noQuestion: 'Вопрос не указан', noDeck: 'Без колоды',
-  answeredBy: (name: string) => `Ответ: ${name}`, unknownAuthor: 'Автор не указан', unknownDate: 'Дата не указана',
+  answeredBy: (name: string) => `Автор ответа: ${name}`, unknownAuthor: 'Автор не указан', unknownDate: 'Дата не указана',
 });
 
-export function DecisionPoolView({ snapshot, refreshKey, onOpen }: {
+// 2026-11-29: the pool has no shortcuts of its own; the app's shortcuts keep the launcher in the top bar, as in every view.
+const decisionShortcutScreens: readonly ShortcutScreen[] = ['app'];
+
+export function DecisionPoolView({ snapshot, refreshKey, onOpen, onInitialReady }: {
+  onInitialReady?: InitialReady;
   snapshot: WorkspaceSnapshot; refreshKey: number; onOpen: (cardId: string) => void;
 }) {
-  const { catalog, error, refresh } = useCatalog(snapshot, refreshKey);
+  const { catalog, error, refresh } = useCatalog(snapshot, refreshKey, 'read');
+  useInitialSection(onInitialReady, Boolean(catalog || error));
   const t = useText(text);
-  return <section className="decision-pool-view page-light">
+  return <section className="decision-pool-view page-light page-frame">
     <header className="page-head"><div className="page-head-main"><div className="page-title-block"><h1 className="page-title">{t.title}</h1></div></div></header>
     {error && <ErrorState message={error} onRetry={refresh} />}
     {!catalog && !error && <LoadingState message={t.loading} />}
     {catalog && <DecisionPool catalog={catalog} onOpen={onOpen} />}
+    <ShortcutsHelp screens={decisionShortcutScreens} writable={snapshot.writable} />
   </section>;
 }
 

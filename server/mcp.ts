@@ -7,6 +7,7 @@ import { agentInstructions, agentToolDefinitions, AgentToolError, type AgentTool
 import type { AgentCaller, AgentProject } from './agent-ops.ts';
 import { environmentValue } from './environment.ts';
 import { defineText, serverText } from './i18n.ts';
+import { russianPlural } from '../src/i18n.ts';
 import { packagePath } from './package-path.ts';
 
 const messages = defineText({
@@ -61,7 +62,7 @@ Example: deckmate mcp --data ./project --member agent
   serverRunning: (port: number, pid: number) => `Запущенный сервер Deckmate: порт ${port} (pid ${pid})`,
   serverNone: 'Запущенный сервер Deckmate: нет; файлы проекта пишутся напрямую',
   serverUnknown: 'Запущенный сервер Deckmate: неизвестно',
-  tools: (count: number, tokens: number) => `Инструменты: ${count} (tools/list — примерно ${tokens} оценённых токенов)`,
+  tools: (count: number, tokens: number) => `Инструменты: ${count} (tools/list — примерно ${tokens} ${russianPlural(tokens, 'оценённый токен', 'оценённых токена', 'оценённых токенов')})`,
   rateLimited: 'Превышен лимит вызовов инструментов',
 });
 

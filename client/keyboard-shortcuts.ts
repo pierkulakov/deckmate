@@ -7,17 +7,18 @@ import { defineText, textNow } from './i18n.ts';
 import { priorityLabel, stateLabel } from './locales/common.ts';
 import { resolveCardStateAction, type CardStateAction, type CardStateActionContext, type CardStateTrigger } from './card-state-actions.ts';
 import { primaryModifierPressed, type KeyCombo, type ShortcutModifier } from './shortcut-format.ts';
+import { singleKeyShortcutsEnabled } from './single-key-preference.ts';
 
 const text = defineText({
   general: 'General',
   cardOverview: 'Card overview',
-  miniCard: 'Mini Card · pointer over a card',
+  miniCard: 'Mini Card',
   bulkSelection: 'Bulk selection',
   card: 'Card',
   search: 'Search',
   searchCards: 'Search cards',
   toggleOverview: 'Open or close this overview',
-  closeStepwise: 'Clear the selection, return to Hero, close the card, then the deck',
+  closeStepwise: 'Clear the selection, close Ordering or Tags, return to Hero, close the card, then the deck',
   goHand: 'Go to Hand',
   goDecks: 'Go to Decks',
   goTimeline: 'Go to Timeline',
@@ -50,8 +51,8 @@ const text = defineText({
   trashCard: 'Move the card to the Trash',
   toggleBookmark: 'Bookmark or unbookmark the card',
   toggleSelection: 'Select or deselect the card',
-  effortNumber: 'Pointer over Effort: set 0–9',
-  priorityNumber: (low: string, medium: string, high: string) => `Pointer over Priority: 0 = None, 1 = ${low}, 2 = ${medium}, 3 = ${high}`,
+  effortNumber: 'Focus or point to Effort on the focused card: set 0–9',
+  priorityNumber: (low: string, medium: string, high: string) => `Focus or point to Priority on the focused card: 0 = None, 1 = ${low}, 2 = ${medium}, 3 = ${high}`,
   selectAll: 'Select all shown cards',
   invertSelection: 'Invert the selection',
   assignSelection: 'Assign the selection to me',
@@ -78,13 +79,13 @@ const text = defineText({
 }, {
   general: 'Общие',
   cardOverview: 'Карточки',
-  miniCard: 'Мини-карточка · наведение на карточку',
+  miniCard: 'Мини-карточка',
   bulkSelection: 'Массовый выбор',
   card: 'Карточка',
   search: 'Поиск',
   searchCards: 'Поиск карточек',
   toggleOverview: 'Открыть или закрыть этот список',
-  closeStepwise: 'Снять выбор, вернуться к Hero, закрыть карточку, затем колоду',
+  closeStepwise: 'Снять выбор, закрыть панель порядка или тегов, вернуться к Hero, закрыть карточку, затем колоду',
   goHand: 'Перейти в Hand',
   goDecks: 'Перейти в Decks',
   goTimeline: 'Перейти в Timeline',
@@ -117,8 +118,8 @@ const text = defineText({
   trashCard: 'Переместить карточку в корзину',
   toggleBookmark: 'Поставить или снять закладку',
   toggleSelection: 'Выбрать или снять выбор с карточки',
-  effortNumber: 'Наведение на оценку: задать 0–9',
-  priorityNumber: (low: string, medium: string, high: string) => `Наведение на приоритет: 0 = нет, 1 = ${low}, 2 = ${medium}, 3 = ${high}`,
+  effortNumber: 'Оценка карточки в фокусе: наведите указатель на оценку или перейдите к ней, чтобы задать 0–9',
+  priorityNumber: (low: string, medium: string, high: string) => `Приоритет карточки в фокусе: наведите указатель на приоритет или перейдите к нему. 0 = нет, 1 = ${low}, 2 = ${medium}, 3 = ${high}`,
   selectAll: 'Выбрать все показанные карточки',
   invertSelection: 'Инвертировать выбор',
   assignSelection: 'Взять выбранные карточки на себя',
@@ -171,6 +172,7 @@ interface ShortcutSpec {
   shift?: boolean;
   /** Ctrl on Windows/Linux or Cmd on macOS. */
   command?: boolean;
+  focusWithin?: string;
   /** Quick Settings tab; handlers reuse this mapping instead of duplicating it. */
   quickTab?: CardQuickSettingsTab;
   /** Individual-card state keys share the Play resolver; bulk commands deliberately do not. */
@@ -187,6 +189,13 @@ interface ShortcutGroupSpec {
 interface ShortcutGroup extends Omit<ShortcutGroupSpec, 'items'> { items: readonly ShortcutDefinition[] }
 
 const digitCodes = ['Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'] as const;
+const cardResultsSelector = '.catalog-results';
+// 2026-11-22: Timeline renders its planning tiles outside .catalog-results, in PlanningScope's card container.
+const planningCardsSelector = '.planning-cards';
+const openCardSelector = '.card-preview:not(.card-composer)';
+const familyShortcutSelector = `${openCardSelector}, .card-focus-mode.has-card-layout:has(${openCardSelector})`;
+const miniCardSelector = '.deck-card-space[data-card-id], .deck-table-row[data-card-id]';
+const selectionToolbarSelector = '.card-selection-toolbar';
 
 // Group order is General, screen-specific groups, then Search. Labels describe Deckmate behavior;
 // key combinations and contexts follow common board-tool shortcuts (2026-11-05).
@@ -209,19 +218,19 @@ const SHORTCUT_SPECS: readonly ShortcutGroupSpec[] = [
     get title() { return textNow(text).cardOverview; },
     items: [
       { id: 'toggle-card-view', get label() { return textNow(text).toggleCardView; }, code: 'KeyV', shift: true, group: 'deck', screen: 'cards' },
-      { id: 'next-card', get label() { return textNow(text).nextCard; }, code: 'KeyJ', group: 'deck', screen: 'cards' },
-      { id: 'previous-card', get label() { return textNow(text).previousCard; }, code: 'KeyK', group: 'deck', screen: 'cards' },
+      { id: 'next-card', get label() { return textNow(text).nextCard; }, code: 'KeyJ', group: 'deck', screen: 'cards', focusWithin: `${cardResultsSelector}, ${openCardSelector}` },
+      { id: 'previous-card', get label() { return textNow(text).previousCard; }, code: 'KeyK', group: 'deck', screen: 'cards', focusWithin: `${cardResultsSelector}, ${openCardSelector}` },
       { id: 'move-grid-focus', get label() { return textNow(text).moveGridFocus; }, codes: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], group: 'deck', screen: 'cards' },
       // O opens owner settings; Enter opens the card (2026-11-05).
       { id: 'open-focused-card-enter', get label() { return textNow(text).openFocusedCard; }, key: 'Enter', group: 'deck', screen: 'cards' },
-      { id: 'new-card', get label() { return textNow(text).addCard; }, code: 'KeyN', group: 'deck', screen: 'cards', edits: true },
-      { id: 'toggle-select-focused', get label() { return textNow(text).selectFocusedCard; }, code: 'KeyX', group: 'deck', screen: 'cards' },
+      { id: 'new-card', get label() { return textNow(text).addCard; }, code: 'KeyN', group: 'deck', screen: 'cards', edits: true, focusWithin: `${cardResultsSelector}, .deck-action-rail` },
+      { id: 'toggle-select-focused', get label() { return textNow(text).selectFocusedCard; }, code: 'KeyX', group: 'deck', screen: 'cards', focusWithin: miniCardSelector },
       { id: 'open-order-panel', get label() { return textNow(text).toggleOrder; }, code: 'KeyO', shift: true, group: 'deck', screen: 'cards' },
-      { id: 'open-tags-panel', get label() { return textNow(text).toggleTags; }, code: 'KeyT', shift: true, group: 'deck', screen: 'deck' },
+      { id: 'open-tags-panel', get label() { return textNow(text).toggleTags; }, code: 'KeyT', shift: true, group: 'deck', screen: 'cards' },
       { id: 'open-metrics', get label() { return textNow(text).openMetrics; }, code: 'KeyM', shift: true, group: 'deck', screen: 'deck' },
       { id: 'open-recent-activity', get label() { return textNow(text).openActivity; }, code: 'KeyI', shift: true, group: 'deck', screen: 'deck' },
       // Deck.tsx handles S, Shift+S, and Shift+C, so they belong to the deck group even though they require an open card.
-      { id: 'toggle-subcards', get label() { return textNow(text).toggleSubCards; }, code: 'KeyS', group: 'deck', screen: 'card' },
+      { id: 'toggle-subcards', get label() { return textNow(text).toggleSubCards; }, code: 'KeyS', group: 'deck', screen: 'card', focusWithin: familyShortcutSelector },
       { id: 'open-hero', get label() { return textNow(text).openHero; }, code: 'KeyS', shift: true, group: 'deck', screen: 'card' },
       { id: 'new-sub-card', get label() { return textNow(text).createSubCard; }, code: 'KeyC', shift: true, group: 'deck', screen: 'card', edits: true },
     ],
@@ -329,10 +338,28 @@ export function resolveCardShortcutAction(shortcut: ShortcutDefinition, card: Ca
 }
 
 /** Available Shortcuts groups include only shortcuts supported by `screens` (2026-11-05). */
-export function shortcutGroupsFor(screens: readonly ShortcutScreen[], writable: boolean): ShortcutGroup[] {
+export function shortcutGroupsFor(screens: readonly ShortcutScreen[], writable: boolean, singleKeys = singleKeyShortcutsEnabled()): ShortcutGroup[] {
   return SHORTCUT_GROUPS
-    .map(group => ({ ...group, items: group.items.filter(item => screens.includes(item.screen) && (writable || !item.edits)) }))
+    // 2026-11-16: keep `title` a getter so a language switch re-reads it, as item labels already are.
+    .map(group => ({ ...group, get title() { return group.title; }, items: group.items.filter(item => screens.includes(item.screen) && (writable || !item.edits) && (singleKeys || !isSingleKeyShortcut(item.combo))) }))
     .filter(group => group.items.length > 0);
+}
+
+// 2026-11-18: classify the registered combination, not event.shiftKey or the layout-dependent key value.
+// '?' may need Shift to type; Space and named navigation keys keep their existing behavior.
+export function isSingleKeyShortcut(combo: KeyCombo): boolean {
+  return !combo.modifiers?.length && /^(?:[\p{L}\p{N}\p{P}\p{S}]|Key[A-Z]|Digit(?:[0-9]|0To[39])|Comma|Period)$/u.test(combo.key);
+}
+
+function keyTarget(event: KeyboardEvent): Element | null {
+  return typeof Element !== 'undefined' && event.target instanceof Element ? event.target : null;
+}
+
+function shortcutFocusWithin(shortcut: ShortcutDefinition): string | undefined {
+  if (shortcut.group === 'open-card') return openCardSelector;
+  if (shortcut.group === 'mini-card') return shortcut.codes ? `${miniCardSelector}, ${openCardSelector}` : miniCardSelector;
+  if (shortcut.group === 'bulk') return `${cardResultsSelector}, ${planningCardsSelector}, ${selectionToolbarSelector}`;
+  return shortcut.focusWithin;
 }
 
 export function matchShortcut(event: KeyboardEvent, shortcuts: readonly ShortcutDefinition[] = ALL_SHORTCUTS): ShortcutDefinition | null {
@@ -340,19 +367,43 @@ export function matchShortcut(event: KeyboardEvent, shortcuts: readonly Shortcut
   const command = primaryModifierPressed(event);
   for (const shortcut of shortcuts) {
     if (command !== (shortcut.command ?? false)) continue;
-    const matched = shortcut.codes ? shortcut.codes.includes(event.code) : shortcut.code ? event.code === shortcut.code : event.key === shortcut.key;
+    // A code list, a single code, or a character key: three match shapes, checked one at a time.
+    let matched = false;
+    if (shortcut.codes) matched = shortcut.codes.includes(event.code);
+    else if (shortcut.code) matched = event.code === shortcut.code;
+    else matched = event.key === shortcut.key;
     if (!matched) continue;
     // Character shortcuts ('?') already carry the final character in event.key, so shiftKey is irrelevant.
     const matchedByCharacter = !shortcut.codes && !shortcut.code;
     if (!matchedByCharacter && (shortcut.shift ?? false) !== event.shiftKey) continue;
+    if (isSingleKeyShortcut(shortcut.combo)) {
+      if (!singleKeyShortcutsEnabled()) continue;
+      const focusWithin = shortcutFocusWithin(shortcut);
+      if (focusWithin && !keyTarget(event)?.closest(focusWithin)) continue;
+    }
     return shortcut;
   }
   return null;
 }
 
 const textEntrySelector = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+
+export function matchDeckShortcut(event: KeyboardEvent): ShortcutDefinition | null {
+  const shortcut = matchShortcut(event);
+  if (!shortcut) return null;
+  // 2026-11-18: only these deck-owned commands act inside the phone's card dialog, including its family panel.
+  const family = shortcut.id === 'toggle-subcards' || shortcut.id === 'new-sub-card';
+  const fromCard = family && keyTarget(event)?.closest(familyShortcutSelector);
+  return shortcutTargetBlocked(event, fromCard ? 'open-card' : undefined) ? null : shortcut;
+}
+
 // 2026-11-13: non-dialog Radix layers must also block the deck's earlier window-capture handler.
-const floatingLayerSelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], [data-escape-layer]';
+// 2026-11-26: a layer playing its exit is already closed and no longer holds the keyboard.
+const floatingLayerSelector = ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], [data-escape-layer])';
+// 2026-12-07: an open tooltip never holds the keyboard, yet its dismiss listener claims Escape until its exit ends.
+export const closingLayerSelector = `:is(${floatingLayerSelector}, [role="tooltip"])[data-state="closed"]`;
+// A listbox inside a closing dialog has no data-state of its own.
+const activeLayerSelector = floatingLayerSelector + ':not([inert], [inert] *, [data-state="closed"], [data-state="closed"] *)';
 let openCardTargets = 0;
 const hoverShortcutRoots = new Set<ParentNode>();
 
@@ -363,14 +414,22 @@ export function claimOpenCardShortcuts(): () => void {
 }
 
 function selectionIsActive(): boolean {
-  return [...document.querySelectorAll<HTMLElement>('.card-selection-toolbar, .planning-selection')].some(toolbar => toolbar.getClientRects().length > 0);
+  return [...document.querySelectorAll<HTMLElement>(selectionToolbarSelector)].some(toolbar => toolbar.getClientRects().length > 0);
+}
+
+export function openLayerBlocksKeyboard(scope?: 'open-card' | 'hover' | 'bulk' | 'selection'): boolean {
+  return [...document.querySelectorAll<HTMLElement>(activeLayerSelector)].some(layer => {
+    // 2026-11-11: the phone's full-screen card owns open-card keys; its nested dialogs still block them.
+    if (scope === 'open-card' && layer.matches('.card-focus-mode') && layer.querySelector('.card-preview')) return false;
+    return layer.getClientRects().length > 0;
+  });
 }
 
 // One app-wide guard disables global shortcuts during text input, editing, or an open dialog.
 // Portaled layers may remain in the DOM, so rectangles determine visibility.
 export function shortcutTargetBlocked(event: KeyboardEvent, scope?: 'open-card' | 'hover' | 'bulk' | 'selection'): boolean {
   if (event.defaultPrevented || event.repeat || event.isComposing) return true;
-  const target = event.target instanceof Element ? event.target : null;
+  const target = keyTarget(event);
   if (target?.closest(textEntrySelector)) return true;
   // 2026-11-10: a card panel owns Escape before the deck's older capture listener can close the whole card.
   if (!scope && event.key === 'Escape' && document.querySelector('[data-card-panel-open="true"]')) return true;
@@ -380,16 +439,12 @@ export function shortcutTargetBlocked(event: KeyboardEvent, scope?: 'open-card' 
   if (scope !== 'bulk' && scope !== 'selection' && bulkShortcut && selectionIsActive()) return true;
   // 2026-11-05: mini-card wins over the open card and the old focused-card handler, regardless of listener order.
   const hoveredShortcut = matchShortcut(event, HOVER_CARD_SHORTCUTS);
-  const hoveredCard = hoveredShortcut ? hoveredCardElement(document) : null;
+  const hoveredCard = hoveredShortcut ? shortcutCardElement(event, hoveredShortcut, document) : null;
   if (hoveredShortcut && hoveredCard) {
     if (scope === 'open-card') return true;
     if (!scope && (hoveredShortcut.id !== 'hover-work' || [...hoverShortcutRoots].some(root => root.contains(hoveredCard)))) return true;
   }
-  return [...document.querySelectorAll<HTMLElement>(floatingLayerSelector)].some(layer => {
-    // 2026-11-11: the phone's full-screen card owns open-card keys; its nested dialogs still block them.
-    if (scope === 'open-card' && layer.matches('.card-focus-mode') && layer.querySelector('.card-preview')) return false;
-    return layer.getClientRects().length > 0;
-  });
+  return openLayerBlocksKeyboard(scope);
 }
 
 type HoveredCardAction = 'work' | 'tags' | 'hand' | 'hero' | 'archive' | 'delete' | 'done' | 'bookmark' | 'select';
@@ -413,7 +468,16 @@ function visibleHovered(elements: Iterable<HTMLElement>): HTMLElement | null {
 }
 
 function hoveredCardElement(root: ParentNode): HTMLElement | null {
-  return visibleHovered(root.querySelectorAll<HTMLElement>('.deck-card-space[data-card-id], .deck-table-row[data-card-id]'));
+  return visibleHovered(root.querySelectorAll<HTMLElement>(miniCardSelector));
+}
+
+function shortcutCardElement(event: KeyboardEvent, shortcut: ShortcutDefinition, root: ParentNode): HTMLElement | null {
+  // 2026-11-22: the whole mini-card group resolves by focus first; the pointer only fills in when no mini card has it.
+  const focused = keyTarget(event)?.closest<HTMLElement>(miniCardSelector);
+  if (focused && root.contains(focused)) return focused;
+  // The pointer must never redirect a character shortcut away from the focused card (2026-11-18).
+  if (isSingleKeyShortcut(shortcut.combo)) return null;
+  return hoveredCardElement(root);
 }
 
 function propertyCardId(element: HTMLElement): string {
@@ -427,7 +491,11 @@ function propertyCardId(element: HTMLElement): string {
  */
 export function resolveHoveredCardShortcut(event: KeyboardEvent, root: ParentNode = document): HoveredCardShortcut | null {
   if (shortcutTargetBlocked(event, 'hover')) return null;
-  const property = visibleHovered(root.querySelectorAll<HTMLElement>('[data-shortcut-property]'));
+  const target = keyTarget(event);
+  const propertyScope = target?.closest(`${miniCardSelector}, ${openCardSelector}`);
+  const property = propertyScope && root.contains(propertyScope)
+    ? target?.closest<HTMLElement>('[data-shortcut-property]') ?? visibleHovered(propertyScope.querySelectorAll<HTMLElement>('[data-shortcut-property]'))
+    : null;
   let numericProperty: string | null = null;
   if (property && /^Digit[0-9]$/u.test(event.code)) {
     numericProperty = property.dataset.shortcutProperty === 'effort' ? 'hover-effort-number' : 'hover-priority-number';
@@ -447,7 +515,7 @@ export function resolveHoveredCardShortcut(event: KeyboardEvent, root: ParentNod
     const priorities: (CardPriority | null)[] = [null, 'low', 'medium', 'high'];
     return { kind: 'priority', cardId, anchor: property, shortcut, value: priorities[value] };
   }
-  const cardElement = hoveredCardElement(root);
+  const cardElement = shortcutCardElement(event, shortcut, root);
   const cardId = cardElement?.dataset.cardId ?? '';
   if (!cardElement || !cardId) return null;
   const anchor = cardElement.querySelector<HTMLElement>('.deck-card-open, .catalog-table-title') ?? cardElement;

@@ -55,7 +55,7 @@ function keyPart(key: string, platform: ShortcutPlatform, lang: Lang): { parts: 
     Escape: [mac ? '⎋' : 'Esc', t.escape], Space: [t.space, t.space], Tab: ['Tab', t.tab],
     ArrowLeft: ['←', t.left], ArrowRight: ['→', t.right], ArrowUp: ['↑', t.up], ArrowDown: ['↓', t.down],
     Digit0To9: ['0–9', t.digits], Digit0To3: ['0–3', t.priorities],
-    Slash: ['/', t.slash], '/': ['/', t.slash], '?': ['?', t.question], Comma: [',', t.comma], Period: ['.', t.period], '=': ['=', t.equals], '−': ['−', t.minus],
+    '/': ['/', t.slash], '?': ['?', t.question], Comma: [',', t.comma], Period: ['.', t.period], '=': ['=', t.equals], '−': ['−', t.minus],
     Click: [t.click.toLowerCase(), t.click], Wheel: [t.wheel.toLowerCase(), t.wheel],
   };
   if (key === 'ArrowKeys') return { parts: ['←', '↑', '↓', '→'].map(glyph => ({ glyph })), name: t.arrows };

@@ -32,6 +32,9 @@
     background: color-mix(in srgb, var(--server-color) 19%, transparent); }
 }
 .server-status-dot { position: relative; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--server-color); }
+/* 2026-11-26: a lost connection hollows the dot. Where the chip has no label, the state must not rest on color and
+   motion alone. */
+:is(.is-reconnecting, .is-offline) .server-status-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--server-color); }
 
 /* Every label occupies the same cell: the widest one sets the width, the active one fades and slides in. */
 .server-status-labels { display: grid; overflow: hidden; }
@@ -55,26 +58,35 @@
 .server-status-card { position: fixed; top: calc(var(--topbar-height, 52px) + var(--space-2)); left: var(--space-2); z-index: 160; width: min(288px, calc(100vw - 16px)); padding: 12px 14px 13px; font-size: 13px; }
 .server-status-card[data-state='open'] { animation: server-status-card-in var(--motion-feedback) var(--ease-out); }
 @keyframes server-status-card-in { from { opacity: 0; transform: translateY(-3px) scale(.98); } }
+/* 2026-11-26: the card leaves the way it came, quicker than its 150 ms entrance. */
+.server-status-card[data-state='closed'] { animation: server-status-card-out var(--motion-exit-quick) var(--ease-exit); }
+@keyframes server-status-card-out { to { opacity: 0; transform: translateY(-3px) scale(.98); } }
 .server-status-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .server-status-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .server-status-detail { margin: 0 0 11px; color: var(--muted); line-height: 1.4; }
 .server-status-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .server-status-facts dt { color: var(--muted); }
-.server-status-facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-status-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .server-status-facts .is-number { font-family: 'Geist Mono', monospace; font-variant-numeric: tabular-nums; }
 
-/* Below 1180 the live label gives way to the tabs; other states keep their text even without animation or color. */
+/* 2026-11-26: below 1180 the chip beside the tabs is its dot alone in every state. A label that appeared only when the
+   connection dropped pushed the tabs aside and, on the narrowest two-row header, added a third row. The words stay in
+   the details card, in the menu and in the phone's own status row. */
 @media (max-width: 1180px) {
   .server-status-sizer, .server-status-labels { display: none; }
-  .server-status:not(.is-live) .server-status-labels, .mission-control .server-status-labels { display: grid; }
+  .mission-control .server-status-labels, .phone-server-status .server-status-labels { display: grid; }
   .server-status-labels > span:not(.is-active) { display: none; }
-  .mission-control .server-status-sizer { display: inline-flex; }
+  .mission-control .server-status-sizer, .phone-server-status .server-status-sizer { display: inline-flex; }
 }
-/* Keep the tab labels whole beside a visible status just above the two-row breakpoint. */
-@media (min-width: 861px) and (max-width: 900px) {
-  .global-topbar:has(.server-status:not(.is-live)) .global-tabs button { padding-inline: var(--space-2); }
-}
+/* 2026-11-18: the phone's own status row never needs to reclaim space for tabs. Keep the capsule ends
+   on the reserved cell when a save or a locale change swaps in a longer label. */
+.phone-server-status .server-status { width: 100%; }
+.phone-server-status .server-status-face::after, .phone-server-status .server-status-face > span { transform: none; }
 @media (pointer: coarse) { .server-status { min-width: var(--control-target-touch, 44px); min-height: var(--control-target-touch, 44px); } }
+@media (max-width: 480px) {
+  .server-status-facts { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .server-status-facts dd { margin-bottom: var(--space-2); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .server-status-face::after, .server-status-face > span, .server-status-labels > span.is-active { transition: none; }

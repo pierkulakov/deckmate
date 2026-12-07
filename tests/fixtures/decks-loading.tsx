@@ -14,8 +14,10 @@ const releases = new Map<string, () => void>();
 const gate = (name: string) => new Promise<void>(resolve => releases.set(name, resolve));
 const initialCatalog = gate('catalog');
 const retryCatalog = gate('retry');
+const initialPulse = gate('pulse');
 const requests: string[] = [];
 let retryFails = false;
+let retrying = false;
 const title = long ? 'Производство окружения и окончательная приёмка прибрежного поселения' : 'Deck';
 const catalog: CatalogView = {
   rootIdentity: 'decks-loading', formatLanguage: 'en', manifestHash: 'manifest', optionsHash: 'options', configured: true, indexedAt: '',
@@ -38,7 +40,7 @@ window.fetch = async (input, init) => {
   });
   if (url.pathname === '/api/catalog') {
     requests.push('catalog');
-    if (requests.length === 1) {
+    if (!retrying) {
       await initialCatalog;
       if (state === 'error') throw new TypeError('Controlled catalog connection failure');
     } else {
@@ -47,8 +49,11 @@ window.fetch = async (input, init) => {
     }
     return Response.json(state === 'empty' ? emptyCatalog : catalog);
   }
-  if (url.pathname === '/api/project-pulse') return Response.json({ inProgress: { count: 0, ownerIds: [] },
-    review: { count: 0, oldestSince: null, deckId: null }, accepted: { days: Array(14).fill(0), total: 0 }, run: null, withoutDeck: 0 });
+  if (url.pathname === '/api/project-pulse') {
+    if (state === 'ready') await initialPulse;
+    return Response.json({ inProgress: { count: 0, ownerIds: [] },
+      review: { count: 0, oldestSince: null, deckId: null }, accepted: { days: Array(14).fill(0), total: 0 }, run: null, withoutDeck: 0 });
+  }
   if (url.pathname === '/api/notifications') return Response.json({ source: 'sandbox', member: null, members: [], stacks: [], total: 0, watching: [], warnings: [] });
   if (url.pathname === '/api/onboarding-facts') return Response.json({ agentSkill: false });
   return Response.json({ entries: [], warnings: [] });
@@ -62,6 +67,8 @@ window.WebSocket = FixtureSocket as unknown as typeof WebSocket;
 Object.assign(window, { decksLoadingTest: {
   requests,
   release: () => releases.get('catalog')!(),
+  beginRetry: () => { retrying = true; },
+  releasePulse: () => releases.get('pulse')!(),
   releaseRetry: () => releases.get('retry')!(),
   failRetry: () => { retryFails = true; },
 } });

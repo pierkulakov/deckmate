@@ -32,6 +32,12 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: virtualKey });
     await delay(100);
   }
+  async function pressFocusedW(character = 'w') {
+    const opener = `${reviewTile} :is(.deck-card-open, .catalog-table-title)`;
+    await page.callFunction('selector => document.querySelector(selector).focus()', opener);
+    expect(await page.callFunction('selector => document.activeElement.matches(selector)', opener)).toBe(true);
+    await key(character, 'KeyW');
+  }
   beforeAll(async () => {
     page = await openHeadlessBrowser({ width: 1440, height: 1000, scale: 1 });
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -40,11 +46,17 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
   }, 90000);
   afterAll(async () => { await page?.close(); }, 20000);
 
-  it.each(['cards', 'table'])('hover-Space and hover-W open Review decisions without writing or reassigning (%s)', async layout => {
+  it.each(['cards', 'table'])('hover-Space and focused W open Review decisions without writing or reassigning (%s)', async layout => {
     for (const [character, code] of [[' ', 'Space'], ['ц', 'KeyW']]) {
       await render({ layout });
       await hover();
       await key(character, code);
+      if (code === 'KeyW') {
+        // 2026-11-18: pointing alone must not send a character shortcut to a card outside keyboard focus.
+        expect(await page.evaluate(`Boolean(document.querySelector('.card-review-menu'))`)).toBe(false);
+        expect(await page.evaluate('window.cardStateTest.requests')).toEqual([]);
+        await pressFocusedW(character);
+      }
       await until(`Boolean(document.querySelector('.card-review-accept'))`);
       const target = code === 'Space' ? '.card-review-menu' : '.card-review-accept';
       expect(await page.evaluate(`document.activeElement === document.querySelector('${target}')`)).toBe(true);
@@ -58,17 +70,16 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
       if (code === 'Space') await click('.card-review-accept');
       else await key('Enter', 'Enter');
       await until('window.cardStateTest.requests.length === 1');
-      expect(await page.evaluate('window.cardStateTest.requests[0]')).toMatchObject({ action: 'set-card-state', state: 'done', sourceHash: 'card-hash', manifestHash: 'manifest-hash' });
+      expect(await page.evaluate('window.cardStateTest.requests[0]')).toMatchObject({ action: 'set-card-state', cardId: 'card:review', state: 'done', sourceHash: 'card-hash', manifestHash: 'manifest-hash' });
       await until(`document.activeElement === document.querySelector('.card-state-done')`);
     }
   });
 
-  it.each(['space', 'done'])('consumes the hover %s request before Back/Forward remounts the card', async trigger => {
+  it.each(['space', 'done'])('consumes the mini-card %s request before Back/Forward remounts the card', async trigger => {
     await render();
     await page.evaluate(`history.pushState(null, '', location.href)`);
-    await hover();
-    if (trigger === 'space') await key(' ', 'Space');
-    else await key('w', 'KeyW');
+    if (trigger === 'space') { await hover(); await key(' ', 'Space'); }
+    else await pressFocusedW();
     await until(`Boolean(document.querySelector('.card-review-menu'))`);
     await key('Escape', 'Escape');
     await page.evaluate('history.back()');
@@ -83,8 +94,7 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
 
   it('keeps the reason after a real HTTP 409/store refresh and retries only with explicit current data', async () => {
     await render();
-    await hover();
-    await key('w', 'KeyW');
+    await pressFocusedW();
     await click('.card-review-return');
     await until(`Boolean(document.querySelector('.journey-return-reason input')) && document.activeElement === document.querySelector('.journey-return-reason input')`);
     await page.send('Input.insertText', { text: 'Исправить результат' });
@@ -103,12 +113,12 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
     expect(await page.evaluate('window.cardStateTest.cards()[0]')).toMatchObject({ state: 'not-started', owner: 'Leo Park' });
   });
 
-  it.each(['done', 'wont-do'])('hover-Space leaves %s alone; W reopens without assigning', async state => {
+  it.each(['done', 'wont-do'])('hover-Space leaves %s alone; focused W reopens without assigning', async state => {
     await render({ state });
     await hover();
     await key(' ', 'Space');
     expect(await page.evaluate('window.cardStateTest.requests')).toEqual([]);
-    await key('w', 'KeyW');
+    await pressFocusedW();
     await until('window.cardStateTest.requests.length === 1');
     expect(await page.evaluate('window.cardStateTest.requests[0]')).toMatchObject({ action: 'set-card-state', state: 'not-started' });
     expect(await page.evaluate('window.cardStateTest.cards()[0].owner')).toBe('Leo Park');
@@ -130,7 +140,7 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
       { action: 'set-card-state', state: 'started' },
       { action: 'set-card-state', state: 'not-started' },
     ]);
-    await key('w', 'KeyW');
+    await pressFocusedW();
     await until('window.cardStateTest.requests.length === 4');
     expect(await page.evaluate('window.cardStateTest.requests[3]')).toMatchObject({ action: 'set-card-state', state: 'done' });
   });
@@ -142,7 +152,7 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
       await until(`Boolean(document.querySelector('.card-selection-toolbar'))`);
       await hover();
       if (trigger === 'done') {
-        await key('w', 'KeyW');
+        await pressFocusedW();
         await until(`Boolean(document.querySelector('.bulk-actions-dialog'))`);
         expect(await page.evaluate('window.cardStateTest.requests')).toEqual([]);
         await click('.bulk-dialog-footer button[type="submit"]');
@@ -154,12 +164,13 @@ describe.skipIf(!browserPath)('card state shortcuts on the real Deck', () => {
     }
   });
 
-  it('blocks read-only hover mutations in both layouts', async () => {
+  it('blocks read-only hover-Space and focused W in both layouts', async () => {
     for (const layout of ['cards', 'table']) {
       await render({ layout, writable: false });
       await hover();
       await key(' ', 'Space');
-      await key('w', 'KeyW');
+      await pressFocusedW();
+      expect(await page.evaluate(`Boolean(document.querySelector('.card-review-menu'))`)).toBe(false);
       expect(await page.evaluate('window.cardStateTest.requests')).toEqual([]);
     }
     expect(page.consoleErrors).toEqual([]);

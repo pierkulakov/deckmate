@@ -5,13 +5,12 @@
 
 /* 2026-11-10: the panel heading keeps its compact caps and uses the Foil 600 weight. */
 .attachments-heading { display: flex; align-items: center; gap: 24px; min-height: 24px; }
-.attachments-heading h2 { margin: 0; min-width: 0; overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 600; line-height: 14px; letter-spacing: .24px; text-transform: uppercase; white-space: nowrap; text-overflow: ellipsis; }
+.attachments-heading h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Filter and sort controls share the Sub Cards header button style. */
 .attachments-tools { display: flex; flex-shrink: 0; gap: 4px; margin-left: auto; }
-.attachments-tools .ui-button { width: 24px; height: 24px; min-height: 24px; padding: 0 3px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: transparent; color: var(--edit-link); }
-.attachments-tools .ui-button:hover:not(:disabled) { border-color: var(--button-line); background: var(--hover); }
-.attachments-tools .ui-button[aria-expanded="true"], .attachments-tools .ui-button.is-active { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
-.attachments-tools .ui-button:is([aria-expanded="true"], .is-active):hover:not(:disabled) { border-color: var(--mark); background: var(--mark-tint-strong); color: var(--mark); }
+.attachments-tools .ui-button { width: 24px; height: 24px; min-height: 24px; padding: 0 3px; }
+.attachments-tools .ui-button:where(:not([aria-expanded="true"], .is-on)) { border-color: var(--control-line); color: var(--edit-link); }
+.attachments-tools .ui-button:where(:not([aria-expanded="true"], .is-on)):hover:not(:disabled) { border-color: var(--button-line); background: var(--hover); }
 /* 2026-11-12: filters must share the card menu layer above the phone's full-screen focus shell. */
 .attachments-menu { min-width: 160px; }
 .dropdown.attachments-menu { z-index: 90; }
@@ -19,28 +18,29 @@
 
 /* 2026-11-10: the drop box keeps its dimensions and uses the Foil 2px field corner and quiet line. */
 .attachments-add { display: flex; flex-direction: column; gap: 8px; }
-.attachments-drop { position: relative; display: flex; flex-direction: column; align-items: center; padding: 16px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: var(--ground); transition: border-color var(--motion-feedback); }
+/* 2026-11-22: a dashed, unfilled zone invites a drop like the Add deck slot; a solid filled frame read as a text field. */
+.attachments-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-4); border: var(--control-hairline) dashed var(--control-line); border-radius: var(--control-radius); background: transparent; text-align: center; transition: border-color var(--motion-feedback) var(--ease-out); }
 .attachments-panel.is-drop-target .attachments-drop { border-color: var(--mint-edge, var(--accent)); }
 /* 2026-11-08: the invitation wraps on a narrow panel; the browse link is the only way to pick a file, so it never hides
    under an ellipsis — only the invitation text may break (CP-09). */
-.attachments-drop-text { max-width: 100%; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 18px; }
+.attachments-drop-text { max-width: 100%; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 18px; }
 .attachments-browse { padding: 0; border: 0; background: none; color: var(--action-mint-ink); font: inherit; white-space: nowrap; cursor: pointer; }
 .attachments-browse:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .attachments-browse:disabled { cursor: default; opacity: .5; }
-.attachments-busy { position: absolute; top: 50%; right: 16px; margin-top: -7px; color: var(--edit-hint); }
+.attachments-busy { color: var(--muted); }
+.attachments-hint { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 
 .attachments-message { margin: 0; color: var(--edit-hint); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .attachments-message.is-error { color: var(--danger); }
 .attachments-project-form, .attachments-project-form label { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.attachments-project-form input { width: 100%; min-width: 0; padding: 8px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--ink); background: var(--ground); font: inherit; }
-.attachments-project-form input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.attachments-project-form input { width: 100%; min-width: 0; padding: var(--space-2); }
 .attachments-project-form > button { align-self: flex-start; max-width: 100%; }
 .attachments-project-path { margin: 0; color: var(--muted); overflow-wrap: anywhere; line-height: 16px; }
 .attachments-project-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-/* Asked only when the file is inserted in the card text; sits right under the row it belongs to. */
-.attachments-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--edit-line); border-radius: var(--glass-radius); background: var(--edit-bg); }
-.attachments-confirm p { margin: 0; color: var(--ink); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.attachments-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attachments-confirm-overlay { position: fixed; inset: 0; z-index: var(--z-attach-overlay); background: var(--scrim); }
+.attachments-confirm.dialog-panel { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); z-index: var(--z-attach-dialog); width: min(440px, calc(100vw - var(--space-6))); }
+.attachments-confirm-body { display: grid; gap: var(--space-2); overflow-wrap: anywhere; font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
+.attachments-confirm-body p { margin: 0; }
 
 /* Each file shows its author, date, size and actions; image previews open the viewer. */
 .attachments-list { display: flex; flex-direction: column; gap: 24px; margin: 0; padding: 0; list-style: none; }
@@ -61,9 +61,10 @@
 .attachment-copy-control .attachment-copy-feedback::after { left: auto; right: 8px; }
 .attachments-preview { position: relative; display: flex; justify-content: center; width: 100%; aspect-ratio: 4 / 3; max-height: 240px; padding: 0; border: 0; border-radius: var(--control-radius); background: var(--ground); overflow: hidden; cursor: zoom-in; }
 .attachments-preview > :is(img, .image-fallback) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.attachments-file { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: var(--ground); color: var(--edit-hint); }
+.attachments-file { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: var(--ground); color: var(--edit-hint); }
+.attachments-file.has-preview { padding: 0; border: 0; background: transparent; }
 .attachments-file > svg { flex-shrink: 0; }
-.attachments-file > span { min-width: 0; overflow: hidden; color: var(--ink); font-size: 14px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+.attachments-file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; line-height: 16px; }
 .attachments-file > small { flex-shrink: 0; margin-left: auto; color: var(--danger); font-size: 12px; }
 /* 2026-11-12: in a narrow column the uploader name moves to its own line instead of shrinking to zero beside the actions. */
 @container attachments (max-width: 320px) {
@@ -72,34 +73,40 @@
   .attachments-row-actions { flex-basis: 100%; justify-content: flex-end; }
 }
 
-/* Image viewer: zoom, pan and navigation between card images. The scrim is the darker --scrim-heavy token: images need a near-black field. */
+/* 2026-11-18: the scrim belongs behind the viewer; an opaque stage leaves no second copy of the active image showing through. */
 .attachment-viewer-overlay { position: fixed; inset: 0; z-index: var(--z-viewer-overlay); background: var(--scrim-heavy); }
 .attachment-viewer { position: fixed; inset: 0; z-index: var(--z-viewer); display: flex; flex-direction: column; background: transparent; outline: none; }
-.attachment-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 16px; background: var(--sidebar); border-bottom: 1px solid var(--line); }
-.attachment-viewer-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; color: var(--ink); }
-.attachment-viewer-name strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 2026-11-08: the counter is one short number; it never shrinks or breaks — the long file name takes the ellipsis (CP-12). */
+.attachment-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) var(--space-4); background: var(--sidebar); border-bottom: 1px solid var(--line); }
+.attachment-viewer-name { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; color: var(--ink); }
+.attachment-viewer-name h2 { margin: 0; min-width: 0; font-size: var(--text-ui-size); line-height: var(--text-ui-leading); font-weight: 500; overflow-wrap: anywhere; }
 .attachment-viewer-name span { flex-shrink: 0; color: var(--muted); font-family: 'Geist Mono', monospace; font-size: 12px; white-space: nowrap; }
 .attachment-viewer-tools { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 .attachment-viewer-tools .ui-button, .attachment-viewer-tools a { color: var(--ink); }
 .attachment-viewer-zoom { min-width: var(--control-target-touch); color: var(--muted); font-family: 'Geist Mono', monospace; font-size: 12px; text-align: center; }
-.attachment-viewer-stage { position: relative; display: grid; place-items: center; min-height: 0; flex: 1; overflow: hidden; }
+.attachment-viewer-stage { position: relative; display: grid; place-items: center; min-height: 0; flex: 1; overflow: hidden; background: var(--ground); }
 .attachment-viewer-pan { display: grid; place-items: center; width: 100%; height: 100%; cursor: default; }
+.attachment-viewer-pan[data-zoomed] { touch-action: none; cursor: grab; }
 .attachment-viewer-pan.is-dragging { cursor: grabbing; }
-.attachment-viewer-pan > :is(img, .image-fallback) { position: absolute; width: calc(100% - 120px); height: calc(100% - 40px); object-fit: scale-down; border-radius: 4px; user-select: none; touch-action: none; transform-origin: center center; }
-.attachment-viewer-arrow { position: absolute; top: 50%; transform: translateY(-50%); color: var(--overlay-ink); background: color-mix(in srgb, var(--overlay-face) 75%, transparent); }
+.attachment-viewer-pan > :is(img, .image-fallback) { position: absolute; width: calc(100% - 120px); height: calc(100% - var(--space-10)); object-fit: scale-down; user-select: none; transform-origin: center center; }
+.attachment-viewer-arrow.ui-button { position: absolute; top: 50%; translate: 0 -50%; color: var(--overlay-ink); background: var(--overlay-face); --focus-ink: var(--overlay-ink); }
 .attachment-viewer-previous { left: 14px; }
 .attachment-viewer-next { right: 14px; }
-.attachment-viewer-arrow:hover:not(:disabled) { background: var(--overlay-face); }
-.attachment-viewer-hint { padding: 8px 16px; background: var(--sidebar); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; text-align: center; }
+.attachment-viewer-arrow.ui-button:hover:not(:disabled) { color: var(--ink); background: var(--hover); --focus-ink: var(--focus); }
+.attachment-viewer-hint { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-3); padding: var(--space-2) var(--space-4); background: var(--sidebar); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); text-align: center; }
+.attachment-viewer-hint-touch { display: none; }
 @media (max-width: 600px) {
   .attachment-viewer-bar { flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-3); }
   .attachment-viewer-name { justify-content: space-between; }
-  .attachment-viewer-tools { justify-content: flex-end; }
+  .attachment-viewer-tools { justify-content: flex-end; flex-wrap: wrap; }
+  .attachment-viewer-pan > :is(img, .image-fallback) { width: calc(100% - 2 * var(--space-2)); }
+  .attachment-viewer-previous { left: var(--space-2); }
+  .attachment-viewer-next { right: var(--space-2); }
 }
 @media (pointer: coarse) {
   .attachments-tools .ui-button, .attachments-row-actions .ui-button { width: var(--control-target-touch); height: var(--control-target-touch); min-height: var(--control-target-touch); }
   .attachments-tools, .attachments-row-actions { gap: var(--space-2); }
   .attachments-row-head { flex-wrap: wrap; }
-  .attachments-browse, .attachments-preview { min-height: var(--control-target-touch); }
+  .attachments-browse, .attachments-preview, .attachments-confirm-actions .ui-button { min-height: var(--control-target-touch); }
+  .attachment-viewer-hint-pointer { display: none; }
+  .attachment-viewer-hint-touch { display: inline; }
 }

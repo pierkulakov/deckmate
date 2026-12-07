@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { packagePath } from './package-path.ts';
 import { promisify } from 'node:util';
 import type { ApiFailure, DataSource, WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 import { readIteration } from './document.ts';
@@ -42,11 +41,10 @@ export class Repository {
       editMode: this.config.editMode, iteration: readIteration(iterations) };
   }
 
-  private async board(root: string, check: boolean): Promise<void> {
+  private async board(root: string): Promise<void> {
     const script = await containedFile(root, 'Tools/board.py');
     try {
-      const arguments_ = check ? ['-B', script, '--check'] : ['-B', packagePath('tools', 'rebuild-board.py'), root];
-      await executeFile(this.config.python, arguments_,
+      await executeFile(this.config.python, ['-B', script, '--check'],
         { cwd: root, windowsHide: true, timeout: 15000, encoding: 'utf8' });
     } catch (error) {
       const failure = error as { stdout?: string; stderr?: string };
@@ -59,7 +57,7 @@ export class Repository {
     // 2026-11-05: native-card projects have no legacy board renderer; only projects supplying one need Python.
     try { await containedFile(this.config.writeRoot, 'Tools/board.py'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
-    await this.board(this.config.writeRoot, true);
+    await this.board(this.config.writeRoot);
   }
 }
 

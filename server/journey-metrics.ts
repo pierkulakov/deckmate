@@ -1,4 +1,5 @@
 import { defineText, serverText } from './i18n.ts';
+import { russianPlural } from '../src/i18n.ts';
 import type { CatalogCard, CatalogView, JourneyMetrics, JourneyStepMetrics, JourneyStepReturn } from '../src/catalog-contracts.ts';
 import type { ActivityStateTransition } from '../src/activity-contracts.ts';
 import { readWholeActivity } from './activity.ts';
@@ -6,7 +7,7 @@ import { readWholeActivity } from './activity.ts';
 const messages = defineText({
   unreadableEntries: (count: number) => `Unread journal entries: ${count}; metrics may be incomplete.`,
 }, {
-  unreadableEntries: (count: number) => `Не прочитано записей журнала: ${count}; метрики могут быть неполными.`,
+  unreadableEntries: (count: number) => `${russianPlural(count, 'Не прочитана запись журнала', 'Не прочитано записей журнала', 'Не прочитано записей журнала')}: ${count}; метрики могут быть неполными.`,
 });
 
 

@@ -4,6 +4,7 @@
 import { ArrowUpRight } from 'lucide-react';
 import { useMemo } from 'react';
 import type { CardPriority, CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
+import { memberForOwner } from './CardOwnerAvatar.tsx';
 import { CardFaceStatus, cardFaceStatus } from './CardIndicators.tsx';
 import { CardTags } from './CardTags.tsx';
 import { CardMetrics, cardMetricsOf } from './CardMetrics.tsx';
@@ -51,8 +52,9 @@ export function visionCardViewOf(value: unknown): VisionCardView {
 }
 
 function memberLabel(catalog: CatalogView | null, ownerId: string | null | undefined): string | null {
+  // 2026-11-16: card.owner stores a member label or an alias, not a registry id; the shared matcher accepts all three.
   if (!ownerId) return null;
-  return catalog?.members?.find(member => member.id === ownerId)?.label ?? ownerId;
+  return memberForOwner(ownerId, catalog?.members ?? [])?.label ?? ownerId;
 }
 
 type Props = {
@@ -81,9 +83,7 @@ export default function VisionCardNode({ card, cardId, view, catalog, lookups, i
   const owner = memberLabel(catalog, card.owner);
   const deck = card.deckId ? catalog?.decks.find(candidate => candidate.id === card.deckId) : undefined;
   const status = cardFaceStatus(card, lookups, lang);
-  // 2026-11-11: a Task in progress or on review carries the same state metal as the tile and Hand bands, so the two
-  // boards read one card state the same way. The band takes the node's existing footer row; the sizes stay documented.
-  const stateBand = card.kind === 'task' && (card.state === 'started' || card.state === 'review') ? card.state : null;
+  const stateBand = card.kind === 'task' && (card.state === 'started' || card.state === 'review' || card.state === 'done') ? card.state : null;
   const description = [kindLabel(card.kind, lang), status.accessible, owner, cardMetricsOf(card, lookups, lang).effortLabel, card.kind !== 'doc' && card.priority ? t.priorityValue(card.priority) : '', ...(card.tags ?? [])].filter(Boolean).join(', ');
   return <div className={`deckmate-vision-card is-${view} kind-${card.kind}`} data-state={card.state ?? undefined} style={{ pointerEvents }} onClick={event => {
     const target = event.target;
@@ -99,7 +99,9 @@ export default function VisionCardNode({ card, cardId, view, catalog, lookups, i
       <span className="deckmate-card-kind" aria-hidden="true">{kindLabel(card.kind, lang)}</span>
       <span className="vision-lane-main"><strong className="deckmate-card-title" title={card.title}>{card.title}</strong>
         <span className="deckmate-card-meta">{owner && <span className="deckmate-card-owner" title={owner}>{owner}</span>}<CardTags tags={card.tags} definitions={catalog?.projectTags} compact maxVisible={1} disabled={!interactive} /></span></span>
-      <CardMetrics card={card} lookups={lookups} showEffort={false} className="vision-card-priority-icon" /><CardFaceStatus status={status} hideQuestions />
+      <CardMetrics card={card} lookups={lookups} showEffort={false} className="vision-card-priority-icon" />
+      {stateBand === 'done' && <span className="deckmate-card-state-word">{status.workflow}</span>}
+      <CardFaceStatus status={status} hideQuestions />
     </>}
     {view === 'mini' && <>
       <div className="deckmate-card-head">

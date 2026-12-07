@@ -3,6 +3,7 @@ import { Hand } from '../../client/components/Hand.tsx';
 import { catalogStore } from '../../client/catalog-store.ts';
 import { setLang } from '../../client/i18n.ts';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
+import { localIsoDate } from '../../src/catalog-hand.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import '../../client/styles.css';
 import '../../client/surface.css';
@@ -12,11 +13,13 @@ import '../../client/motion.css';
 const queued = new URLSearchParams(location.search).has('queue');
 const readOnly = new URLSearchParams(location.search).has('readonly');
 document.documentElement.classList.add('dark');
+// 2026-11-16: dates follow the run day; fixed dates aged out of the due window and hid the Due tab.
+const day = (offset: number) => { const date = new Date(); date.setDate(date.getDate() + offset); return localIsoDate(date); };
 const cards: CatalogCard[] = Array.from({ length: queued ? 9 : 7 }, (_, index) => ({
   id: `card:hand-${index}`, kind: 'task', title: `Hand task ${index}`, path: `cards/${index}.md`, version: null,
   state: 'not-started', owner: 'Leo', markdown: 'Keep the rendered face stable during sorting.', sourceHash: `hash-${index}`,
   range: null, deckId: null, trackIds: [], parentId: null, handMemberIds: ['leo'], handOrder: { leo: index },
-  run: 'run', milestone: 'milestone', dueDate: '2026-11-13',
+  run: 'run', milestone: 'milestone', dueDate: day(0),
 }));
 cards[0].title = 'Design the map room';
 cards[0].bookmarked = true;
@@ -31,8 +34,8 @@ const catalog: CatalogView = {
   formatLanguage: 'en', manifestHash: 'manifest', optionsHash: 'options', configured: true, indexedAt: '',
   members: [{ id: 'leo', label: 'Leo', kind: 'human', aliases: [] }, { id: 'maya', label: 'Maya', kind: 'human', aliases: [] }],
   projectTags: [{ name: 'sound', color: '#abcdef', emoji: '🔈' }],
-  runs: [{ id: 'run', number: 1, goal: 'Drag', start: '2026-11-01', end: '2026-11-15' }],
-  milestones: [{ id: 'milestone', title: 'Release', date: '2026-11-15', color: '#9258e5' }],
+  runs: [{ id: 'run', number: 1, goal: 'Drag', start: day(-12), end: day(2) }],
+  milestones: [{ id: 'milestone', title: 'Release', date: day(2), color: '#9258e5' }],
 };
 const snapshot: WorkspaceSnapshot & { token: string } = { projectName: 'Hand drag', source: 'sandbox', writable: !readOnly, editMode: 'direct', token: 'test-token',
   iteration: { number: 1, goal: '', start: '' } };

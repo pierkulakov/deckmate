@@ -4,6 +4,118 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
+### Cards
+
+- **Readable card history.** History now presents each change to the open card as a localized before/after entry, grouped by day and author, with icons, return reasons and links to uniquely named related cards. Creation appears only when it was actually recorded, and the panel says when earlier changes predate the journal.
+- **Your place while reading.** Switching between cards preserves each card's scroll position and expanded long title until the reader closes. On touch screens the section rail shows labels; a started Task has a Pause action, and the More menu can add or remove the card in your own Hand even when other members hold it.
+- **Safer card drafts.** Resuming a browser draft no longer deletes its safety copy before a save is confirmed, and saving cannot erase a newer draft from another tab. A conflict keeps your draft editable and offers the current file text in an expandable, copyable field; **Delete draft** explicitly removes only the browser copy.
+- **Keyboard-complete editor.** Tab moves from the Markdown field to its formatting toolbar or suggestion popup, while Shift+Tab and Escape return to the text. Empty suggestion lists offer a reset, editor popups work inside Focus Mode, and confirming an IME composition no longer accidentally inserts media or saves Quick Capture.
+- **Clear creation and properties.** New Card, Sub Card and Quick Capture identify a missing title or an over-limit field directly, and Effort accepts the interface language's decimal separator. New Card also offers **Back to text** and **Save** inside Properties.
+- **Safer tag editing.** Leaving an edited tag asks before discarding the draft. Conflicts distinguish a tag that was removed elsewhere from a new name that is still available, and assigning or removing a tag reports progress without losing keyboard focus when the list reorders.
+- **Clearer relationships.** The dependency picker marks candidates that would create a cycle and keeps the search open after a failed save. An empty Sub Cards list offers **Attach**, the attachment picker counts only available cards and explains exclusions, and an archived or deleted prerequisite no longer marks a Sub Card as blocked.
+- **Deliberate attachment changes.** Deleting an uploaded attachment now always asks for confirmation, explains that the copy is permanent and offers to remove its Markdown links when present. Batch uploads stop if the latest revision cannot be verified; the image viewer uses the image's Markdown description, keeps zoomed panning within bounds and supports Shift+arrow keys as well as touch guidance.
+- **One head for every card section.** Properties, Attachments, Dependencies, Questions and History open with the same line: the section's name and one close control. On phones this replaces the word button named after the content.
+- **Text fades at the dock.** When a card's text continues below the visible area, its last line fades into the sheet instead of being cut through the letters.
+- **Clearer Properties.** The selected Priority and Effort stand out from the other values, the Owner reads as a value line like Run and Milestone, and each property has one way to clear it. Section labels keep their own case.
+- **Read-only dependencies.** When a Journey sets a card's dependencies, the rows no longer show remove controls that could not be used.
+- **New Card opens quietly.** The form states the first-line rule once and reports a missing title only after text has been entered.
+- **Attachments.** An empty panel says so first; the drop zone is a dashed invitation rather than a field-like frame.
+- **The whole card in a low window.** In a window lower than 880 px, on a tablet and on a phone, an open card scrolls as one sheet while you read: its Journey step, tags and actions follow the text, and only the Effort and Priority band stays in place. A pinned dock used to leave a Task with a Journey step less than 300 px for its text there.
+- **Editing in tight spaces.** The text field and the preview stay inside their frame however little room the window leaves them. On a phone the editor ends at the on-screen keyboard and sets aside the rows that typing does not need, so about six lines of the text stay in view.
+- **Edits that survive other changes.** A draft moves onto the new revision by itself when only the card's properties changed in its file, and a save refused for that reason repeats without a conflict. A real conflict over the text is reported once, at the editor, not also as a page banner.
+- **The caret where you clicked.** Clicking a paragraph or a heading of a card starts editing with the caret at the end of that block. A card whose text holds only open questions shows the prompt to add a description.
+- **A tile opens from its band.** With a mouse, a click on the metal band of a tile opens the card like the rest of the tile, while Effort, Priority and the owner keep their own actions. On touch a card lifts only by its grip, so a swipe across tiles scrolls, and a cancelled drag no longer opens the card when the button is released late.
+
+### Interface
+
+- **More informative global search.** A dedicated Syntax panel explains the query language, invalid filter values name the problem and suggest valid examples, and quoted text searches for the phrase itself. Arrow keys navigate without leaving the input; when a shortcut opened search, Escape unwinds help, results and filters before restoring the original focus. A clipped result on touch asks for a second tap instead of opening prematurely.
+- **Safer bulk editing.** Mixed values now require an explicit choice or clear action instead of looking like an intentional blank. Removing tags offers only tags present on the selected cards, Tracks already present everywhere are marked, CSV column choices follow the interface language, and unavailable menu actions explain why without dropping out of keyboard navigation.
+- **Predictable deck organization.** Touching a deck cover opens or scrolls rather than starting a drag, while keyboard moves announce the destination and restore focus afterward. Dropping within filtered results no longer skips hidden decks, and a Manual zone can be deleted only when the complete zone, not merely its filtered view, is empty.
+- **Recoverable deck settings.** The cover library marks the current artwork, names the selected file and provides arrow buttons for positioning; after an upload failure, **Retry upload** repeats only the upload without replaying the saved deck changes. Close or Escape on an edited deck, space or Track form asks before discarding it, and deck deletion names the Journey templates that must be removed or retargeted first.
+- **Readable dense screens.** Table titles can wrap instead of hiding differing endings, and narrow rows disclose their tags and labelled indicators in a details popup. Activity entries put extra cards behind a disclosure; panels, empty states, loading feedback and retry controls share steadier spacing and avoid brief spinner flashes.
+- **Explicit notification cleanup.** A notification stack says that dismissing affects all its cards and requires a hold or an explicit confirmation from assistive activation, then announces the result and moves focus somewhere useful. Due reminders explain which card changes remove them, and hidden-card counts no longer imply that dismissing the visible cards will reveal the rest.
+- **Clear status and shutdown.** The server capsule distinguishes unavailable live updates from saving, shows the selected source and edit access, and appears below the top bar on phones. **Stop Deckmate** now confirms that every open tab will stop and disables actions that require the stopped server.
+- **More useful Level guidance.** **Show me** waits for the destination, scrolls to an available action and focuses it, with feedback when none exists. Completed quests and locked chapters have accessible states, and the panel shows how much XP remains to the next level.
+- **Consistent controls and wording.** Buttons, fields, switches, disclosures and dialogs use clearer selected, unavailable and focus states across both themes, with larger non-overlapping touch targets. Russian counts now use the correct grammatical forms, and previously English-only CLI and configuration errors are localized.
+- **Search shows where it matched.** Query words are marked in result titles, and a result that matched only in the card's text shows a short excerpt around the match. Each result keeps its tags and state on one line under the title.
+- **Quick Settings.** The property tabs form one rail with a plate that slides to the selected property, and moving the pointer across a choice list no longer flashes the keyboard ring on the previous row.
+- **Even Hand tabs.** Hand tabs share equal columns, so the width reserved for the other language no longer shows as uneven gaps between them.
+- **Effort mark.** The kettlebell has a flared handle, so at small sizes it no longer reads as a padlock next to the lock that marks a blocked card.
+- **New Deck form.** Space and Type lead the form instead of sitting under More settings.
+- **Hand, Timeline and Level.** The Hand header names its Effort sum, empty Hand sections take one quiet line, chapter titles in Level line up with their quests, and Timeline marks today and month boundaries more clearly.
+- **The open deck stands out.** On the shelf above an open deck only that deck keeps its full color, and a small pointer joins it to the tools below; the neighbors light up on hover. The rail of panel buttons stays in view while the deck scrolls, and the button of the open panel carries a clearer mark.
+- **Steadier lanes and scrolling.** Lane headings no longer shift when the pointer crosses them, and the first row of tiles starts level with an open card. Scrolling with the pointer at rest no longer lights a trail of tiles, while a click right after scrolling still opens the tile under the pointer.
+- **Overview at a glance.** Deck metrics close with one Done row and mute zero values; a started deck is never rounded to 0%, nor an unfinished one to 100%. Latest activity gathers a run of changes by one member under a single name and time, so recent changes are visible without scrolling, and an open entry stays open when the feed refreshes. Left panels end above the window edge and scroll inside.
+- **Card sheet.** The title leads its sheet at a larger size, and a Hero with a running Journey shows one Journey control instead of two.
+- **Labels keep their arrows and icons.** Open tasks →, Create space, All decks 20 and the other labels with an arrow, icon or count no longer leave the spare width of the longer language between the words and what goes with them, in either language.
+- **A tidier project pulse.** The strip no longer ends in an empty band: the current Run names itself in its own segment, and a refresh error lies over the strip's lower edge instead of adding a row. Daily details lists only the days that accepted something and is absent for a fortnight without any; "+0 today" is gone.
+- **One disclosure marker.** Every expandable section uses the same small chevron instead of the platform triangle.
+- **No late jumps in an open deck.** The Overview sheet has its full height from the first frame, so its lower edge no longer jumps when the activity arrives; Latest activity takes the full width of its sheet; a status beside a card's actions keeps one line; and decks from other gallery rows fade into the shelf instead of appearing at once.
+- **Fewer surprises under the pointer.** The All Hands switch stays where it was clicked, deck search shows its match count inside the field instead of pushing the spaces down, All cards counts the cards its list shows, a notification stack keeps its hold and collapse controls together, the template dialog loses the empty band under its buttons, the level bar fills instead of snapping, an untitled Vision board keeps New board beside its name, and two Hand tabs no longer stretch across the whole row.
+- **Search help in your language.** The examples after the operators in the search syntax help are translated again; the operators themselves stay as typed.
+- **Layers leave the way they arrived.** Menus, popovers, dialogs, Quick Settings, search results, the transfer dock and the Copied chips now play a short exit and keep their last picture while they leave; a layer closed during its entrance leaves from where it stands.
+- **Keyboard paths completed.** Shift+O opens Ordering on its first control and Escape closes it alone. Arrow keys show the focus ring again after a quiet Escape; focus returns to the tile an action started from after a bulk change, a cancelled draft or Restore; and the shortcuts list scrolls from the keyboard.
+- **Quieter key hints.** Key hints are outlined keycaps in the muted text color instead of filled chips, and Quick Capture hides its key hint on touch screens.
+- **Quick Settings and search on touch.** Quick Settings opens with focus on the current value rather than its search field, so the on-screen keyboard does not cover the list, and the Syntax button of a narrow search field keeps a full-size touch target.
+- **One vocabulary.** The Russian interface uses one word for each thing — «пространство» for a space, «рабочее пространство» for the Workspace, and Hand, Hero and Sub Card as product names — and both languages count correctly after “of” (1 of 1 task, «из 21 задачи»). Messages that sent the reader to a “catalog message” now name the place where the error is shown.
+- **Templates and first steps.** Applying a template no longer flashes “The project changed” at its own write, the Apply button keeps its width while it works, and focus moves to the space the template created. In a project without members, Hand quests first point to adding one, and your own changes read “In Deckmate” instead of “Author unknown”.
+
+### Planning and Hand
+
+- **Safer Hand planning.** All Hands keeps a member picker in Due cards, Runs and Milestone, so team overview and one member's plan remain distinct. Enter on a reorder handle opens a searchable position picker; a link naming an unknown member no longer silently opens the acting member's Hand for editing.
+- **Timeline at any scale.** Month and week labels render only around the visible range, while distant plans use compressed scrolling without making focused records unreachable. Touch markers and short Run bars have room for their targets, Today stays readable at an edge, and the due-date row recognizes a member by ID, label or alias.
+- **Clear Run completion.** Run schedules open as a list before creating or editing one, and finishing a Run names its period, destination and whether any cards will move, including stopped schedules. A manually finished standalone Run no longer receives carried-over work, and a deleted Milestone leaves its draft available to copy before closing.
+- **More legible project pulse.** The strip exposes daily accepted counts as text, shows the current Run's full title and labels its navigation actions. Empty activity and load failure look different, and incomplete Runs no longer round up to 100%.
+- **The calendar opens at once.** The planning calendar draws the months around today first and fills in the rest while it is open, and months outside the view cost nothing until they are scrolled to. Opening takes about a third of the time it took on the same project.
+- **Hand and Timeline details.** Hand opens on its first tab that holds cards, and a keyboard move ends on the grip of the moved card. Finishing a Run or deleting a Milestone leaves focus on the plan. A plan that changed elsewhere offers a reload instead of a retry that cannot succeed, its notice no longer pushes the scale down, and a Run that began before the visible range keeps its name in view.
+- **Why a Hero cannot be marked done.** The done mark of a Hero that follows its Task Sub Cards stays reachable from the keyboard and says how many of them are accepted.
+
+### Vision and Journeys
+
+- **Safer Vision board actions.** Locking a board for everyone and discarding unsaved drawing changes now require confirmation. Board opening and recovery keep the destination visible, duplicate names gain short IDs in the picker, and a late save or open from another project cannot replace the current project's board.
+- **Clearer Vision nodes.** On narrow screens **Add card** brings the card search into view and focuses it. Accepted Tasks use the accepted green band like the rest of the board, and a Smart Node with no matching Tasks explains that state instead of drawing an empty progress scale.
+- **Controlled Journey steps.** A new step stays local until **Add step**, so cancelling it cannot change the Journey or trigger autosave. Deleting one or more steps confirms the operation and reports how many dependencies will be removed; keyboard reordering announces the step's zone and position.
+- **Explicit Journey mapping and current tracks.** Template deck mapping starts open when roles exist, distinguishes new decks from chosen ones and collapses after every role is assigned. A running track reads owners and dependency names from its actual cards rather than stale template defaults, and phone step details provide a focused trip there and back.
+
+### Agents
+
+- **Structured card history for integrations.** `/api/card-activity` returns the requested card's parsed changes as data, including before/after values and an explicit creation change, with summaries in the request language. Clients no longer need to parse journal prose or infer creation from the first event they happen to load.
+- **Better placement and localized agent errors.** `deckmate project organize` can infer a Hero's work deck from an existing Sub Card in a Mixed deck as well as a Task deck. CLI startup, project-file reading and agent-configuration validation errors now follow the selected language.
+- **CLI parity.** `deckmate project create` accepts `--tracks`, `report` accepts `--rev` and refuses a stale revision with the next step, and the CLI reference documents `attach` and `detach`.
+- **Board check for CI.** `deckmate project map --strict` exits with code 1 when the catalog reports warnings; the JSON output is unchanged.
+- **Teams that keep the board in git.** A new reference, Team through git, lists which project files to commit and how to merge each one, a convention for naming the card in branches, commits and pull requests, where the board lives when agents work in git worktrees, and a recipe for importing GitHub Issues through CSV.
+- **Journeys and lenses for software.** Feature, Release and Incident Journey templates join Bug Fix, whose reproduction step no longer assumes a game; starter templates use them and show structured defect reports. The skill gains API, security, performance and accessibility lenses.
+- **Clearer command line.** `deckmate` names a data folder that does not exist and an unknown option in the selected language, the general help points to `deckmate project --help` for the full list of commands, and a project command that needs a card says so when none is given.
+
+### Desktop shell
+
+- **Start-screen recovery.** A failed project-list load offers **Try again** and direct folder opening instead of looking like a first run, and choosing a demo folder clears stale errors and offers **Change folder**. A full workspace disables adding the current project in the native menu rather than presenting an action that cannot succeed.
+- **Easier release notes.** What's new opens the newest version and collapses older ones individually. Load failures offer **Try again** with optional technical details, and the window establishes its language before content appears.
+- **One opening scene.** The board page now paints the same opening scene the shell's splash shows and continues its activity pulse in phase, so opening a project no longer shows the scene twice.
+- **The update window says what is new.** Installed versions build their summary from sections this changelog stopped using in 0.7.0, so the window showed a title and nothing else. The update manifest now carries notes they can summarise, and this version reads the topic sections itself.
+
+### Performance
+
+- **Lighter card motion.** Pointer materials batch layout reads into one paint, remove the idle glitter loop and return to a resting finish for dragging, selection, touch and reduced motion. List transitions reveal a focused control immediately, and reduced-motion views skip layout-animation measurement rather than merely making it very short.
+- **Smoother start and deck opening on slow computers.** The first screen is built in short steps behind the opening scene instead of one long pause, and an opening deck arrives in parts behind the moving cover: the header, the lanes, then the tiles a dozen at a time. On a 216-card deck with the processor slowed fourfold the longest frame fell from 667 ms to under 100 ms at start, from 217 ms to under 100 ms when a deck opens, and from about 100 ms to 50 ms when a card opens. Returning to Decks no longer replays its fade-in.
+- **The board is drawn before it is shown.** The opening scene lifts only over a board that has already been drawn behind it, so the first drawing of the board never shares frames with the reveal.
+- **Resizing an open deck.** When the number of columns changes, tiles re-flow in the same frame instead of squeezing into strips first, and scrolling no longer restyles the whole deck at the start and end of every wheel gesture.
+
+### Reliability
+
+- **Markdown and concurrent writes.** Native-card edits preserve untouched bytes and line endings, Journey lesson retries handle CR-only files without duplicating entries, and duplicate legacy card numbers are reported instead of creating ambiguous cards. Windows file coordination retries transient sharing failures, preserves the original acquisition error and cleans temporary files without removing another writer's guard.
+- **Desktop data boundaries.** Settings cannot replace a readable preferences file with an expanded version that is too large to load again. Blob documents no longer inherit the board's local privileges merely by sharing its origin.
+- **Unfinished git merges are named.** A registry or card left with conflict markers reports its file and line range instead of a generic YAML error, and nothing is written over it. Planning history tolerates repeated observations left by a union merge.
+- **Card History details.** Removing a bookmark and restoring a card from Archive or Trash appear as readable changes, and changes are attributed correctly, in History and in notifications, when cards in one event share a title.
+- **Documents with repeated headings.** Ordinary documents with repeated numbered headings open and save again; the duplicate check applies only to mechanics files.
+- **Smaller fixes.** A resumed draft is removed once its text is saved or reverted, Quick Capture reopens on an empty form, pasted and dropped files are not lost while the attachment list refreshes, bulk shortcuts work on Timeline, and single-key shortcuts act on the focused card.
+- **Edits keep every other byte.** Saving a card's text rewrites only the changed lines, so a file with mixed line endings keeps them. A document without a first-level heading no longer gains one from its file name, and the first deck added to an empty project is written as a list. Card files, the registry and boards are flushed to disk before they replace the previous version.
+- **Errors that say what happened.** A read-only folder, a file held by another program and a full disk are named as such, without system codes or absolute paths. A link to a project file is stored by its real path, so one file is not attached twice under different spellings. When part of a change is already saved, the message still says so and adds the cause.
+- **Questions and import.** The member a question is addressed to is notified when it is asked, reassigned or raised, and their open questions are listed once per card. CSV import records who imported and marks owners who are not project members.
+- **A card that leaves the index stays open.** An editor opened by a link, a reload or Back keeps its text and what was typed when the card's file disappears, and says that the source is missing.
+
 ## [0.8.2] - 2026-11-14
 
 ### Cards
@@ -341,7 +453,8 @@ First public release.
 - Third-party notices: `dist/client/third-party-licenses.md` now carries full license texts for bundled packages that ship no license file and for code embedded in prebuilt packages (Chevrotain, Langium, the vscode-languageserver libraries and lodash-es inside `@mermaid-js/parser`, js-yaml inside `mermaid`); the build fails on an empty section or on undeclared embedded code.
 - Source-checkout instructions also open the demo, and the `/deckmate` analyze and audit workflows move new cards to `discussing` after creating them.
 
-[Unreleased]: https://github.com/pierkulakov/deckmate/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/pierkulakov/deckmate/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/pierkulakov/deckmate/compare/v0.8.2...v1.0.0
 [0.8.2]: https://github.com/pierkulakov/deckmate/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/pierkulakov/deckmate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/pierkulakov/deckmate/compare/v0.7.1...v0.8.0

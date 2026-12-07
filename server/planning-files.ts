@@ -38,7 +38,7 @@ const messages = defineText({
   listEntry: "Запись реестра должна быть явным элементом YAML-списка.",
   rangeMissing: "У записи реестра нет исходного диапазона.",
   separatorMissing: "Не найден разделитель записей реестра.",
-  milestoneMissing: "Веха не найдена.",
+  milestoneMissing: "Milestone не найден.",
   runMissing: "Run не найден.",
   configurationMissing: "Расписание Run не найдено.",
   otherData: "Правка реестра изменила бы посторонние данные.",

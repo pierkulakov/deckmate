@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } fro
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CatalogEdit, CatalogJourneyStep, JourneyRoleTarget } from '../src/catalog-contracts.ts';
+import { localIsoDate } from '../src/catalog-hand.ts';
 import { editProjectCatalog, emptyManifest, readProjectCatalog, renderCatalogManifest } from '../server/catalog.ts';
 import { CatalogError, CatalogService } from '../server/catalog-service.ts';
 import { importJourneyTemplate, readJourneyTemplates, saveJourneyTemplate } from '../server/journey-templates.ts';
@@ -287,7 +288,7 @@ it('save-journey-template stores a project template the catalog reads back and i
   const after = await readProjectCatalog(root);
   const template = after.journeyTemplates!.find(candidate => candidate.source === 'project')!;
   expect(template).toMatchObject({ title: 'Конвейер машины', description: 'Полный путь машины.', category: 'Production',
-    tags: ['auto'], author: 'Проект', updated: new Date().toISOString().slice(0, 10) });
+    tags: ['auto'], author: 'Проект', updated: localIsoDate() });
   expect(template.roles).toEqual([{ id: 'code', title: 'code' }, { id: 'art', title: 'art' }]);
   expect(template.steps.map(step => [step.id, step.roleId])).toEqual([['review', 'code'], ['model', 'art'], ['refs', 'art']]);
   expect(after.warnings).toEqual([]);

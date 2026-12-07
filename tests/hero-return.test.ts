@@ -317,8 +317,10 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
 
   it.each([1440, 375])('keeps long family titles and extra tags independently reachable at %s px', async width => {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: width === 375, maxTouchPoints: 1 });
     try {
-      await render({ family: true, card: 'card:hero', tags: ['related', 'очень-длинное-название-тега', 'third', 'fourth'], lang: 'ru' });
+      const buildTitle = 'Проверить, как звучит посадка пассажиров на ночной паром';
+      await render({ family: true, card: 'card:hero', buildTitle, tags: ['related', 'очень-длинное-название-тега', 'third', 'fourth'], lang: 'ru' });
       await until(`Boolean(document.querySelector('.card-title-edit:not(:disabled)'))`);
       await click('[data-card-family]');
       await until(`Boolean(document.querySelector('.card-family-list .tag-overflow'))`);
@@ -327,10 +329,14 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
         const title = row.querySelector('.card-family-row-open strong').getBoundingClientRect();
         const tags = row.querySelector('.card-family-row-tags').getBoundingClientRect();
         const more = row.querySelector('.tag-overflow').getBoundingClientRect();
-        return { clear: title.right <= tags.left, titleWidth: title.width, tagsWidth: tags.width,
+        const grip = row.querySelector('.card-family-drag-handle').getBoundingClientRect();
+        return { clear: title.right <= tags.left || title.bottom <= tags.top, secondLine: title.height >= 2 * parseFloat(getComputedStyle(row.querySelector('strong')).lineHeight),
+          grip: Math.min(grip.width, grip.height), name: row.querySelector('.card-family-row-open').getAttribute('aria-label'), titleWidth: title.width, tagsWidth: tags.width,
           moreReachable: Boolean(document.elementFromPoint(more.left + more.width / 2, more.top + more.height / 2)?.closest('.tag-overflow')) };
       })()`);
       expect(targets.clear).toBe(true);
+      expect(targets.name).toContain(buildTitle);
+      if (width === 375) { expect(targets.secondLine).toBe(true); expect(targets.grip).toBeGreaterThanOrEqual(44); }
       expect(targets.titleWidth).toBeGreaterThan(40);
       expect(targets.tagsWidth).toBeGreaterThan(20);
       expect(targets.moreReachable).toBe(true);
@@ -340,7 +346,105 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
       await key('Escape');
       await click(row('build'));
       await until(selected('build'));
-    } finally { await send('Emulation.clearDeviceMetricsOverride'); }
+    } finally { await send('Emulation.setTouchEmulationEnabled', { enabled: false }); await send('Emulation.clearDeviceMetricsOverride'); }
+  });
+
+  it('keeps dependency search and focus through a cycle and a refused write; closes only after saving', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await render({ family: true, card: 'card:build', rejectDependencyOnce: true });
+    await click('.card-preview-action-rail [aria-controls$="-dependencies"]:not(:disabled)');
+    expect(await evaluate(`document.querySelector('.card-dependencies-heading').innerText`)).toContain('Build Hero');
+    await click('.card-dependencies-add button');
+    expect(await evaluate(`document.activeElement.labels[0].innerText`)).toBe('Find a prerequisite');
+    await send('Input.insertText', { text: 'Arena' });
+    const cycle = '.card-dependencies-option[aria-disabled="true"]';
+    await until(`document.querySelector(${JSON.stringify(cycle)})?.innerText.includes('Build Hero → Integrate Arena → Build Hero')`);
+    await click(cycle);
+    expect(await evaluate('window.heroReturnTest.requests')).toHaveLength(0);
+    expect(await evaluate('document.activeElement.value')).toBe('Arena');
+    const valid = '.card-dependencies-option:not([aria-disabled="true"], :disabled)';
+    await click(valid);
+    await until(`document.querySelector('.card-dependencies-notice') && document.activeElement.value === 'Arena'`);
+    await click(valid);
+    await until(`document.activeElement.matches('.card-dependencies-add button') && !document.querySelector('.card-dependencies-search')`);
+    expect(await evaluate(`document.querySelector('.card-dependencies-row .dependency-card-title').textContent`)).toBe('Plan Arena');
+    expect(await evaluate('window.heroReturnTest.requests')).toHaveLength(2);
+  });
+
+  it.each(['en', 'ru'])('shows only the open card’s change and discloses its eight batch neighbours by ID (%s)', async lang => {
+    const cardId = 'card:build', title = 'State: review', reason = 'Keep State: review in the notes.';
+    const cards = [{ id: 'card:design', title }, ...Array.from({ length: 7 }, (_, i) => ({ id: 'card:neighbour-' + i, title: 'Pass ' + i })), { id: cardId, title }];
+    const at = '2026-11-18T09:30:00.000Z';
+    const event = { id: 'batch', schema: 1, at, action: 'bulk-edit-cards', actor: 'Deckmate', actorMemberId: 'alex', summary: 'Batch', cards, deckIds: ['mixed'],
+      changes: [{ field: 'state', from: 'review', to: 'started', reason }], headline: false, details: ['Original journal note.'] };
+    const historyPage = { events: [event], warnings: [], nextCursor: null };
+    await render({ family: true, card: cardId, lang, historyPage });
+    await click('.card-preview-action-rail [aria-controls$="-history"]:not(:disabled)');
+    await until(`document.querySelector('.card-history-change')`);
+    expect(await evaluate(`document.querySelector('.card-history-earlier').textContent`)).toBe(lang === 'en' ? 'Earlier changes were not recorded in the journal' : 'Раньше изменения не записывались в журнал');
+    expect(await evaluate(`document.querySelector('.card-history-phrase').innerText`)).toBe(lang === 'en' ? 'State: Review → Started' : 'Статус: Приёмка → В работе');
+    expect(await evaluate(`document.querySelector('.card-history-reason').innerText`)).toBe((lang === 'en' ? 'Requested changes: ' : 'Причина возврата: ') + reason);
+    expect(await evaluate(`document.querySelector('.card-history-feed').textContent`)).not.toMatch(/Batch|Original journal note\.|Pass 1/u);
+    const toggle = '.card-history-disclosure';
+    expect(await evaluate(`document.querySelector('${toggle}').textContent`)).toBe(lang === 'en' ? 'With 8 more cards' : 'Вместе с ещё 8 карточками');
+    await evaluate(`document.querySelector('${toggle}').focus()`);
+    await key('Enter');
+    await until(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`);
+    expect(await evaluate(`Array.from(document.getElementById(document.querySelector('${toggle}').getAttribute('aria-controls')).querySelectorAll('a'), a => a.innerText)`)).toEqual(cards.slice(0, 8).map(card => card.title));
+    await key('Enter');
+    await until(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'false'`);
+    await key('Enter');
+    await key('Tab');
+    await key('Enter');
+    await until(selected('design'));
+    await render({ card: cardId, lang, historyPage: { ...historyPage, events: [{ ...event, action: 'create-card', cards: [cards[8]], changes: [{ field: 'created' }] }] } });
+    await click('.card-preview-action-rail [aria-controls$="-history"]:not(:disabled)');
+    await until(`document.querySelector('.card-history-caption')`);
+    expect(await evaluate(`Boolean(document.querySelector('.card-history-earlier'))`)).toBe(false);
+    expect(await evaluate(`document.querySelector('.card-history-phrase').innerText`)).toBe(lang === 'en' ? 'Card created' : 'Карточка создана');
+    expect(await evaluate(`document.querySelector('.card-history-caption').textContent`)).toContain('Alex · ');
+  });
+
+  it('keeps keyboard focus during history paging and moves it to the first appended change', async () => {
+    const cardId = 'card:build';
+    const event = { id: 'recent', schema: 1, at: '2026-11-18T09:30:00.000Z', action: 'set-card-state', actor: 'Alex', actorMemberId: 'alex',
+      summary: 'Started', cards: [{ id: cardId, title: 'Build Hero' }], deckIds: ['mixed'], changes: [{ field: 'state', from: 'not-started', to: 'started' }], headline: false };
+    const pager = '.card-history-more button';
+    await render({ card: cardId, historyPage: { events: [event], warnings: [], nextCursor: 'older' } });
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = (input, ...args) => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname !== '/api/card-activity' || url.searchParams.get('cursor') !== 'older') return original(input, ...args);
+        window.fetch = original;
+        return new Promise(resolve => { window.finishHistoryPage = () => resolve(Response.json({ events: [${JSON.stringify({ ...event, id: 'older', at: '2026-11-18T09:29:00.000Z', changes: [{ field: 'created' }] })}], warnings: [], nextCursor: null })); });
+      };
+    })()`);
+    await click('.card-preview-action-rail [aria-controls$="-history"]:not(:disabled)');
+    await until(`document.querySelector('${pager}')`);
+    await evaluate(`document.querySelector('.card-history-heading button').focus()`);
+    await key('Tab');
+    expect(await evaluate(`document.activeElement.matches('${pager}:focus-visible')`)).toBe(true);
+    await key('Enter');
+    await until(`window.finishHistoryPage && document.activeElement.matches('${pager}[aria-disabled="true"]')`);
+    await evaluate('window.finishHistoryPage()');
+    await until(`document.activeElement.matches('.card-history-change') && document.activeElement.innerText.includes('Card created')`);
+    expect(await evaluate(`Boolean(document.querySelector('${pager}'))`)).toBe(false);
+    expect(await evaluate(`getComputedStyle(document.activeElement).outlineWidth`)).toBe('2px');
+  });
+
+  it('names no single-key shortcut on the open card while those shortcuts are turned off', async () => {
+    const key = 'deckmate-single-key-shortcuts';
+    const prefer = (value: string) => evaluate(`localStorage.setItem('${key}', '${value}'); window.dispatchEvent(new StorageEvent('storage', { key: '${key}' }))`);
+    const hint = `(() => { const focus = document.querySelector('.card-preview-focus'); return { keys: focus.getAttribute('aria-keyshortcuts'), named: focus.title.endsWith('(F)'), glyph: focus.querySelector('kbd, .keys')?.textContent ?? null }; })()`;
+    await render({ card: 'card:build' });
+    await until(`Boolean(document.querySelector('.card-preview-focus'))`);
+    expect(await evaluate(hint)).toEqual({ keys: 'F', named: true, glyph: 'F' });
+    try {
+      await prefer('off');
+      await until(`!document.querySelector('.card-preview-focus').hasAttribute('aria-keyshortcuts')`);
+      expect(await evaluate(hint)).toEqual({ keys: null, named: false, glyph: null });
+    } finally { await prefer('on'); }
   });
 
   it('family preserves draft, attachment, detach confirmation and keyboard ordering actions', async () => {
@@ -367,6 +471,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await click('.card-family-actions button:has(.lucide-arrow-down-up)');
     await click('[role="menuitemradio"][data-state="unchecked"]');
     await until(`Boolean(document.querySelector('.card-family-group'))`);
+    // 2026-12-07: the menu plays its exit first; a press on the trigger meanwhile belongs to the closing menu.
+    await until(`!document.querySelector('[role="menu"]')`);
     await click('.card-family-actions button:has(.lucide-arrow-down-up)');
     await click('[role="menuitemradio"]');
     await until(`!document.querySelector('.card-family-group')`);
@@ -450,6 +556,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await until(`document.querySelector('.card-id-feedback')?.textContent === 'Copied'`);
     expect(await evaluate(`Boolean(document.querySelector('.card-preview-state-notice'))`)).toBe(false);
     expect(await evaluate(`window.copiedCardId`)).toBe(id);
+    // 2026-12-07: the menu plays its exit first; a press on the trigger meanwhile belongs to the closing menu.
+    await until(`!document.querySelector('.card-more-menu')`);
     await click('.card-preview-more');
     await click('.card-more-menu [role="menuitem"]:nth-child(3)');
     expect(await evaluate(`window.copiedCardId`)).toBe(await evaluate(`location.origin + '/r/${id}?source=sandbox'`));
@@ -511,11 +619,14 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     // The tag block exists only on a card that has tags; with or without it the dock row follows the Journey.
     expect(await evaluate(`(() => { const next = document.querySelector('.card-preview-dock-journey').nextElementSibling; const row = next.matches('.card-preview-tags') ? next.nextElementSibling : next; return row.matches('.card-preview-dock-row'); })()`)).toBe(true);
     expect(await evaluate(`Boolean(document.querySelector('.card-content-reading-footer .card-preview-journey-action'))`)).toBe(false);
+    expect(await evaluate(`Boolean(document.querySelector('.card-preview-dock-row .card-preview-journey'))`)).toBe(false);
     await click('.journey-track-title-button');
     await until(`Boolean(document.querySelector('.journey-track-menu-open'))`);
     await click('.journey-track-menu-open');
     await until(`Boolean(document.querySelector('.card-journey-dialog'))`);
     await key('Escape');
+    await until(`!document.querySelector('.card-journey-dialog') && document.body.style.pointerEvents !== 'none'`);
+    expect(await evaluate(`document.activeElement === document.querySelector('.journey-track-title-button')`)).toBe(true);
   });
 
   it('opens Journey creation from the dock for a Hero without a run and restores focus', async () => {
@@ -621,12 +732,16 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await click('.card-title-edit');
     await until(`Boolean(document.querySelector('.card-edit-text'))`);
     await waitForLayout(evaluate, '.card-edit-text, .card-preview-panels');
+    // 2026-12-07: how far the text field or the preview stands below the inner edge of the box drawn around it.
+    await evaluate(`window.spillFromEditBox = () => { const box = document.querySelector('.card-edit-box'), style = getComputedStyle(box);
+      const inner = box.getBoundingClientRect().bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
+      return Math.max(0, Math.round(document.querySelector('.card-edit-text, .card-edit-preview').getBoundingClientRect().bottom - inner)); }`);
     // 2026-11-11: constrain the scrollport directly; the actions belong to the pinned dock outside it.
     await evaluate(`(() => { const panels = document.querySelector('.card-preview-panels'); panels.style.flex = 'none'; panels.style.height = '210px'; })()`);
     await waitForLayout(evaluate, '.card-edit-text, .card-preview-panels');
     const geometry = await evaluate(`(() => {
       const panels = document.querySelector('.card-preview-panels'), bounds = document.querySelector('.card-preview-dock').getBoundingClientRect();
-      return { excess: panels.scrollHeight - panels.clientHeight, text: document.querySelector('.card-edit-text').clientHeight,
+      return { excess: panels.scrollHeight - panels.clientHeight, text: document.querySelector('.card-edit-text').clientHeight, spill: window.spillFromEditBox(),
         buttons: [...document.querySelectorAll('.card-edit-footer button')].map(button => {
           const box = button.getBoundingClientRect();
           return box.top >= bounds.top && box.bottom <= bounds.bottom + 1
@@ -636,7 +751,13 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(geometry.excess).toBeLessThanOrEqual(1);
     expect(geometry.text).toBeGreaterThan(0);
     expect(geometry.text).toBeLessThan(144);
+    expect(geometry.spill).toBeLessThanOrEqual(1);
     expect(geometry.buttons).toEqual([true, true, true]);
+    // 2026-12-07: the preview is taller than this scroll area; its box grows with it instead of leaving it outside the border.
+    await click('.card-edit-footer .card-edit-link');
+    await until(`Boolean(document.querySelector('.card-edit-preview'))`);
+    await waitForLayout(evaluate, '.card-edit-box, .card-preview-panels');
+    expect(await evaluate(`({ taller: document.querySelector('.card-edit-preview').offsetHeight > 210, spill: window.spillFromEditBox() })`)).toEqual({ taller: true, spill: 0 });
   });
 
   it('a missing Hero invalidates the return instead of opening a stale card', async () => {
@@ -647,5 +768,40 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await key('Escape');
     await until(`!document.querySelector('.card-preview')`);
     expect(errors).toEqual([]);
+  });
+
+  // 2026-12-07: the Quick Settings popover, the More Options menu and the Copied chip leave the way they came.
+  it('plays the exits of Quick Settings, More Options and the ID chip and keeps their last picture', async () => {
+    await render({ card: 'card:hero', kind: 'task', tags: [] });
+    await until(`document.querySelector('.card-title-edit:not(:disabled)')`);
+    const escape = async () => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); };
+    const leaving = (selector: string) => callFunction(`selector => {
+      const all = document.querySelectorAll(selector), layer = all[all.length - 1];
+      return layer && { count: all.length, state: layer.dataset.state, inert: layer.inert || Boolean(layer.closest('[inert]')),
+        animation: getComputedStyle(layer).animationName, text: layer.textContent.length > 0 };
+    }`, selector);
+    const priority = '.card-preview [data-quick-settings-tab="priority"]';
+    await click(priority);
+    await until(`document.querySelector('.deck-picker-popover')?.getAnimations().some(animation => animation.animationName === 'overlay-pop')`);
+    await delay(400);
+    await escape();
+    expect(await leaving('.deck-picker-popover')).toEqual({ count: 1, state: 'closed', inert: true, animation: 'overlay-retreat', text: true });
+    await until(`!document.querySelector('.deck-picker-popover') && document.activeElement === document.querySelector(${JSON.stringify(priority)})`);
+
+    await click('.card-preview-more');
+    await until(`document.querySelector('.card-more-menu')?.getAnimations().some(animation => animation.animationName === 'overlay-pop')`);
+    await delay(400);
+    await escape();
+    expect(await leaving('.card-more-menu')).toMatchObject({ count: 1, state: 'closed', animation: 'overlay-retreat', text: true });
+    await until(`!document.querySelector('.card-more-menu') && document.activeElement === document.querySelector('.card-preview-more')`);
+
+    await evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } })`);
+    await click('.card-id-chip');
+    await until(`document.querySelector('.card-id-feedback')?.textContent === 'Copied'`);
+    await until(`document.querySelector('.card-id-feedback[data-leaving]')`);
+    expect(await evaluate(`(() => { const chip = document.querySelector('.card-id-feedback');
+      return { text: chip.textContent, animation: getComputedStyle(chip).animationName, display: getComputedStyle(chip).display }; })()`))
+      .toEqual({ text: 'Copied', animation: 'toast-retreat', display: 'flex' });
+    await until(`document.querySelector('.card-id-feedback').textContent === '' && !document.querySelector('.card-id-feedback[data-leaving]')`);
   });
 });

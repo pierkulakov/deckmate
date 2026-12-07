@@ -9,6 +9,7 @@
 1. Confirm the acting registered member and authorized project root; use [Common options](../references/cli.md#common-options) to check the source selection.
    For a member argument, run `deckmate project next <member> --data <project>`.
    → If `decision` is returned, edit its supplied target and run `apply <card> <index> --rev <decision.rev>` (MCP `apply_decision`), then repeat `next`; pending decisions come before cards, and their indexes are zero-based. Otherwise take `card.ref` and confirm it is an approved, ready Task ([next](../references/cli.md#next)); selection does not start it. For a given c-ref, skip selection, not the reads below. For submit-only work, keep that stage: read the current brief and the supplied evidence, then submit the existing report (step 9) without restarting the Task.
+   In a Git worktree, follow [Agents in git worktrees](../references/git.md#agents-in-git-worktrees): by default pass the main checkout's absolute path as `--data` for every board command and do not commit the worktree's `cards/` or `tasks/` copies. Use the worktree board only when the team chose to carry it in the branch. A `DECKMATE_WRITE` sandbox is not this worktree.
 2. Read `deckmate project brief <c-ref> --budget 1500 --data <project>`.
    → Read the Task, dependencies, rules to read next, latest report, and recorded return feedback ([brief](../references/cli.md#brief)). On first read, save its `sourceHash`, the current ISO timestamp with timezone, and a Git base when available. Retain that checkpoint for a return or resumed session.
 3. Follow required ranges with `deckmate project show <c-ref> --lines <a-b> --data <project>`.
@@ -19,7 +20,8 @@
    → Compare events with the return feedback from step 2 ([changes](../references/cli.md#changes)). Read any truncated feedback's full journal range before editing. Compare `git diff <saved-base> -- <owned-paths>` for external edits; without a baseline, reread the required ranges and report the history limit. Save a fresh checkpoint after comparing, not before.
 6. When actually beginning or resuming, run `deckmate project state <c-ref> started --member <you> --data <project>`.
    → Confirm `state: started` ([state](../references/cli.md#state)). Record the initial `git status --short --untracked-files=all` when Git is available; preserve unrelated changes.
-7. Do the scoped work. If a decision blocks it, follow [ask](ask.md) and pause dependent work until the saved answer resolves it.
+7. Do the scoped work. For a Git-backed Task, use the branch `<c-ref>-<slug>` from the agreed base and add the commit trailer `Deckmate: <c-ref>`; put that line in the PR description too ([card references](../references/git.md#card-references-in-code-review)).
+   If a decision blocks the work, follow [ask](ask.md) and pause dependent work until the saved answer resolves it.
    Run the assignment's required checks and one filtered pass of affected tests using the project's actual commands. For gameplay, verify the integrated playable build against the playability and performance criteria, not just an isolated asset.
    → Keep measurements, exact commands, exit codes, check counts, and evidence paths; read full logs to investigate failures, not routine successes.
 8. Save a nonempty UTF-8 report using the template below. Include exact launch or reproduction steps and inspectable logs, screenshots, or captures; put skipped checks under **Not checked**.
@@ -28,12 +30,13 @@
 
 ## Report: no more than 60 lines
 
-Keep the report within 60 lines, starting with a five-line Summary and one measured row per tolerance. Use `#####` or deeper [headings](../references/cards.md#report-block). Summary date is the local date, matching the CLI's `#### Report <date>` heading; evidence links are relative to the card file, not the input report file.
+Keep the report within 60 lines, starting with a six-line Summary and one measured row per tolerance. Use `#####` or deeper [headings](../references/cards.md#report-block). Summary date is the local date, matching the CLI's `#### Report <date>` heading; evidence links are relative to the card file, not the input report file.
 
 ```markdown
 ##### Summary
 Card: <c-ref>; date: <YYYY-MM-DD>; assignee: <member>.
 Result: <what changed>; files: <paths>.
+Git: branch <c-ref>-<slug>; base <commit>; recent commits <hashes>.
 Tolerances: <N>/<N>; checks: <command, exit code, check count>.
 Submitted for review; reread baseline: <ISO-date / sourceHash>.
 

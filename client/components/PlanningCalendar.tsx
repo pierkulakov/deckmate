@@ -1,20 +1,24 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { CalendarSync, Plus, X } from 'lucide-react';
 import type { CatalogCard, CatalogView, MilestoneRecord, RunConfiguration } from '../../src/catalog-contracts.ts';
-import { defineText, locale, useLang, useText, type Lang } from '../i18n.ts';
+import { defineText, englishPlural, locale, useLang, useText, type Lang } from '../i18n.ts';
 import { addDays, formatPlanningDate, isoWeek, metrics, monthStart, workdaysUntil } from '../planning-metrics.ts';
 import { orderedRunChoices } from '../run-label.ts';
 import { PlanningProgress, type PlanningTarget } from './PlanningScope.tsx';
+import { daysInMonth } from './PlanningAxisScale.tsx';
 import { RunConfigurationForm, RunScheduleList } from './RunControls.tsx';
+import { Button } from './ui/button.tsx';
 import { useConfirmStrip } from './ConfirmStrip.tsx';
 import { contrastRatio, rgbOf } from '../color-contrast.ts';
 import type { SavePlanning } from './TimelineView.tsx';
 import { TimelineCluster } from './TimelineView.tsx';
 import { moveFocus } from '../focus.ts';
 import { MilestoneForm, PlanningPopover } from './PlanningPopover.tsx';
+import { HeldLayer } from './ui/held-while-closing.tsx';
 import { shortcutDisplay } from '../shortcut-format.ts';
+import { usePanelExit } from '../usePanelExit.ts';
 import '../planning-calendar.css';
 
 const text = defineText({
@@ -28,14 +32,15 @@ const text = defineText({
   addOn: (date: string) => `Create Milestone ${date}`,
   milestoneOn: (titles: string, date: string) => `${titles} · ${date}`,
   hint: (key: string) => `Click: edit · ${key}: open · Drag: move to another day`,
+  touchHint: 'Tap the Milestone to change its date.',
   openKey: 'Ctrl/Cmd-click',
   readOnlyHint: 'Click to open the Milestone.',
   pastMilestone: 'Passed',
   due: 'Due',
   dueToday: 'Due today',
-  overdue: (count: number) => `Overdue · ${Math.abs(count).toLocaleString(locale())} ${new Intl.PluralRules('en-US').select(Math.abs(count)) === 'one' ? 'workday' : 'workdays'}`,
-  remaining: (count: number) => `${count.toLocaleString(locale())} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'workday' : 'workdays'} left`,
-  cards: (count: number, done: number, tasks: number) => `${count.toLocaleString(locale())} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'card' : 'cards'} · done ${done.toLocaleString(locale())}/${tasks.toLocaleString(locale())}`,
+  overdue: (count: number) => `Overdue · ${Math.abs(count).toLocaleString(locale())} ${englishPlural(Math.abs(count), 'workday', 'workdays')}`,
+  remaining: (count: number) => `${count.toLocaleString(locale())} ${englishPlural(count, 'workday', 'workdays')} left`,
+  cards: (count: number, done: number, tasks: number) => `${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')} · done ${done.toLocaleString(locale())}/${tasks.toLocaleString(locale())}`,
   createTitle: 'New Milestone',
   editTitle: 'Edit Milestone',
   setupTitle: 'New Run schedule',
@@ -52,6 +57,7 @@ const text = defineText({
   addOn: (date: string) => `Создать Milestone ${date}`,
   milestoneOn: (titles: string, date: string) => `${titles} · ${date}`,
   hint: (key: string) => `Щелчок — изменить · ${key} — открыть · перетащить — на другой день`,
+  touchHint: 'Нажмите на Milestone, чтобы изменить дату.',
   openKey: 'Ctrl/Cmd+щелчок',
   readOnlyHint: 'Щелчок открывает Milestone.',
   pastMilestone: 'Прошёл',
@@ -68,7 +74,7 @@ const text = defineText({
 });
 
 /** A Milestone draft opens at its date cell; a Run schedule draft opens under «Set up Runs». */
-export type CalendarDraft = { kind: 'milestone'; date: string } | { kind: 'edit'; id: string } | { kind: 'configuration'; configuration?: RunConfiguration };
+export type CalendarDraft = { kind: 'milestone'; date: string } | { kind: 'edit'; milestone: MilestoneRecord } | { kind: 'schedules' } | { kind: 'configuration'; configuration?: RunConfiguration };
 
 export function countdown(date: string, today: string, lang: Lang): string {
   const t = text[lang];
@@ -96,6 +102,13 @@ function tileInkClass(color: string): string {
 const yearsAhead = 2;
 /** The current month's row starts this far below the top, so the end of the previous row stays in view. */
 const scrollLead = 80;
+/**
+ * 2026-12-07: the commit that opens the panel draws the days of this many months, from the row above the initial month
+ * on; the rest hold their place with empty week rows and are drawn a row on each side per frame after the first paint.
+ * Seven rows of the shortest month cover a 1440 px window. All three years in one commit held the opening frame for
+ * 110–190 ms at full CPU speed.
+ */
+const openingMonths = 14;
 
 /**
  * Calendar panel (2026-11-05): a non-modal 660 px panel under the top bar with a year grid of months, two per row. A click on a
@@ -127,11 +140,15 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
   const [pendingDraft, setPendingDraft] = useState<CalendarDraft | null>(null);
   const [pendingClose, setPendingClose] = useState(false);
   const drag = useMilestoneDrag({ panelRef, scrollRef, writable, pending, onSave });
+  const exit = usePanelExit(open, panelRef);
   useEffect(() => { onDirtyChange(open && dirty); }, [open, dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useEffect(() => { if (!open) setDirty(false); }, [open]);
   const year = Number(today.slice(0, 4));
   const years = [...new Set([...Array.from({ length: Math.min(yearsAhead + 1, 10000 - year) }, (_, index) => year + index), Number(initialDate.slice(0, 4))])].sort((a, b) => a - b);
+  // The opening months stay where the panel opened; a later selection does not hold back months already drawn.
+  const [filling, setFilling] = useState<{ first: number; spread: number } | null>(null);
+  if (!exit.mounted && filling) setFilling(null);
   const milestonesByDate = useMemo(() => {
     const dates = new Map<string, MilestoneRecord[]>();
     for (const saved of catalog.milestones ?? []) {
@@ -143,10 +160,39 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
   }, [catalog.milestones, drag.moved]);
   const settled = Boolean(drag.moved && catalog.milestones?.find(item => item.id === drag.moved?.id)?.date === drag.moved.date);
   useEffect(() => { if (settled) drag.settle(); }, [settled]);
-  const editing = draft?.kind === 'edit' ? catalog.milestones?.find(milestone => milestone.id === draft.id) : undefined;
-  // A Milestone removed elsewhere closes its form: saving the draft would create it again under the old id.
-  const editedGone = draft?.kind === 'edit' && !editing;
-  useEffect(() => { if (editedGone) { setDirty(false); onDraftChange(null); } }, [editedGone, onDraftChange]);
+  // 2026-11-18: the editor owns its original record and revision; the live catalog can remove its tile mid-edit.
+  const liveEdit = draft?.kind === 'edit' ? catalog.milestones?.find(record => record.id === draft.milestone.id) : undefined;
+  const editing = liveEdit ?? (draft?.kind === 'edit' ? draft.milestone : undefined);
+  const atSchedules = draft?.kind === 'configuration' || draft?.kind === 'schedules';
+  const initialIndex = years.indexOf(Number(initialDate.slice(0, 4))) * 12 + Number(initialDate.slice(5, 7)) - 1;
+  const { first, spread } = filling ?? { first: initialIndex - initialIndex % 2 - 2, spread: 0 };
+  const whole = first - spread <= 0 && first + openingMonths + spread >= years.length * 12;
+  useEffect(() => {
+    if (!exit.mounted || whole) return;
+    const frame = requestAnimationFrame(() => setFilling({ first, spread: spread + 2 }));
+    return () => cancelAnimationFrame(frame);
+  }, [exit.mounted, whole, first, spread]);
+  // A form opened with the panel anchors at its day, so that month is drawn at once wherever it is.
+  const draftDate = draft?.kind === 'milestone' ? draft.date : editing?.date;
+  const drawn = (month: string, index: number) => index >= first - spread && index < first + openingMonths + spread || month === (draftDate && monthStart(draftDate));
+  // 2026-12-07: stable handlers let a month skip its render when only the panel changes; closing re-rendered every day.
+  const monthActions = useRef({ requestDraft, onChoose, drag, hash: catalog.milestonesHash ?? '' });
+  useLayoutEffect(() => { monthActions.current = { requestDraft, onChoose, drag, hash: catalog.milestonesHash ?? '' }; });
+  const addMilestone = useCallback((date: string) => { monthActions.current.requestDraft({ kind: 'milestone', date }); }, []);
+  const editMilestone = useCallback((milestone: MilestoneRecord) => {
+    const actions = monthActions.current;
+    if (!actions.drag.consumeClick()) actions.requestDraft({ kind: 'edit', milestone });
+  }, []);
+  const openMilestone = useCallback((id: string) => {
+    const actions = monthActions.current;
+    if (!actions.drag.consumeClick()) actions.onChoose({ kind: 'milestone', id });
+  }, []);
+  const pressTile = useCallback((event: ReactPointerEvent<HTMLButtonElement>, milestone: MilestoneRecord, day: string) => {
+    const actions = monthActions.current;
+    actions.drag.start(event, milestone, actions.hash, day);
+  }, []);
+  // The focus that opening the panel places on a Milestone opens no summary: it would trail the sliding panel.
+  const quietFocus = useRef(false);
 
   // 2026-11-06: the toolbar wraps on narrow windows; a fixed 52px inset covered its navigation row.
   useLayoutEffect(() => {
@@ -166,12 +212,15 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
     const month = scroller?.querySelector<HTMLElement>(`[data-month="${monthStart(initialDate)}"]`);
     if (scroller && month) scroller.scrollTop += month.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scrollLead;
     setFocusedDate(initialDate);
-    if (!draft) moveFocus(panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${initialDate}"] button`), { preventScroll: true });
+    if (draft) return;
+    quietFocus.current = true;
+    moveFocus(panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${initialDate}"] button`), { preventScroll: true });
+    quietFocus.current = false;
   }, [open]);
   useLayoutEffect(() => {
     if (!open || !draft) { setAnchor(null); return; }
     let element: HTMLElement | null = null;
-    if (draft.kind === 'configuration') element = setupRef.current;
+    if (atSchedules) element = setupRef.current;
     else {
       const date = draft.kind === 'milestone' ? draft.date : editing?.date;
       element = date ? panelRef.current?.querySelector<HTMLElement>(`[data-date="${date}"]`) ?? null : null;
@@ -185,7 +234,7 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
       }
     }
     setAnchor(element ?? panelRef.current?.querySelector<HTMLElement>('.planning-calendar-panel-header') ?? null);
-  }, [open, draft, editing?.date]);
+  }, [open, draft, atSchedules, editing?.date]);
 
   /** Switching or dropping the draft: a dirty form answers through the strip first; the intent waits in pendingDraft. */
   function requestDraft(next: CalendarDraft | null, closePanel = false): boolean {
@@ -213,9 +262,9 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
     let next: string;
     if (event.key in offsets) next = addDays(date, offsets[event.key]);
     else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      if (event.key === 'PageUp' && date.startsWith('0001-01') || event.key === 'PageDown' && date.startsWith('9999-12')) { event.preventDefault(); return; }
       const month = monthStart(date, event.key === 'PageUp' ? -1 : 1);
-      const last = addDays(monthStart(month, 1), -1);
-      next = addDays(month, Math.min(Number(date.slice(8)), Number(last.slice(8))) - 1);
+      next = addDays(month, Math.min(Number(date.slice(8)), daysInMonth(month)) - 1);
     } else return;
     event.preventDefault();
     const button = panelRef.current?.querySelector<HTMLButtonElement>(`[data-date="${next}"] button`);
@@ -250,60 +299,67 @@ export function PlanningCalendar({ open, selected, onClose, draft, onDraftChange
     onViewRequestHandled?.();
   }, [viewRequest]);
 
-  if (!open) return null;
+  if (!exit.mounted) return null;
   let popoverTitle = t.setupTitle;
   if (draft?.kind === 'milestone') popoverTitle = t.createTitle;
   else if (draft?.kind === 'edit') popoverTitle = t.editTitle;
   else if (draft?.kind === 'configuration' && draft.configuration) popoverTitle = t.scheduleTitle;
-  return <Tooltip.Provider delayDuration={250}><aside ref={panelRef} className="planning-calendar-panel dialog-panel" aria-labelledby="planning-calendar-title" data-local-escape>
+  else if (draft?.kind === 'schedules') popoverTitle = t.setupRuns;
+  return <Tooltip.Provider delayDuration={250}><aside ref={panelRef} className="planning-calendar-panel dialog-panel" aria-labelledby="planning-calendar-title" data-local-escape
+    data-state={exit.state} inert={exit.state === 'closed'}>
     <header className="planning-calendar-panel-header dialog-head">
       <h2 id="planning-calendar-title" className="dialog-title">{writable ? t.clickToAdd : t.calendar}</h2>
-      {writable && <button ref={setupRef} type="button" className="planning-calendar-setup control" disabled={pending} aria-pressed={draft?.kind === 'configuration'} onClick={() => requestDraft(draft?.kind === 'configuration' ? null : { kind: 'configuration' })}><CalendarSync size={16} aria-hidden="true" /><span>{t.setupRuns}</span></button>}
+      {writable && <button ref={setupRef} type="button" className="planning-calendar-setup control" disabled={pending} aria-pressed={atSchedules} onClick={() => requestDraft(draft?.kind === 'schedules' ? null : { kind: 'schedules' })}><CalendarSync size={16} aria-hidden="true" /><span>{t.setupRuns}</span></button>}
       <button type="button" className="planning-calendar-close control control-ghost" disabled={pending} aria-label={t.close} title={t.close} onClick={close}><X size={16} /></button>
     </header>
     {error && !draft && <p className="error-banner" role="alert">{error}</p>}
     <div className="planning-calendar-years" ref={scrollRef} onKeyDown={navigateDate} onFocusCapture={event => { const date = event.target.closest<HTMLElement>('[data-date]')?.dataset.date; if (date) setFocusedDate(date); }}>
-      {years.map(value => <section key={value} className="planning-calendar-year" aria-labelledby={`planning-calendar-year-${value}`}>
+      {years.map((value, yearIndex) => <section key={value} className="planning-calendar-year" aria-labelledby={`planning-calendar-year-${value}`}>
         <h3 id={`planning-calendar-year-${value}`}>{value.toLocaleString(locale(lang), { useGrouping: false })}</h3>
         <div className="planning-calendar-months">{Array.from({ length: 12 }, (_, index) => {
           const month = `${String(value).padStart(4, '0')}-${String(index + 1).padStart(2, '0')}-01`;
-          return <CalendarMonth key={month} focusedDate={focusedDate} month={month} today={today} lang={lang} writable={writable} pending={pending} milestonesByDate={milestonesByDate} cards={cards}
-            onAdd={date => requestDraft({ kind: 'milestone', date })} onEdit={id => { if (!drag.consumeClick()) requestDraft({ kind: 'edit', id }); }}
-            onOpen={id => { if (!drag.consumeClick()) onChoose({ kind: 'milestone', id }); }}
-            draggingId={drag.dragging?.milestone.id ?? null} onTilePointerDown={(event, milestone, day) => drag.start(event, milestone, catalog.milestonesHash ?? '', day)} />;
+          return <CalendarMonth key={month} focusedDate={focusedDate.startsWith(month.slice(0, 8)) ? focusedDate : ''} month={month} held={!drawn(month, yearIndex * 12 + index)} today={today} lang={lang} writable={writable} pending={pending} milestonesByDate={milestonesByDate} cards={cards}
+            onAdd={addMilestone} onEdit={editMilestone} onOpen={openMilestone} quietFocus={quietFocus}
+            draggingId={drag.dragging?.milestone.id ?? null} onTilePointerDown={pressTile} />;
         })}</div>
       </section>)}
     </div>
-    {draft && anchor && !editedGone && <PlanningPopover key={draft.kind === 'configuration' ? `runs:${draft.configuration?.id ?? 'new'}` : `milestone:${draft.kind === 'edit' ? draft.id : draft.date}`}
-      anchor={anchor} placement={draft.kind === 'configuration' ? 'below' : 'above'} wide={draft.kind === 'configuration'} title={popoverTitle} closeLabel={t.closeForm} dirty={dirty} pending={pending}
+    <HeldLayer>{draft && anchor && <PlanningPopover
+      anchor={anchor} placement={atSchedules ? 'below' : 'above'} wide={draft.kind === 'configuration'} title={popoverTitle} closeLabel={t.closeForm} dirty={dirty || Boolean(editing && !liveEdit)} pending={pending}
       onClose={() => requestDraft(null)}
       confirm={strip.confirming ? { onKeep: strip.keep, onDiscard: () => applyDraft(pendingDraft, pendingClose) } : null}
       onInteract={strip.settle}>
-      {draft.kind === 'configuration' ? <>
-        <RunConfigurationForm catalog={catalog} configuration={draft.configuration} pending={pending} onSave={onSave} onDirtyChange={setDirty}
+      {draft.kind === 'schedules' && <>
+        <RunScheduleList catalog={catalog} pending={pending} writable={writable} onSave={onSave} onEdit={configuration => requestDraft({ kind: 'configuration', configuration })} />
+        {error && <p className="error-banner" role="alert">{error}</p>}
+        <footer className="dialog-foot"><Button type="button" variant="outline" className="action-mint" autoFocus={!catalog.runConfigurations?.length} disabled={pending} onClick={() => requestDraft({ kind: 'configuration' })}>{t.setupTitle}</Button></footer>
+      </>}
+      {draft.kind === 'configuration' &&
+        <RunConfigurationForm key={draft.configuration?.id ?? 'new'} catalog={catalog} configuration={draft.configuration} pending={pending} onSave={onSave} onDirtyChange={setDirty}
           onCancel={() => requestDraft(null)} onSaved={(id, next) => {
             setDirty(false); onDraftChange(null);
             const run = orderedRunChoices(next?.runs ?? [], today).find(item => item.configurationId === id && !item.finishedAt);
             if (run) onChoose({ kind: 'run', id: run.id });
-          }} />
-        {!draft.configuration && <RunScheduleList catalog={catalog} pending={pending} writable={writable} onSave={onSave} onEdit={configuration => requestDraft({ kind: 'configuration', configuration })} />}
-      </> : <MilestoneForm date={draft.kind === 'milestone' ? draft.date : editing?.date ?? today} milestone={editing} catalog={catalog} pending={pending} onSave={onSave} onDirtyChange={setDirty}
+          }} />}
+      {(draft.kind === 'milestone' || draft.kind === 'edit') && <MilestoneForm key={draft.kind === 'edit' ? `edit:${draft.milestone.id}` : draft.date} date={draft.kind === 'milestone' ? draft.date : draft.milestone.date} milestone={editing} catalog={catalog} pending={pending} onSave={onSave} onDirtyChange={setDirty}
         onDone={id => { setDirty(false); onDraftChange(null); onChoose({ kind: 'milestone', id }); }} />}
-    </PlanningPopover>}
+    </PlanningPopover>}</HeldLayer>
     {drag.dragging && createPortal(<div ref={drag.ghostRef} className={`planning-calendar-milestone planning-calendar-ghost${tileInkClass(drag.dragging.milestone.color)}`} aria-hidden="true" style={{ backgroundColor: drag.dragging.milestone.color }}>{drag.dragging.day}</div>, document.body)}
   </aside></Tooltip.Provider>;
 }
 
-function CalendarMonth({ month, focusedDate, today, lang, writable, pending, milestonesByDate, cards, draggingId, onAdd, onEdit, onOpen, onTilePointerDown }: {
-  month: string; today: string; lang: Lang; writable: boolean; pending: boolean; milestonesByDate: Map<string, MilestoneRecord[]>; cards: CatalogCard[];
-  focusedDate: string;
-  draggingId: string | null; onAdd: (date: string) => void; onEdit: (id: string) => void; onOpen: (id: string) => void;
+/** A held month keeps its exact height with empty week rows until the panel draws its days. */
+const CalendarMonth = memo(function CalendarMonth({ month, held, focusedDate, today, lang, writable, pending, milestonesByDate, cards, quietFocus, draggingId, onAdd, onEdit, onOpen, onTilePointerDown }: {
+  month: string; held: boolean; today: string; lang: Lang; writable: boolean; pending: boolean; milestonesByDate: Map<string, MilestoneRecord[]>; cards: CatalogCard[];
+  focusedDate: string; quietFocus: RefObject<boolean>;
+  draggingId: string | null; onAdd: (date: string) => void; onEdit: (milestone: MilestoneRecord) => void; onOpen: (id: string) => void;
   onTilePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, milestone: MilestoneRecord, day: string) => void;
 }) {
   const t = useText(text);
-  const next = monthStart(month, 1);
+  const length = daysInMonth(month);
+  const last = addDays(month, length - 1);
   const weeks: string[] = [];
-  for (let monday = addDays(month, -((new Date(`${month}T00:00:00Z`).getUTCDay() + 6) % 7)); monday < next; monday = addDays(monday, 7)) weeks.push(monday);
+  for (let day = -((new Date(`${month}T00:00:00Z`).getUTCDay() + 6) % 7); day < length; day += 7) weeks.push(addDays(month, day));
   const current = monthStart(today);
   const tense = month < current ? ' is-past' : month === current ? ' is-current' : '';
   const { name, label } = useMemo(() => {
@@ -313,52 +369,54 @@ function CalendarMonth({ month, focusedDate, today, lang, writable, pending, mil
       label: new Intl.DateTimeFormat(locale(lang), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date),
     };
   }, [lang, month]);
-  return <div className={`planning-calendar-month${tense}`} data-month={month}>
+  return <div className={`planning-calendar-month${tense}`} data-month={month} style={{ '--calendar-weeks': weeks.length } as CSSProperties}>
     <div className="planning-calendar-month-body">
       <h4>{name}</h4>
       <table aria-label={label}>
         <thead><tr><td />{Array.from({ length: 7 }, (_, index) => <th key={index} scope="col">{t.weekday(index)}</th>)}</tr></thead>
-        <tbody>{weeks.map(monday => <tr key={monday} className={monday <= today && today < addDays(monday, 7) ? 'is-current-week' : undefined}>
+        <tbody>{weeks.map(monday => held ? <tr key={monday}><td colSpan={8} /></tr> : <tr key={monday} className={monday <= today && today < addDays(monday, 7) ? 'is-current-week' : undefined}>
           <th scope="row" aria-label={t.week(isoWeek(monday))}>{isoWeek(monday).toLocaleString(locale(lang))}</th>
           {Array.from({ length: 7 }, (_, index) => {
             const date = addDays(monday, index);
-            if (date < month || date >= next) return <td key={date} />;
+            if (date < month || date > last) return <td key={index} />;
             const day = Number(date.slice(8)).toLocaleString(locale(lang));
             const milestones = milestonesByDate.get(date);
             const classes = `${index >= 5 ? 'is-weekend' : ''}${date === today ? ' is-today' : ''}`.trim();
             return <td key={date} data-date={date} className={classes || undefined}>
-              {milestones ? <MilestoneTile date={date} day={day} tabIndex={date === focusedDate ? 0 : -1} milestones={milestones} cards={cards} today={today} lang={lang} writable={writable} pending={pending} onEdit={onEdit} onOpen={onOpen}
+              {milestones ? <MilestoneTile quietFocus={quietFocus} date={date} day={day} tabIndex={date === focusedDate ? 0 : -1} milestones={milestones} cards={cards} today={today} lang={lang} writable={writable} pending={pending} onEdit={onEdit} onOpen={onOpen}
                 dragSource={milestones[0].id === draggingId} onPointerDown={event => { if (milestones.length === 1) onTilePointerDown(event, milestones[0], day); }} />
-                : <button type="button" className="planning-calendar-day" tabIndex={date === focusedDate ? 0 : -1} disabled={pending} aria-label={writable ? t.addOn(formatPlanningDate(date, lang)) : formatPlanningDate(date, lang)} aria-current={date === today ? 'date' : undefined} onClick={() => { if (writable) onAdd(date); }}><span>{day}</span>{writable && <span className="planning-calendar-add" aria-hidden="true"><Plus size={22} /></span>}</button>}
+                : <button type="button" className="planning-calendar-day" tabIndex={date === focusedDate ? 0 : -1} disabled={pending} aria-label={writable ? t.addOn(formatPlanningDate(date, lang)) : formatPlanningDate(date, lang)} aria-current={date === today ? 'date' : undefined} onClick={() => { if (writable) onAdd(date); }}><span>{day}</span>{writable && <Plus className="planning-calendar-add" size={12} aria-hidden="true" />}</button>}
             </td>;
           })}
         </tr>)}</tbody>
       </table>
     </div>
   </div>;
-}
+});
 
-function MilestoneTile({ date, day, tabIndex, milestones, cards, today, lang, writable, pending, dragSource, onEdit, onOpen, onPointerDown }: {
+function MilestoneTile({ date, day, tabIndex, milestones, cards, today, lang, writable, pending, dragSource, quietFocus, onEdit, onOpen, onPointerDown }: {
   date: string; day: string; milestones: MilestoneRecord[]; cards: CatalogCard[]; today: string; lang: Lang; writable: boolean; pending: boolean;
-  tabIndex: number;
-  dragSource: boolean; onEdit: (id: string) => void; onOpen: (id: string) => void; onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  tabIndex: number; quietFocus: RefObject<boolean>;
+  dragSource: boolean; onEdit: (milestone: MilestoneRecord) => void; onOpen: (id: string) => void; onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
   const t = useText(text);
   const [tooltipSide, setTooltipSide] = useState<'top' | 'right'>('right');
+  let hint = t.readOnlyHint;
+  if (writable) hint = window.matchMedia('(pointer: coarse)').matches ? t.touchHint : t.hint(shortcutDisplay({ key: 'Click', modifiers: ['primary'] }, t.openKey));
   const [first] = milestones;
   if (milestones.length > 1) return <TimelineCluster opensForm={writable} trigger={<button type="button" tabIndex={tabIndex} disabled={pending}
     className={`planning-calendar-milestone${tileInkClass(first.color)}`} style={{ backgroundColor: first.color }}
     aria-label={`${formatPlanningDate(date, lang)} · ${t.chooseMilestone(milestones.length)}`}><span>{day}</span><small className="planning-calendar-cluster-count">{milestones.length}</small></button>}
     entries={milestones.map(milestone => ({ key: milestone.id, icon: <span className="planning-diamond" style={{ color: milestone.color }} />, label: milestone.title,
-      date: '', onSelect: () => { if (writable) onEdit(milestone.id); else onOpen(milestone.id); } }))} />;
+      date: '', onSelect: () => { if (writable) onEdit(milestone); else onOpen(milestone.id); } }))} />;
   return <Tooltip.Root onOpenChange={open => {
     // 2026-11-12: a phone has no room beside a date cell for the full Milestone summary.
     if (open) setTooltipSide(window.matchMedia('(max-width: 760px)').matches ? 'top' : 'right');
   }}><Tooltip.Trigger asChild>
     <button type="button" tabIndex={tabIndex} disabled={pending} className={`planning-calendar-milestone${tileInkClass(first.color)}${writable && !pending ? ' is-movable' : ''}${dragSource ? ' is-drag-source' : ''}`} style={{ backgroundColor: first.color }}
       aria-label={t.milestoneOn(milestones.map(milestone => milestone.title).join(', '), formatPlanningDate(date, lang))}
-      onPointerDown={onPointerDown}
-      onClick={event => { if (!writable || event.ctrlKey || event.metaKey) onOpen(first.id); else onEdit(first.id); }}>{day}</button>
+      onPointerDown={onPointerDown} onFocus={event => { if (quietFocus.current) event.preventDefault(); }}
+      onClick={event => { if (!writable || event.ctrlKey || event.metaKey) onOpen(first.id); else onEdit(first); }}>{day}</button>
   </Tooltip.Trigger><Tooltip.Portal><Tooltip.Content className="planning-milestone-card" side={tooltipSide} align="center" sideOffset={12} collisionPadding={12}>
     {milestones.map(milestone => {
       const own = cards.filter(card => card.milestone === milestone.id);
@@ -370,7 +428,7 @@ function MilestoneTile({ date, day, tabIndex, milestones, cards, today, lang, wr
         <p className="planning-milestone-card-count">{t.cards(own.length, summary.done, summary.tasks)}</p>
       </section>;
     })}
-    <footer>{writable ? t.hint(shortcutDisplay({ key: 'Click', modifiers: ['primary'] }, t.openKey)) : t.readOnlyHint}</footer>
+    <footer>{hint}</footer>
   </Tooltip.Content></Tooltip.Portal></Tooltip.Root>;
 }
 
@@ -417,12 +475,14 @@ function useMilestoneDrag({ panelRef, scrollRef, writable, pending, onSave }: {
     let step = 0;
     if (state.y < view.top + scrollEdge) step = -Math.ceil((view.top + scrollEdge - state.y) / 4);
     else if (state.y > view.bottom - scrollEdge) step = Math.ceil((state.y - view.bottom + scrollEdge) / 4);
-    if (step) { scroller.scrollTop += step; markTarget(); }
+    if (step) scroller.scrollTop += step;
+    markTarget(); placeGhost();
     state.frame = requestAnimationFrame(scrollNearEdge);
   }
   function finish(drop: boolean) {
     const state = session.current;
     if (!state) return;
+    if (drop && state.active) markTarget();
     session.current = null;
     state.release();
     cancelAnimationFrame(state.frame);
@@ -439,7 +499,8 @@ function useMilestoneDrag({ panelRef, scrollRef, writable, pending, onSave }: {
     void onSave({ action: 'update-milestone', milestone: { ...state.milestone, date }, milestonesHash: state.hash }).then(result => { if (!result.ok) setMoved(null); });
   }
   function start(event: ReactPointerEvent<HTMLButtonElement>, milestone: MilestoneRecord, hash: string, day: string) {
-    if (!writable || pending || event.button !== 0 || event.ctrlKey || event.metaKey || session.current) return;
+    // 2026-11-18: a finger scrolls the year list; tapping the tile still opens its date field for an explicit move.
+    if (!writable || pending || event.pointerType === 'touch' || event.button !== 0 || event.ctrlKey || event.metaKey || session.current) return;
     const box = event.currentTarget.getBoundingClientRect();
     const move = (pointer: PointerEvent) => {
       const state = session.current;
@@ -453,10 +514,12 @@ function useMilestoneDrag({ panelRef, scrollRef, writable, pending, onSave }: {
         setDragging({ milestone: state.milestone, day: state.day });
         state.frame = requestAnimationFrame(scrollNearEdge);
       }
-      placeGhost();
-      markTarget();
     };
-    const up = (pointer: PointerEvent) => { if (pointer.pointerId === session.current?.pointerId) finish(true); };
+    const up = (pointer: PointerEvent) => {
+      const state = session.current;
+      if (!state || pointer.pointerId !== state.pointerId) return;
+      state.x = pointer.clientX; state.y = pointer.clientY; finish(true);
+    };
     const cancel = (pointer: PointerEvent) => { if (pointer.pointerId === session.current?.pointerId) finish(false); };
     const key = (keyboard: KeyboardEvent) => { if (keyboard.key === 'Escape' && session.current?.active) { keyboard.preventDefault(); keyboard.stopPropagation(); finish(false); } };
     window.addEventListener('pointermove', move);

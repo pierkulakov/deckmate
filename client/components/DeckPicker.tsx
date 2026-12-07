@@ -38,7 +38,7 @@ export function DeckPicker({ shown, text, hint, onOpen, openDisabled = false, di
   const [tab, setTab] = useState<CardQuickSettingsTab>('deck');
   const trigger = useRef<HTMLButtonElement>(null);
   return <div className="deck-picker">
-    <button ref={trigger} type="button" className="deck-picker-pill" disabled={disabled} title={hint ?? text} aria-label={t.deckLabel(text)} data-quick-settings-tab="deck"
+    <button ref={trigger} type="button" className="deck-picker-pill control-disclosure" disabled={disabled} title={hint ?? text} aria-label={t.deckLabel(text)} data-quick-settings-tab="deck"
       aria-haspopup="dialog" aria-expanded={open} onClick={event => { if (onQuickSettings) onQuickSettings('deck', event.currentTarget); else { setTab('deck'); setOpen(!open); } }}>
       <DeckThumb deck={shown} source={list.source} /><span className="deck-picker-name">{text}</span><ChevronDown size={16} aria-hidden="true" />
     </button>

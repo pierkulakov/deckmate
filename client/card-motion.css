@@ -5,3 +5,7 @@
 }
 /* Own stacking context, so a removed card's fading copy (z-index -1) sits under the moving cards but above the page (2026-11-05). */
 [data-card-motion-root] { isolation: isolate; }
+/* 2026-12-07: while the cards travel to a wider place, their container starts to the right of it and would reach past
+   the page's edge. A scrollbar shown for that changed the scrollport's height, and the pinned offsets that follow it
+   restyled the whole deck twice. clip, unlike hidden, leaves the pinned panels pinned to the page. */
+[data-card-reflow] { overflow-x: clip; }

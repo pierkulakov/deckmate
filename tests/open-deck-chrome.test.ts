@@ -405,18 +405,22 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
     await navigateTo(browserFixtureUrl('card-scale') + '?view=deck&catalogSource=sandbox&deck=audio&order=title&many=1', `document.querySelector('[data-virtual-card-grid]')`);
     await waitForLayout(page.evaluate, '[data-virtual-card-grid]');
     await press('Tab');
-    const row = await page.evaluate(`(() => {
-      const cells = [...document.querySelectorAll('[data-virtual-card-cell]')];
-      const last = cells.filter(cell => cell.style.gridColumnStart === '1').at(-1);
-      const row = Number(last.style.gridRowStart) + 1;
-      if (cells.some(cell => Number(cell.style.gridRowStart) === row)) throw Error('destination already mounted');
-      last.querySelector('.deck-card-open').focus({preventScroll:true}); return row;
-    })()`);
+    // The lowest drawn cell of the first column: the row under it is not drawn until focus asks for it.
+    const from = await page.evaluate(`(() => {
+      const cells = [...document.querySelectorAll('[data-virtual-card-cell]')].map(cell => ({ cell, box: cell.getBoundingClientRect() }));
+      const left = Math.min(...cells.map(({ box }) => box.left));
+      const last = cells.filter(({ box }) => Math.abs(box.left - left) < 1).sort((a, b) => a.box.top - b.box.top).at(-1);
+      if (cells.some(({ box }) => box.top > last.box.top + 1)) throw Error('destination already mounted');
+      last.cell.querySelector('.deck-card-open').focus({preventScroll:true});
+      return { id: last.cell.dataset.virtualCardCell };
+    })()`) as { id: string };
     await press('ArrowDown');
-    await until(`document.activeElement.closest('[data-virtual-card-cell]')?.style.gridRowStart === '${row}'`);
+    await until(`(id => Boolean(id) && id !== ${JSON.stringify(from.id)})(document.activeElement.closest('[data-virtual-card-cell]')?.dataset.virtualCardCell)`);
     await waitForLayout(page.evaluate, '[data-virtual-card-grid]');
     expect(await page.evaluate(`(() => { const button = document.activeElement, r = button.getBoundingClientRect();
-      return button.matches('.deck-card-open:focus-visible') && button.closest('[data-virtual-card-cell]').style.gridColumnStart === '1'
+      const cell = button.closest('[data-virtual-card-cell]').getBoundingClientRect();
+      const above = [...document.querySelectorAll('[data-virtual-card-cell]')].find(other => other.dataset.virtualCardCell === ${JSON.stringify(from.id)}).getBoundingClientRect();
+      return button.matches('.deck-card-open:focus-visible') && Math.abs(cell.left - above.left) < 1 && Math.abs(cell.top - above.top - 163) < 1
         && r.top >= 0 && r.bottom <= innerHeight && !new URLSearchParams(location.search).has('card'); })()`)).toBe(true);
   });
 

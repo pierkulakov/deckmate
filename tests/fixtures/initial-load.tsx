@@ -152,5 +152,9 @@ const milliseconds = (name: string) => {
   const value = new URLSearchParams(location.search).get(name);
   return value === null ? undefined : Number(value);
 };
+// 2026-12-07: the browser tests draw in software, where no material is prepared. `materials=cold` stands for a
+// profile whose GPU has not drawn them under this engine build; the mark is recorded on the window.
+const coldMaterials = new URLSearchParams(location.search).get('materials') === 'cold'
+  ? () => async () => () => { Object.assign(window, { materialsPrepared: true }); } : undefined;
 // 2026-11-27: mounted like the board's entry, so the opening contract is checked on the same first render.
-renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} />);
+renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} materials={coldMaterials} />);

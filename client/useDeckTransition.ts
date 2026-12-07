@@ -138,6 +138,95 @@ function stage(source: Slice, port: DOMRect, width: number, cut: number, from: D
 // Half a millisecond per pixel; very short and very long flights keep the same legible travel time.
 function travelDuration(distance: number) { return Math.max(200, Math.min(300, Math.abs(distance) * .5)); }
 
+/**
+ * The motions of one flight, on one clock: the row's travel, the stage's clip and the light. `shelfBottom` is the height
+ * left under the shelf of an opening deck: its stage first clips only the top edge, and `clip` holds the keyframes that
+ * also uncover what lies below the shelf from `revealDelay` on.
+ */
+function fly(held: ReturnType<typeof stage>, slice: Slice, from: DOMRect, to: DOMRect, cut: number, endCut: number, shelfBottom: number | null,
+  easing: string, feedbackMs: number, open: boolean) {
+  const duration = travelDuration(from.y - to.y);
+  const timing = { duration, easing, fill: 'both' } as const;
+  const feedback = { ...timing, duration: feedbackMs };
+  const revealDelay = Math.round(duration * .8);
+  const travel = slice.ghost.animate([{ transform: transform(slice.home, from) }, { transform: transform(slice.home, to) }], timing);
+  const clip: Keyframe[] = [{ clipPath: `inset(${cut}px 0 0)` }];
+  if (shelfBottom !== null) {
+    // 2026-11-26: offset is eased distance, not elapsed time. Keep the top edge on the cover's clock
+    // while uncovering everything below the shelf exactly when the live tools begin to fade in.
+    travel.currentTime = revealDelay;
+    const offset = travel.effect!.getComputedTiming().progress!;
+    travel.currentTime = 0;
+    const edge = cut + (endCut - cut) * offset;
+    clip.push({ offset, clipPath: `inset(${edge}px 0 0)` }, { offset, clipPath: `inset(${edge}px 0 ${shelfBottom}px)` });
+  }
+  clip.push({ clipPath: `inset(${endCut}px 0 ${shelfBottom ?? 0}px)` });
+  const clipping = held.layer.animate(open ? [clip[0], { clipPath: `inset(${endCut}px 0 0)` }] : clip, timing);
+  const lighting = held.light.animate([{ opacity: open ? 1 : 0 }, { opacity: open ? 0 : 1 }], feedback);
+  return { travel, clipping, lighting, clip, timing, feedback, revealDelay };
+}
+
+/** What an open deck shows below its shelf fades in together, `delay` after the flight began. */
+function revealBelowShelf(section: HTMLElement, rail: HTMLElement | null, feedback: KeyframeAnimationOptions, delay: number) {
+  const reveals: Animation[] = [];
+  for (const part of section.children) {
+    if (part !== rail && !part.hasAttribute('hidden')) reveals.push(part.animate([{ opacity: 0 }, { opacity: 1 }], { ...feedback, delay, fill: 'backwards' }));
+  }
+  return reveals;
+}
+
+/** The frozen row leaves its panel: the glass, the tools and the neighbours' tint go out, and the opened face keeps its own. */
+function depart(ghost: HTMLElement, id: string) {
+  ghost.classList.add('is-traveling');
+  for (const cover of ghost.querySelectorAll<HTMLElement>('.catalog-cover-item')) {
+    cover.classList.remove('is-transition-hover'); cover.style.removeProperty('--cover-rf');
+  }
+  faceOf(ghost, id)?.classList.add('is-transition-open');
+}
+
+/**
+ * 2026-12-07: the flight of an opening deck without the opening, in the two moments of a real one. The call freezes
+ * the row of `gallery` on the stage as a press does, with whatever feedback its covers show; `fly` then sends it to
+ * the shelf of a deck that has taken the gallery's place. The frozen row, the stage, the light and the motions are
+ * those of a real flight, and they play at their real pace: a motion that runs on the compositor splits the row into
+ * other layers than a still picture of it, and those layers are what the GPU needs programs for. The material sample
+ * of a first run (material-sample.tsx) plays it behind the opening scene with its own copy of the gallery and its own
+ * page as `scrollport`, so that the programs exist before the first deck opens. `gallery` is only read; the stage
+ * joins `host`.
+ */
+export function stagedOpening(gallery: HTMLElement, scrollport: HTMLElement, host: HTMLElement, id: string) {
+  const face = faceOf(gallery, id);
+  if (!face) return null;
+  const port = scrollport.getBoundingClientRect(), page = gallery.getBoundingClientRect(), home = face.getBoundingClientRect();
+  const source = freeze(gallery, page, home, { left: port.left, right: port.right, top: port.top, bottom: home.bottom }, false, node => node.getBoundingClientRect());
+  source.ghost.style.clipPath = `inset(0 0 ${Math.max(0, page.bottom - home.bottom)}px 0)`;
+  const held = stage(source, port, scrollport.clientWidth, 0, home, true);
+  host.append(held.layer);
+  const easing = getComputedStyle(gallery).getPropertyValue('--ease-scroll').trim(), feedbackMs = readDurationMs('--motion-feedback');
+  const motions = new Set<Animation>();
+  let rail: HTMLElement | null = null;
+  const leave = () => { for (const motion of motions) motion.cancel(); held.layer.remove(); };
+  return {
+    /** Sends the row to the shelf of `deck`. Settles when it has landed and the tools below the shelf have faded in, or when the flight was left. */
+    fly(deck: HTMLElement) {
+      const target = faceOf(deck, id);
+      if (!target) return Promise.resolve();
+      rail = target.closest<HTMLElement>('.deck-neighbor-rail');
+      const railBox = rail?.getBoundingClientRect();
+      const flight = fly(held, source, home, target.getBoundingClientRect(), 0, Math.max(0, (railBox?.top ?? port.top) - port.top),
+        railBox ? Math.max(0, port.bottom - railBox.bottom) : null, easing, feedbackMs, true);
+      (flight.clipping.effect as KeyframeEffect).setKeyframes(flight.clip);
+      depart(source.ghost, id);
+      for (const motion of [flight.travel, flight.clipping, flight.lighting, ...revealBelowShelf(deck, rail, flight.feedback, flight.revealDelay),
+        ...source.ghost.getAnimations({ subtree: true })]) motions.add(motion);
+      return Promise.allSettled([...motions].map(motion => motion.finished)).then(() => {});
+    },
+    /** The handoff of a landed flight: the stage leaves, and shelf covers the row did not carry fade in. */
+    land: () => { if (rail) fadeInUncarried(rail, source.ghost, feedbackMs, easing); leave(); },
+    leave,
+  };
+}
+
 export function useDeckTransition(page: RefObject<HTMLElement | null>, scope: { kind: string; id?: string }, tilesReserved: boolean, reverse: (id: string) => void) {
   const pending = useRef<Trip | null>(null);
   const flight = useRef<{ layer: HTMLElement | null; drawing?: Slice; live?: Slice; showTiles: () => void; cancel: () => void } | null>(null);
@@ -261,7 +350,7 @@ export function useDeckTransition(page: RefObject<HTMLElement | null>, scope: { 
       if (rail && newLeft !== left) rail.scrollLeft = newLeft;
       if (!trip.stage || !layer || !slice) { cancel(); restoreFocus(); return; }
       const { light } = trip.stage;
-      const { ghost, home } = slice;
+      const { ghost } = slice;
       if (!open) {
         // 2026-11-26: the destination gallery already exists. Fly that surface, keeping its scroll extent
         // in flow; duplicating its contents here costs another style, layout and paint of the same row.
@@ -285,27 +374,10 @@ export function useDeckTransition(page: RefObject<HTMLElement | null>, scope: { 
         Object.assign(section.style, { left: `${slice.page.x}px`, top: `${slice.page.y}px`, width: `${bounds.width}px`, transformOrigin: `${box.x - bounds.x}px ${box.y - bounds.y}px` });
         flight.current!.live = slice;
       }
-      const duration = travelDuration(from.y - to.y);
-      const timing = { duration, easing: trip.easing, fill: 'both' } as const;
-      const feedback = { ...timing, duration: trip.feedback };
       const endCut = open ? Math.max(0, railTop + top - newTop - port.top) : 0;
-      const revealDelay = Math.round(duration * .8);
-      const travel = ghost.animate([{ transform: transform(home, from) }, { transform: transform(home, to) }], timing);
-      const clip: Keyframe[] = [{ clipPath: `inset(${trip.cut}px 0 0)` }];
-      let bottomCut = 0;
-      if (open && railBox) {
-        // 2026-11-26: offset is eased distance, not elapsed time. Keep the top edge on the cover's clock
-        // while uncovering everything below the shelf exactly when the live tools begin to fade in.
-        travel.currentTime = revealDelay;
-        const offset = travel.effect!.getComputedTiming().progress!;
-        travel.currentTime = 0;
-        const cut = trip.cut + (endCut - trip.cut) * offset;
-        bottomCut = Math.max(0, port.bottom - (railBox.bottom + top - newTop));
-        clip.push({ offset, clipPath: `inset(${cut}px 0 0)` }, { offset, clipPath: `inset(${cut}px 0 ${bottomCut}px)` });
-      }
-      clip.push({ clipPath: `inset(${endCut}px 0 ${bottomCut}px)` });
-      const clipping = layer.animate(open ? [clip[0], { clipPath: `inset(${endCut}px 0 0)` }] : clip, timing);
-      const companions = [clipping, light.animate([{ opacity: open ? 1 : 0 }, { opacity: open ? 0 : 1 }], feedback)];
+      const shelfBottom = open && railBox ? Math.max(0, port.bottom - (railBox.bottom + top - newTop)) : null;
+      const { travel, clipping, lighting, clip, timing, feedback, revealDelay } = fly(trip.stage, slice, from, to, trip.cut, endCut, shelfBottom, trip.easing, trip.feedback, open);
+      const companions = [clipping, lighting];
       if (!open) companions.push(scrollport.animate(clip, timing));
       motions.push(travel, ...companions);
       motions.forEach(trackMotion);
@@ -326,20 +398,15 @@ export function useDeckTransition(page: RefObject<HTMLElement | null>, scope: { 
         // fade shares the travel's clock; late, it begins with the first frame that draws it, because a start time taken
         // here is already a frame or more old when that frame is presented.
         const late = Number(document.timeline.currentTime) - revealDelay > origin;
-        for (const part of section.children) if (part !== rail && !part.hasAttribute('hidden')) {
-          const reveal = part.animate([{ opacity: 0 }, { opacity: 1 }], { ...feedback, delay: revealDelay, fill: 'backwards' });
+        for (const reveal of revealBelowShelf(section, rail, feedback, revealDelay)) {
           if (late) reveal.currentTime = revealDelay; else reveal.startTime = origin;
           reveals.push(trackMotion(reveal));
         }
         return Promise.all(reveals.map(animation => animation.finished));
       });
       if (open) {
-        ghost.classList.add('is-traveling');
         delete section.dataset.transitionPending;
-        for (const cover of ghost.querySelectorAll<HTMLElement>('.catalog-cover-item')) {
-          cover.classList.remove('is-transition-hover'); cover.style.removeProperty('--cover-rf');
-        }
-        faceOf(ghost, trip.id)?.classList.add('is-transition-open');
+        depart(ghost, trip.id);
       }
       const handoff = () => {
         if (!active) return;

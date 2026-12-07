@@ -5,6 +5,8 @@ import { loadEditorFont } from './warmup-assets.ts';
 
 export const previewResource = preparedResource(() => import('./components/CardPreview.tsx').then(module => ({ default: module.CardPreview })));
 export const journeyResource = preparedResource(() => import('./components/JourneyEditor.tsx').then(module => ({ default: module.JourneyEditor })));
+// 2026-12-07: needed only on a first run of the GPU (FirstScreen), so a warm start never downloads it.
+export const materialSampleResource = preparedResource(() => import('./material-sample.tsx'));
 const controls = preparedResource(() => import('./warmup-controls.tsx'));
 
 export function prepareFirstActions(queue: WarmupQueue) {

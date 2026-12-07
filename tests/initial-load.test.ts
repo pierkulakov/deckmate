@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { entranceTileStep } from '../client/useDeckEntrance.ts';
 
 const browserPath = requireBrowser();
 const themeScript = readFileSync(new URL('../client/theme.js', import.meta.url), 'utf8');
@@ -49,7 +50,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     throw new Error(expression + '\n' + JSON.stringify(await evaluate('window.initialLoadMetrics')) + '\n' + page!.consoleErrors.join('\n'));
   }
   async function open(width = 1440, theme = 'dark', cpu = 1, query = '', reduced = false, origin = browserFixtureUrl('initial-load'),
-    { sampleFrames = true, calibrate = false } = {}) {
+    { sampleFrames = true, calibrate = false, preload = '' } = {}) {
     page = await openHeadlessBrowser({ width, height: 900, scale: 1 });
     await page.send('Network.enable');
     await page.send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -103,6 +104,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
         if (!metrics.done) requestAnimationFrame(sample);
       };
       if (${sampleFrames}) requestAnimationFrame(sample);
+      ${preload}
     ` });
     await page.send('Page.navigate', { url: origin + query });
     await until(`window.initialLoadTest?.requests.includes('snapshot')`);
@@ -242,6 +244,142 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     expect(shifts.reduce((total, [, value]) => total + value, 0), JSON.stringify({ deckAt, cardAt, closeAt, shifts })).toBeLessThanOrEqual(0.00001);
     expect(page!.consoleErrors).toEqual([]);
   }, 45000);
+
+  // 2026-12-07: a profile whose GPU has not drawn the materials of an opening deck and of an open card under this
+  // build of the engine draws them behind the scene before the reveal (client/material-sample.tsx). The browser tests
+  // draw in software, where nothing is prepared, so the fixture stands for such a profile. Every mutation while the
+  // sample exists records it, a change of class included: the check sees each step, and the pointer's feedback within
+  // a step, although the sample lives only for some frames.
+  const sampleWatch = `window.sampleWatch = { seen: [], atReveal: null };
+    new MutationObserver(() => {
+      const sample = document.querySelector('[data-material-sample]'), status = document.querySelector('.first-screen-status');
+      if (document.querySelector('.first-screen')?.dataset.state === 'ready' && sampleWatch.atReveal === null) sampleWatch.atReveal = Boolean(sample);
+      if (!sample || !status) return;
+      const style = getComputedStyle(sample), lid = getComputedStyle(sample, '::after'), stage = sample.querySelector('.deck-transition-layer');
+      const sheet = sample.querySelector('.card-preview'), copy = sample.querySelector('.material-sample-page > .deck-gallery');
+      sampleWatch.seen.push({ step: sample.dataset.materialSample, inert: sample.inert, hidden: sample.getAttribute('aria-hidden'), position: style.position,
+        pointer: style.pointerEvents, lid: [lid.position, lid.inset, lid.zIndex, lid.backgroundColor], scene: getComputedStyle(status).opacity, state: status.dataset.state,
+        sceneAfter: Boolean(sample.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING), focused: sample.contains(document.activeElement),
+        tiles: sample.querySelectorAll('.deck-grid .deck-card').length, covers: sample.querySelectorAll('.deck-neighbor-rail [data-deck-cover]').length,
+        deck: getComputedStyle(sample.querySelector('.deck-view.is-deck-open')).visibility,
+        copy: copy ? [copy.querySelectorAll('[data-deck-cover]').length, copy.querySelectorAll('.is-transition-hover [data-deck-cover]').length, copy.querySelectorAll('[id]').length] : null,
+        stage: stage ? [stage.querySelectorAll('.deck-transition-ghost [data-deck-cover]').length, Boolean(stage.querySelector('.deck-transition-light'))] : null,
+        feedback: stage ? [...stage.querySelectorAll('.catalog-cover-item')].flatMap(item => {
+          const fill = item.style.getPropertyValue('--cover-rf'), pencil = item.querySelector('.catalog-cover-settings')?.style.opacity;
+          return fill || pencil ? [Number(fill), Number(pencil)] : []; }) : null,
+        pointed: sample.querySelectorAll('.deck-card-space[data-pointed]').length,
+        sheet: sheet ? [sheet.className, Boolean(sheet.querySelector('.card-preview-sheet > .card-preview-material-band > .card-material-glare')),
+          Boolean(sheet.querySelector('.card-preview-dock .card-id-chip')), sheet.getBoundingClientRect().bottom <= innerHeight] : null,
+        board: [...document.querySelectorAll('.app-shell :is(.topbar,.deck-gallery-header,.project-pulse,.catalog-spaces [data-deck-cover])')].map(element => {
+          const box = element.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }) });
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-material-sample', 'class'] });`;
+  const boardBoxes = `[...document.querySelectorAll('.app-shell :is(.topbar,.deck-gallery-header,.project-pulse,.catalog-spaces [data-deck-cover])')].map(element => {
+    const box = element.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; })`;
+
+  it('draws the opening deck and the open card behind the scene on an unprepared profile, then reveals the board and remembers', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: sampleWatch });
+    await until(ready);
+    const { seen, atReveal } = await evaluate('sampleWatch');
+    expect(seen.length).toBeGreaterThan(0);
+    const whole = seen.at(-1);
+    for (const state of seen) {
+      // The sample is drawn at full strength under its own lid, which passes a thousandth, and under the scene.
+      expect([state.inert, state.hidden, state.position, state.pointer, state.scene, state.state, state.sceneAfter, state.focused, state.covers])
+        .toEqual([true, 'true', 'fixed', 'none', '1', 'loading', true, false, 5]);
+      expect(state.lid.slice(0, 3)).toEqual(['fixed', '0px', '43']);
+      expect(Number(/[\d.]+(?=\)$)/.exec(state.lid[3])?.[0])).toBeCloseTo(0.999, 3);
+      // The sample moves nothing of the board under the scene.
+      expect(state.board).toEqual(whole.board);
+    }
+    const steps: string[] = [...new Set<string>(seen.map((state: { step: string }) => state.step))];
+    expect(steps.slice(0, 5)).toEqual(['gallery', 'hover', 'held', 'flight', 'landed']);
+    // A card of each kind in the sample opens in turn; this project holds Tasks only.
+    expect(steps.slice(5)).toEqual(['card-task']);
+    const during = (step: string) => seen.filter((state: { step: string }) => state.step === step);
+    // The page first holds a still copy of the gallery, without ids, and the pointer arrives on the cover of the deck to open.
+    expect([during('gallery').at(-1).copy, during('gallery').at(-1).deck, during('gallery').at(-1).stage]).toEqual([[5, 0, 0], 'hidden', null]);
+    expect([during('hover').at(-1).copy, during('hover').at(-1).deck, during('hover').at(-1).stage]).toEqual([[5, 1, 0], 'hidden', null]);
+    // The row is frozen on the stage over the copy with that cover's feedback part-way, as a press leaves it.
+    expect([during('held').at(-1).copy, during('held').at(-1).deck, during('held').at(-1).stage, during('held').at(-1).tiles]).toEqual([[5, 0, 0], 'hidden', [5, true], 0]);
+    expect(during('held').at(-1).feedback.every((part: number) => part > 0 && part < 1)).toBe(true);
+    // The stage flies as the deck replaces the copy; the tiles arrive under it a step at a time.
+    expect([during('flight')[0].copy, during('flight')[0].deck, during('flight').at(-1).stage]).toEqual([null, 'visible', [5, true]]);
+    expect(new Set(during('flight').map((state: { tiles: number }) => state.tiles)).size).toBeGreaterThan(2);
+    expect(during('flight').at(-1).tiles).toBeGreaterThan(entranceTileStep);
+    // The landed deck has no stage; the pointer arrives on one of its tiles and rests there while that tile's card opens.
+    expect([during('landed').at(-1).stage, during('flight').at(-1).pointed, during(steps[5]).at(-1).pointed]).toEqual([null, 0, 1]);
+    // Each open card wears the sheet's material and stands whole inside the window: band, light and reference chip.
+    for (const step of steps.slice(5)) {
+      const [className, glare, chip, inside] = during(step).at(-1).sheet;
+      expect([className, glare, chip, inside], step).toEqual(['card-preview has-action-rail card-preview-' + step.slice(5), true, true, true]);
+    }
+    expect(atReveal).toBe(false);
+    expect(await evaluate(`[document.querySelector('[data-material-sample]'), document.querySelector('.deck-transition-layer')]`)).toEqual([null, null]);
+    expect(await evaluate(boardBoxes)).toEqual(whole.board);
+    // The sample's code arrives as its own chunk; the prepared start below proves by the same name that it never loads.
+    expect(await evaluate(`[performance.getEntriesByName('first-screen-sample').length,
+      performance.getEntriesByType('resource').some(entry => entry.name.includes('material-sample')), window.materialsPrepared]`)).toEqual([1, true, true]);
+    expect(await evaluate('initialLoadMetrics.cls')).toBeLessThanOrEqual(0.00001);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  // 2026-12-07: the sample must never hold a person behind the scene. The first key, press or wheel ends it and the board
+  // is revealed in the next commit; the profile stays unprepared, so the next start draws the sample again.
+  it.each(['keydown', 'pointerdown', 'wheel', 'visibilitychange'])('ends the sample at once on %s and leaves the profile unprepared', async input => {
+    const interrupt = `${sampleWatch}
+      new MutationObserver((_, observer) => {
+        const sample = document.querySelector('[data-material-sample]');
+        if (!sample || sample.dataset.materialSample !== 'flight') return;
+        observer.disconnect();
+        window.interruptedAt = [sample.dataset.materialSample, performance.now()];
+        ${input === 'visibilitychange' ? `document.dispatchEvent(new Event('visibilitychange'))`
+          : `window.dispatchEvent(new ${input === 'keydown' ? 'KeyboardEvent' : input === 'wheel' ? 'WheelEvent' : 'PointerEvent'}('${input}', { bubbles: true }))`};
+        new MutationObserver((_, later) => { if (document.querySelector('.first-screen')?.dataset.state === 'ready') { window.revealedAt = performance.now(); later.disconnect(); } })
+          .observe(document, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });`;
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: interrupt });
+    await until(ready);
+    const [step, interruptedAt] = await evaluate('interruptedAt');
+    expect(step).toBe('flight');
+    expect(await evaluate('revealedAt') - interruptedAt).toBeLessThan(100);
+    expect(await evaluate(`[document.querySelector('[data-material-sample]'), document.querySelector('.deck-transition-layer'), window.materialsPrepared ?? null,
+      sampleWatch.atReveal]`)).toEqual([null, null, null, false]);
+    expect(await evaluate('initialLoadMetrics.cls')).toBeLessThanOrEqual(0.00001);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  // 2026-12-07: a modifier pressed alone, a window that loses focus and a scroll are not the person arriving at the
+  // board. A start that is left for another window (Alt+Tab) still draws the sample whole and remembers it, or the scene
+  // would be held on every such start.
+  it('draws the sample whole through a bare modifier, a window blur and a scroll', async () => {
+    const disturb = `${sampleWatch}
+      new MutationObserver((_, observer) => {
+        const sample = document.querySelector('[data-material-sample]');
+        if (!sample || sample.dataset.materialSample !== 'flight') return;
+        observer.disconnect();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }));
+        window.dispatchEvent(new Event('blur'));
+        document.dispatchEvent(new Event('scroll', { bubbles: true }));
+        window.disturbedAt = sample.dataset.materialSample;
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });`;
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: disturb });
+    await until(ready);
+    const { seen, atReveal } = await evaluate('sampleWatch');
+    expect([await evaluate('disturbedAt'), seen.at(-1).step, atReveal, await evaluate('window.materialsPrepared')]).toEqual(['flight', 'card-task', false, true]);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  // 2026-12-07: a page drawn in software, as in these tests, has no GPU programs to prepare: the real check finds no GPU
+  // and neither the sample nor its code appears, on any start.
+  it('mounts no sample, loads none of its code and leaves no mark on a page drawn in software', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1', false, undefined, { sampleFrames: false, preload: sampleWatch });
+    await until(ready);
+    expect(await evaluate(`performance.getEntriesByName('first-screen-settle').length`)).toBe(1);
+    expect(await evaluate(`[performance.getEntriesByName('first-screen-sample-start').length, sampleWatch.seen.length,
+      performance.getEntriesByType('resource').filter(entry => entry.name.includes('material-sample')).length,
+      localStorage.getItem('deckmate-gpu-materials')]`)).toEqual([0, 0, 0, null]);
+    expect(page!.consoleErrors).toEqual([]);
+  });
 
   // 2026-11-28: the covers are the last deferred part of the gallery, and the gallery reports ready before they mount.
   // With the fonts applied first, that report is the last thing the opening waits for. Art that arrives within the

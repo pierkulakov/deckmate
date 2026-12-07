@@ -1,11 +1,13 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { DataSource } from '../src/workspace-contracts.ts';
 import { finishOpeningFrame, loadInterfaceFonts, prepareInitialImages, watchWorkspaceImages } from './warmup-assets.ts';
 import { WorkspaceWarmup } from './first-screen-warmup.ts';
-import { prepareFirstActions } from './opening-resources.ts';
+import { materialSampleResource, prepareFirstActions } from './opening-resources.ts';
 import { defineText, useText } from './i18n.ts';
 import { ErrorState } from './components/ErrorState.tsx';
 import { OpeningScreen } from './OpeningScreen.tsx';
 import { rasterSettled } from './raster-settled.ts';
+import { materialsToPrepare } from './prepared-materials.ts';
 import { InitialScreenHold, InitialScreenOpen, InitialScreenReady, type InitialPartHold } from './opening-ready.ts';
 import './first-screen.css';
 
@@ -14,6 +16,7 @@ const text = defineText({ timeout: 'The board did not finish loading. Try openin
 
 const openingBudgetMs = 1500;
 const settleMark = 'first-screen-settle-start';
+const sampleMark = 'first-screen-sample-start';
 
 /** 2026-11-27: one deferred part renders at a time, in the order the parts mounted; the last release opens the gate. */
 function initialPartSequence(holds: { current: number }, settled: () => void): InitialPartHold {
@@ -35,8 +38,20 @@ function initialPartSequence(holds: { current: number }, settled: () => void): I
   };
 }
 
-export function FirstScreen({ children, projectName, navigationStart, hungAfterMs = 30_000 }: {
-  children: ReactNode; projectName?: string; navigationStart: number; hungAfterMs?: number;
+/** The inputs that end the material sample at once: the person is not kept behind the scene for it. */
+const sampleEnders = ['pointerdown', 'keydown', 'wheel'];
+/** A modifier pressed alone begins a shortcut or leaves for another window (Alt+Tab); it is not yet an input to the board. */
+const bareModifiers = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
+/**
+ * 2026-12-07: the sample plays for about a second and a half on a first run of the GPU, most of it the compilation
+ * it is there for. One that has not finished within this budget is ended, and the board opens. The profile still
+ * counts as prepared: what the sample compiled stays, and a machine this slow must not be held behind the scene on
+ * every start.
+ */
+const sampleBudgetMs = 4000;
+
+export function FirstScreen({ children, projectName, source, navigationStart, hungAfterMs = 30_000, materials = materialsToPrepare }: {
+  children: ReactNode; projectName?: string; source?: DataSource; navigationStart: number; hungAfterMs?: number; materials?: typeof materialsToPrepare;
 }) {
   const t = useText(text);
   const root = useRef<HTMLDivElement>(null);
@@ -56,15 +71,23 @@ export function FirstScreen({ children, projectName, navigationStart, hungAfterM
     overdue.current?.();
   }));
   const [state, setState] = useState<'opening' | 'ready' | 'recovery'>('opening');
+  const [sample, setSample] = useState<ReactNode>(null);
+  // 2026-12-07: the snapshot names the source after the opening began; the settle reads the latest one without
+  // restarting the opening.
+  const sampleSource = useRef(source);
+  useLayoutEffect(() => { sampleSource.current = source; }, [source]);
   useLayoutEffect(() => {
     let active = true;
     let fontsApplied = false;
     let frame = 0;
+    let removeSample = () => {};
     const waits = new AbortController();
+    // 2026-12-07: the engine is asked for its build now, so the answer is there when the settle ends.
+    const unprepared = materials();
     const stop = () => {
       active = false;
       overdue.current = undefined;
-      clearTimeout(timer); clearTimeout(hung); cancelAnimationFrame(frame); waits.abort();
+      clearTimeout(timer); clearTimeout(hung); cancelAnimationFrame(frame); waits.abort(); removeSample();
     };
     let opening = false;
     const finish = () => {
@@ -79,17 +102,60 @@ export function FirstScreen({ children, projectName, navigationStart, hungAfterM
       // frames with the first rasterization of the screen. The steps alternate two covered opacities of the shell
       // (first-screen.css); the measure shows the wait in a performance recording.
       const screen = root.current;
+      const settleStep = (step: number) => { screen.dataset.settling = String(step % 2); };
       performance.mark(settleMark);
-      // A part that mounts during those frames holds the reveal as it would have before them; the board must not open
-      // around its empty place.
-      void rasterSettled(step => { screen.dataset.settling = String(step % 2); }, waits.signal).then(() => active ? allPartsCommitted() : undefined).then(() => {
-        if (!active || !root.current) return;
+      // A part that mounts during those frames, or while the sample is drawn, holds the reveal as it would have before
+      // them; the board must not open around its empty place.
+      const partsIn = () => active ? allPartsCommitted() : undefined;
+      void rasterSettled(settleStep, waits.signal).then(partsIn).then(async () => {
+        if (!active) return;
         performance.measure('first-screen-settle', settleMark);
+        // 2026-12-07: a profile that has not drawn the materials of an opening deck and card under this build of the
+        // engine draws them now, behind the scene, and then remembers the build. A sample that an input or a hidden
+        // page cut short leaves no mark and is drawn again on the next start.
+        const from = sampleSource.current;
+        const prepared = from && !document.hidden ? await unprepared() : null;
+        if (prepared && active && await sampleMaterials(from!, settleStep)) prepared();
+      }).then(partsIn).then(() => {
+        if (!active || !root.current) return;
         stop();
         finishOpeningFrame(root.current);
+        setSample(null);
         setState('ready');
       });
     };
+    // 2026-12-07: the sample waits its turn in the warm-up queue, but it is not one of the queue's mounts. Those end at
+    // any sign of the person, a scroll or a window that loses focus included, and a sample that is cut short is drawn
+    // again on the next start: a person who starts the board and turns to another window would wait for it every time.
+    // Only a press, a key that is not a bare modifier, the wheel or a hidden page ends the sample, also while it still
+    // waits for its turn; the reveal follows at once. The hung timer stays armed until the reveal. Resolves to whether the profile is now
+    // prepared: the sample was drawn whole, or it used up its time.
+    const sampleMaterials = (from: DataSource, settleStep: (step: number) => void) => new Promise<boolean>(done => {
+      if (!queue.allowed()) { done(false); return; }
+      const ended = new AbortController();
+      const leaveQueue = queue.add({ key: 'material-sample', priority: -1, run: async () => {
+        let whole = false;
+        try {
+          const { MaterialSample } = await materialSampleResource.load();
+          if (ended.signal.aborted || !active) return;
+          performance.mark(sampleMark);
+          whole = await new Promise<boolean>(drawn => {
+            ended.signal.addEventListener('abort', () => drawn(false), { once: true });
+            setSample(<MaterialSample source={from} settle={() => rasterSettled(settleStep, ended.signal)} onDrawn={drawn} />);
+          });
+          performance.measure('first-screen-sample', sampleMark);
+        } finally { done(whole); }
+      } });
+      removeSample = () => { ended.abort(); leaveQueue(); };
+      const giveUp = (event: Event) => {
+        if (event instanceof KeyboardEvent && bareModifiers.has(event.key)) return;
+        removeSample(); done(false);
+      };
+      for (const name of sampleEnders) window.addEventListener(name, giveUp, { capture: true, passive: true, signal: waits.signal });
+      document.addEventListener('visibilitychange', giveUp, { signal: waits.signal });
+      const budget = setTimeout(() => { removeSample(); done(true); }, sampleBudgetMs);
+      waits.signal.addEventListener('abort', () => clearTimeout(budget), { once: true });
+    });
     // 2026-11-26: a shell that commits after the budget gives its first viewport one frame and the image window too;
     // opening in the same commit would leave every cover in that viewport a quiet placeholder.
     const late = () => {
@@ -119,7 +185,7 @@ export function FirstScreen({ children, projectName, navigationStart, hungAfterM
       finish();
     })();
     return stop;
-  }, [queue, content, navigationStart, hungAfterMs]);
+  }, [queue, content, navigationStart, hungAfterMs, materials]);
   useLayoutEffect(() => {
     if (state !== 'ready' || !root.current) return;
     queue.reveal();
@@ -130,6 +196,7 @@ export function FirstScreen({ children, projectName, navigationStart, hungAfterM
   return <InitialScreenReady value={report}><InitialScreenOpen value={ready}><InitialScreenHold value={hold}>
     <div ref={root} className="first-screen" data-state={ready ? 'ready' : 'loading'} inert={!ready} aria-hidden={!ready || undefined}>
       {state === 'recovery' ? <main className="first-screen-recovery"><ErrorState message={t.timeout} onRetry={() => location.reload()} /></main> : children}
+      {state === 'opening' && sample}
     </div>
     <div className="first-screen-status" data-state={ready ? 'ready' : 'loading'} aria-hidden={ready || undefined}>
       <OpeningScreen projectName={projectName} />

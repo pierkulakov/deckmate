@@ -32,6 +32,7 @@ import { preparedNavigation, preparedResource, preparedSection, preload, type Pr
 import { journeyResource, previewResource } from './opening-resources.ts';
 import { shortcutsHelpResource } from './components/ShortcutsHelpDialog.tsx';
 import { FirstScreen } from './FirstScreen.tsx';
+import type { materialsToPrepare } from './prepared-materials.ts';
 import { InitialScreenPart, InitialScreenReady } from './opening-ready.ts';
 import { hintModuleBytes, loadVisionFonts } from './warmup-assets.ts';
 import { OpeningScreen } from './OpeningScreen.tsx';
@@ -121,7 +122,7 @@ const text = defineText({
   refresh: 'Обновить',
 });
 
-export default function App({ navigationStart = 0, hungAfterMs }: { navigationStart?: number; hungAfterMs?: number }) {
+export default function App({ navigationStart = 0, hungAfterMs, materials }: { navigationStart?: number; hungAfterMs?: number; materials?: typeof materialsToPrepare }) {
   const workspace = useWorkspace();
   const [queue] = useState(() => new WarmupQueue(browserWarmupEnvironment(), false));
   const [sectionLoaded, setSectionLoaded] = useState(false);
@@ -154,7 +155,7 @@ export default function App({ navigationStart = 0, hungAfterMs }: { navigationSt
     Object.entries(resources).forEach(([key, resource], index) => queue.add({ key, priority: 10 + index, run: resource.load }));
     return () => queue.dispose();
   }, [queue, initialView]);
-  return <WorkspaceWarmup value={queue}><FirstScreen navigationStart={navigationStart} hungAfterMs={hungAfterMs} projectName={workspace.snapshot?.projectName ?? desktopBoard()?.projectName}>
+  return <WorkspaceWarmup value={queue}><FirstScreen navigationStart={navigationStart} hungAfterMs={hungAfterMs} materials={materials} source={workspace.snapshot?.source} projectName={workspace.snapshot?.projectName ?? desktopBoard()?.projectName}>
     {(canMount || mounted.current) && <InitialScreenPart><Workspace workspace={workspace} /></InitialScreenPart>}
   </FirstScreen></WorkspaceWarmup>;
 }

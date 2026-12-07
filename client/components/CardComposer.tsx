@@ -14,6 +14,7 @@ import { DeckPicker } from './DeckPicker.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
 import { Button } from './ui/button.tsx';
+import { CardSheet } from './CardSheet.tsx';
 import { defineText, useLang, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { kindLabel, priorityLabel } from '../locales/common.ts';
@@ -338,52 +339,46 @@ export function CardComposer({ catalog, snapshot, initialDeckId, initialParentId
     if (primaryModifierPressed(event) && event.key === 'Enter') { event.preventDefault(); void save(); }
   }
 
-  return <aside ref={composer} className="card-preview has-action-rail card-composer" aria-label={t.newCardPanel} data-local-escape onKeyDown={handleKeyDown}>
-    <div className="card-preview-main card-composer-main">
-      <header className="card-preview-header">
-        <div className="card-preview-context card-composer-context">
-          <h2>{t.newCardPanel}</h2>
-          <DeckPicker catalog={catalog} projectName={snapshot.projectName} source={snapshot.source} decks={availableDecks} current={deckId || null}
-            noneLabel={autoDeck ? `Inbox · ${autoDeck.title}` : t.noDeckOption} shown={targetDeck}
-            text={selectedDeck?.title ?? (!deckId ? (autoDeck ? t.landsInInbox(autoDeck.title) : t.landsNoDeck) : t.chooseDeckLabel)} disabled={busy} onChoose={nextDeckId => chooseDeck(nextDeckId ?? '')} />
+  return <CardSheet frame={{ ref: composer, className: 'card-composer', 'aria-label': t.newCardPanel, 'data-local-escape': true, onKeyDown: handleKeyDown }}
+    mainClassName="card-composer-main" contextClassName="card-composer-context"
+    context={<>
+      <h2>{t.newCardPanel}</h2>
+      <DeckPicker catalog={catalog} projectName={snapshot.projectName} source={snapshot.source} decks={availableDecks} current={deckId || null}
+        noneLabel={autoDeck ? `Inbox · ${autoDeck.title}` : t.noDeckOption} shown={targetDeck}
+        text={selectedDeck?.title ?? (!deckId ? (autoDeck ? t.landsInInbox(autoDeck.title) : t.landsNoDeck) : t.chooseDeckLabel)} disabled={busy} onChoose={nextDeckId => chooseDeck(nextDeckId ?? '')} />
+    </>}
+    tools={<Button type="button" variant="ghost" size="icon" disabled={busy} onClick={requestClose} aria-label={t.closeNew} title={t.close}><X size={19} /></Button>}
+    sheet={{ className: 'card-composer-sheet' }}
+    band={{ className: 'card-composer-band', children: <>
+      <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={busy} aria-label={t.effortLabel(effort || t.notSet)} title={t.editEffort} onClick={() => toggleProperties('effort')}><span>{t.effort}</span><EffortIcon size={19} /><strong>{effort || '—'}</strong></Button>
+      <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={busy} aria-label={t.priorityLabel(priority ? priorityLabel(priority, lang) : t.notSet)} title={t.editPriority} onClick={() => toggleProperties('priority')}><span>{t.priority}</span><PriorityIcon priority={priority || null} size={18} /></Button>
+    </> }}
+    rail={{ 'aria-label': t.panels, children: <Button type="button" variant="ghost" size="icon" aria-label={t.propertiesButton} title={t.propertiesButton} aria-pressed={panel === 'properties'} aria-controls={draftId + '-properties'} disabled={busy} onClick={() => toggleProperties()}><SlidersHorizontal size={17} /></Button> }}>
+    {stashShown && <section className="card-draft-banner" aria-label={t.restored}>
+      <p>{t.restored}</p>
+      <div className="card-draft-banner-actions"><Button type="button" size="sm" disabled={busy} onClick={discardStash}><Trash2 size={14} aria-hidden="true" />{t.discardDraft}</Button></div>
+    </section>}
+    <section id={draftId + '-content'} className="card-composer-panel card-composer-content" hidden={panel !== 'content'} aria-label={t.content}>
+      <CardEditForm key={draftId} draft={draft} onDraftChange={value => { setDraft(value); setError(''); }} catalog={catalog} source={snapshot.source}
+        path={'cards/' + draftId.slice(5) + '.md'} writable={canWrite} busy={busy} saving={saving} blocked={!effortValid}
+        notice={error || (canWrite ? '' : t.writeSandbox)} cancelButton={false}
+        onSave={() => void save()} onCancel={requestClose}><p className="card-composer-kind-context">{t.titleExample}</p></CardEditForm>
+      <div className="card-composer-again"><Switch label={t.createAnother} checked={createAnother} disabled={busy} onChange={setCreateAnother} /></div>
+    </section>
+    <section id={draftId + '-properties'} className="card-composer-panel card-composer-settings" hidden={panel !== 'properties'} aria-label={t.properties}>
+      <header><SlidersHorizontal size={16} /><h3>{t.propertiesButton}</h3></header>
+      <fieldset disabled={busy || !canWrite}>
+        {targetDeck?.kind === 'mixed' ? <label className="catalog-field">{t.typeLabel}<select value={kind} onChange={event => chooseKind(event.target.value as CardKind)}>{(['task', 'hero', 'doc'] as CardKind[]).map(cardKind => <option key={cardKind} value={cardKind} disabled={Boolean(parentId) && cardKind === 'hero'}>{kindLabel(cardKind, lang)}</option>)}</select><small>{parentId ? t.subCardKind : t.mixedKind}</small></label> : <p className="card-composer-kind-context">{t.kindFromDeck(kindLabel(kind, lang), targetDeck?.title ?? (autoDeck ? 'Inbox · ' + autoDeck.title : t.noDeckOption))}</p>}
+        <label className="catalog-field">{t.ownerLabel}<select value={owner ?? ''} onChange={event => setOwner(event.target.value || null)}><option value="">{t.unassigned}</option><MemberOptions members={catalog.members ?? []} />{owner && !catalog.members?.some(member => member.label === owner) && <option value={owner} disabled>{t.memberUnavailable}</option>}</select></label>
+        {kind !== 'hero' && <label className="catalog-field"><span>{t.parentCardOptional}</span><select value={parentId ?? ''} onChange={event => setParentId(event.target.value || null)}><option value="">{t.noParent}</option>{parentCards.map(parent => <option key={parent.id} value={parent.id}>{parent.title} · {kindLabel(parent.kind, lang)}</option>)}{parentId && !parentCards.some(parent => parent.id === parentId) && <option value={parentId} disabled>{t.parentUnavailable}</option>}</select></label>}
+        <div className="card-composer-settings-pair">
+          <label className="catalog-field">{t.effort}<input ref={effortInput} type="text" inputMode="decimal" value={effort} placeholder="—" aria-invalid={!effortValid} onChange={event => setEffort(event.target.value)} /></label>
+          <label className="catalog-field">{t.priority}<select ref={priorityInput} value={priority} onChange={event => setPriority(event.target.value as CardPriority | '')}><option value="">{t.priorityNotSet}</option><option value="high">{priorityLabel('high', lang)}</option><option value="medium">{priorityLabel('medium', lang)}</option><option value="low">{priorityLabel('low', lang)}</option></select></label>
         </div>
-        <div className="card-preview-tools"><Button type="button" variant="ghost" size="icon" disabled={busy} onClick={requestClose} aria-label={t.closeNew} title={t.close}><X size={19} /></Button></div>
-      </header>
-      <div className="card-preview-sheet card-composer-sheet">
-        {stashShown && <section className="card-draft-banner" aria-label={t.restored}>
-          <p>{t.restored}</p>
-          <div className="card-draft-banner-actions"><Button type="button" size="sm" disabled={busy} onClick={discardStash}><Trash2 size={14} aria-hidden="true" />{t.discardDraft}</Button></div>
-        </section>}
-        <section id={draftId + '-content'} className="card-composer-panel card-composer-content" hidden={panel !== 'content'} aria-label={t.content}>
-          <CardEditForm key={draftId} draft={draft} onDraftChange={value => { setDraft(value); setError(''); }} catalog={catalog} source={snapshot.source}
-            path={'cards/' + draftId.slice(5) + '.md'} writable={canWrite} busy={busy} saving={saving} blocked={!effortValid}
-            notice={error || (canWrite ? '' : t.writeSandbox)} cancelButton={false}
-            onSave={() => void save()} onCancel={requestClose}><p className="card-composer-kind-context">{t.titleExample}</p></CardEditForm>
-          <div className="card-composer-again"><Switch label={t.createAnother} checked={createAnother} disabled={busy} onChange={setCreateAnother} /></div>
-        </section>
-        <section id={draftId + '-properties'} className="card-composer-panel card-composer-settings" hidden={panel !== 'properties'} aria-label={t.properties}>
-          <header><SlidersHorizontal size={16} /><h3>{t.propertiesButton}</h3></header>
-          <fieldset disabled={busy || !canWrite}>
-            {targetDeck?.kind === 'mixed' ? <label className="catalog-field">{t.typeLabel}<select value={kind} onChange={event => chooseKind(event.target.value as CardKind)}>{(['task', 'hero', 'doc'] as CardKind[]).map(cardKind => <option key={cardKind} value={cardKind} disabled={Boolean(parentId) && cardKind === 'hero'}>{kindLabel(cardKind, lang)}</option>)}</select><small>{parentId ? t.subCardKind : t.mixedKind}</small></label> : <p className="card-composer-kind-context">{t.kindFromDeck(kindLabel(kind, lang), targetDeck?.title ?? (autoDeck ? 'Inbox · ' + autoDeck.title : t.noDeckOption))}</p>}
-            <label className="catalog-field">{t.ownerLabel}<select value={owner ?? ''} onChange={event => setOwner(event.target.value || null)}><option value="">{t.unassigned}</option><MemberOptions members={catalog.members ?? []} />{owner && !catalog.members?.some(member => member.label === owner) && <option value={owner} disabled>{t.memberUnavailable}</option>}</select></label>
-            {kind !== 'hero' && <label className="catalog-field"><span>{t.parentCardOptional}</span><select value={parentId ?? ''} onChange={event => setParentId(event.target.value || null)}><option value="">{t.noParent}</option>{parentCards.map(parent => <option key={parent.id} value={parent.id}>{parent.title} · {kindLabel(parent.kind, lang)}</option>)}{parentId && !parentCards.some(parent => parent.id === parentId) && <option value={parentId} disabled>{t.parentUnavailable}</option>}</select></label>}
-            <div className="card-composer-settings-pair">
-              <label className="catalog-field">{t.effort}<input ref={effortInput} type="text" inputMode="decimal" value={effort} placeholder="—" aria-invalid={!effortValid} onChange={event => setEffort(event.target.value)} /></label>
-              <label className="catalog-field">{t.priority}<select ref={priorityInput} value={priority} onChange={event => setPriority(event.target.value as CardPriority | '')}><option value="">{t.priorityNotSet}</option><option value="high">{priorityLabel('high', lang)}</option><option value="medium">{priorityLabel('medium', lang)}</option><option value="low">{priorityLabel('low', lang)}</option></select></label>
-            </div>
-            {!effortValid && <p className="card-composer-field-error" role="alert">{t.invalidEffort}</p>}
-            {catalog.tracks.length > 0 && <fieldset className="card-composer-tracks"><legend>{t.tracks}</legend>{catalog.tracks.map(track => <label key={track.id}><input type="checkbox" checked={trackIds.includes(track.id)} onChange={event => setTrackIds(previous => event.target.checked ? [...previous, track.id] : previous.filter(id => id !== track.id))} /><span>{track.title}</span></label>)}</fieldset>}
-          </fieldset>
-          <div className="card-composer-settings-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setPanel('content')}>{t.backToText}</Button><Button type="button" disabled={busy || !canWrite || !effortValid || !splitDraft(draft).title} onClick={() => void save()}>{t.save}</Button></div>
-        </section>
-        <footer className="card-preview-material-band card-composer-band">
-          <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={busy} aria-label={t.effortLabel(effort || t.notSet)} title={t.editEffort} onClick={() => toggleProperties('effort')}><span>{t.effort}</span><EffortIcon size={19} /><strong>{effort || '—'}</strong></Button>
-          <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={busy} aria-label={t.priorityLabel(priority ? priorityLabel(priority, lang) : t.notSet)} title={t.editPriority} onClick={() => toggleProperties('priority')}><span>{t.priority}</span><PriorityIcon priority={priority || null} size={18} /></Button>
-        </footer>
-      </div>
-    </div>
-    <nav className="card-preview-action-rail" aria-label={t.panels}>
-      <Button type="button" variant="ghost" size="icon" aria-label={t.propertiesButton} title={t.propertiesButton} aria-pressed={panel === 'properties'} aria-controls={draftId + '-properties'} disabled={busy} onClick={() => toggleProperties()}><SlidersHorizontal size={17} /></Button>
-    </nav>
-  </aside>;
+        {!effortValid && <p className="card-composer-field-error" role="alert">{t.invalidEffort}</p>}
+        {catalog.tracks.length > 0 && <fieldset className="card-composer-tracks"><legend>{t.tracks}</legend>{catalog.tracks.map(track => <label key={track.id}><input type="checkbox" checked={trackIds.includes(track.id)} onChange={event => setTrackIds(previous => event.target.checked ? [...previous, track.id] : previous.filter(id => id !== track.id))} /><span>{track.title}</span></label>)}</fieldset>}
+      </fieldset>
+      <div className="card-composer-settings-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setPanel('content')}>{t.backToText}</Button><Button type="button" disabled={busy || !canWrite || !effortValid || !splitDraft(draft).title} onClick={() => void save()}>{t.save}</Button></div>
+    </section>
+  </CardSheet>;
 }

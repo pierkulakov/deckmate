@@ -243,9 +243,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
    token dropped the focus outline and turned the hover/focus edge into currentColor. */
 :root { --tile-highlight: var(--card-highlight); }
 :root.dark { --tile-highlight: #63e6cf; }
-/* 2026-11-13: a restored opener keeps the resting material; Tab adds only the shared inner edge. */
-.deck-card-space:hover .deck-card { --control-hover-duration: var(--motion-feedback); }
-.deck-card-space:hover .deck-card:where(:not(:has(.deck-card-open:disabled), :has(:focus-visible))) { border-color: var(--tile-highlight); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile-highlight) 44%, transparent), 0 0 12px color-mix(in srgb, var(--tile-highlight) 19%, transparent); }
+/* 2026-11-13: a restored opener keeps the resting material; Tab adds only the shared inner edge.
+   2026-12-07: [data-pointed] is the tile a staged pointer rests on in the material sample of a first run
+   (material-sample.tsx): it takes the hover look, here and in card-material.css, where no pointer can be. */
+.deck-card-space:is(:hover, [data-pointed]) .deck-card { --control-hover-duration: var(--motion-feedback); }
+.deck-card-space:is(:hover, [data-pointed]) .deck-card:where(:not(:has(.deck-card-open:disabled), :has(:focus-visible))) { border-color: var(--tile-highlight); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile-highlight) 44%, transparent), 0 0 12px color-mix(in srgb, var(--tile-highlight) 19%, transparent); }
 @media (hover: hover) and (pointer: fine) {
   /* 2026-11-28: passing tiles must not catch a stationary pointer, even on their independently interactive controls. */
   /* 2026-12-07: pointer-events inherits, so the tiles carry it and only controls that set their own value are named:
@@ -487,8 +489,8 @@ input[type="checkbox"].catalog-card-checkbox:is(:hover, :focus-visible, :checked
    from flashing every corner on its way.
    2026-11-26: like the tile's ring, the box eases in under the pointer and leaves at once, so a pointer moving on never
    leaves two corners lit and selection mode switches its dimmed boxes in one frame. */
-@media (hover: hover) { .deck-card-space:hover input[type="checkbox"].catalog-card-checkbox:not(:checked) { opacity: 1; } }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) { .deck-card-space:hover input[type="checkbox"].catalog-card-checkbox:not(:checked) { transition-duration: var(--motion-feedback), var(--control-hover-duration), var(--control-hover-duration); transition-delay: 90ms, 0s, 0s; } }
+@media (hover: hover) { .deck-card-space:is(:hover, [data-pointed]) input[type="checkbox"].catalog-card-checkbox:not(:checked) { opacity: 1; } }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .deck-card-space:is(:hover, [data-pointed]) input[type="checkbox"].catalog-card-checkbox:not(:checked) { transition-duration: var(--motion-feedback), var(--control-hover-duration), var(--control-hover-duration); transition-delay: 90ms, 0s, 0s; } }
 @media (hover: hover) {
   input[type="checkbox"].catalog-card-checkbox:hover:not(:disabled, :checked) { border-color: var(--check-edge); }
   input[type="checkbox"].catalog-card-checkbox:hover:checked:not(:disabled) { border-color: var(--check-on-edge); }

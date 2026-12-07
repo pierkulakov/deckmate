@@ -10,6 +10,16 @@
 .first-screen[data-state="loading"][data-settling] .app-shell { opacity: .01; }
 .first-screen[data-state="loading"][data-settling="1"] .app-shell { opacity: .011; }
 .first-screen[data-settling] + .first-screen-status .opening-screen { background-color: color-mix(in srgb, var(--canvas) 99%, transparent); }
+/* 2026-12-07: on a first run of the GPU the materials of an opening deck and of an open card are drawn behind the scene
+   too (material-sample.tsx). They are drawn at full strength: under an ancestor that is not opaque the engine draws
+   text and layers another way, and the sample then compiled other GPU programs than the board needs (three more were
+   left for the first deck). A lid that passes a thousandth covers the sample instead, under the scene that passes a
+   hundredth. The sample's page takes the box and the ground of the board's main area and scrolls as it does
+   (.workspace-main), so its tiles hold what the tiles of an open deck hold. The sample is not a containing block, so
+   the stage of the flight keeps its viewport coordinates; the lid lies above that stage (deck-transition.css). */
+.material-sample { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.material-sample::after { content: ''; position: fixed; inset: 0; z-index: 43; background-color: color-mix(in srgb, var(--canvas) 99.9%, transparent); }
+.material-sample-page { position: absolute; overflow: auto; scrollbar-gutter: stable; }
 .first-screen[data-state="ready"] .app-shell { animation: backdrop-fade var(--motion-feedback) ease-out; }
 .first-screen-status { position: fixed; inset: 0; pointer-events: none; }
 .first-screen .topbar-shortcuts[data-launcher]:empty { display: flex; }

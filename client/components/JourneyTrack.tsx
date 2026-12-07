@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { Check, ChevronDown, LockKeyhole, Route } from 'lucide-react';
-import type { CatalogCard, CatalogJourneyStep, CatalogMember } from '../../src/catalog-contracts.ts';
+import type { CatalogCard, CatalogJourney, CatalogJourneyStep, CatalogMember } from '../../src/catalog-contracts.ts';
 import { openDependencies } from '../../src/dependency-contracts.ts';
 import { subCardStateLabel, subCardVisualState } from '../sub-card-state.ts';
 import { useLang, useText, type Lang } from '../i18n.ts';
@@ -140,6 +140,15 @@ function JourneyTrackList({ steps, label, disabled, onOpen }: {
 }
 
 /** Journey execution on a Hero preview: the template with an accepted counter and the run's step track. */
+/** The Journey run that a Hero's Sub Cards follow: its reference, its definition and the cards of that very run, in order. */
+export function heroJourneyRun(children: readonly CatalogCard[], journeys: readonly CatalogJourney[] | undefined) {
+  const reference = children.find(child => child.journey)?.journey;
+  if (!reference) return null;
+  return { reference, definition: journeys?.find(journey => journey.id === reference.journeyId),
+    cards: children.filter(child => child.journey?.journeyId === reference.journeyId && child.journey.version === reference.version
+      && child.journey.instanceId === reference.instanceId) };
+}
+
 export function JourneyTrack({ title, version, description, members, cards, steps, cardsById, disabled = false, onOpen, onOpenJourney }: {
   title: string; version: number; description?: string; members?: CatalogMember[];
   cards: CatalogCard[]; steps: CatalogJourneyStep[];

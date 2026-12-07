@@ -4,6 +4,10 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Performance
+
+- **The first deck and the first card after an update.** After an install, and after every update of the browser engine, the graphics card prepares each material of the board the first time it is drawn: the first deck opened used to freeze for up to 0.4 s and the first card for 0.2 s. Deckmate now draws both gestures once behind the opening scene, which stays about a second and a half longer on that one start. In a 1829×999 window at 210% scale the longest frame of the first deck fell from 250–410 ms to under 100 ms, the same as on any later start, and of the first card from 170–250 ms to under 35 ms. Switching to another window while the board starts does not interrupt the preparation. Other starts are unchanged, and a click, a key press or a turn of the wheel ends the preparation at once.
+
 ## [1.0.0] - 2026-12-07
 
 ### Cards

@@ -692,7 +692,7 @@ function readLaneSearch(query: URLSearchParams): LaneSearchEntry[] {
 interface DeckCardCounts { open: number; accepted: number; tasks: number; review: number }
 const emptyDeckCounts: DeckCardCounts = { open: 0, accepted: 0, tasks: 0, review: 0 };
 
-function countDeckCards(cards: readonly CatalogCard[]): DeckCardCounts {
+export function countDeckCards(cards: readonly CatalogCard[]): DeckCardCounts {
   // Hero progress belongs to its children; only a Task has its own accepted state (2026-11-03).
   let accepted = 0;
   let tasks = 0;
@@ -892,7 +892,8 @@ function useCatalogPanels() {
 // 2026-11-26: the sticky rail starts at the same edge as the reader. Keep its fit locally, so the first
 // reader frame can reserve the final column without laying out the new reader inside the click.
 const actionRail = (anchor: HTMLElement) => anchor.parentElement;
-function ReaderFitAnchor() {
+/** Measures the height an open card may take below the action rail; the material sample of a first run fits its cards by it too. */
+export function ReaderFitAnchor() {
   const fit = useScrollportFitHeight(actionRail, '--reader-fit');
   return <span hidden ref={fit} />;
 }
@@ -1377,6 +1378,17 @@ function DeckNeighborCover({ deck, counts, source, inbox, current, disabled, bas
       <CoverFace deck={deck} counts={counts} source={source} inbox={inbox} />
     </span></span>
   </button>;
+}
+
+/** The shelf of an open deck: the covers of its space, the open one marked. The material sample of a first run draws it too. */
+export function DeckNeighborRail({ catalog, current, counts, source, disabled, baseline, catalogCards, onOpen }: {
+  catalog: CatalogView; current: CatalogDeck; counts: ReadonlyMap<string | null, DeckCardCounts>; source: WorkspaceSnapshot['source']; disabled: boolean;
+  baseline: CardTransferBaseline | null; catalogCards: CatalogView['cards']; onOpen: (deck: CatalogDeck) => void;
+}) {
+  const t = useText(text);
+  return <nav className="deck-neighbor-rail" aria-label={t.spaceDecks}>{catalog.decks.filter(deck => deck.spaceId === current.spaceId).map(deck =>
+    <DeckNeighborCover key={deck.id} deck={deck} counts={counts.get(deck.id) ?? emptyDeckCounts} source={source} inbox={deck.id === (catalog.inboxDeckId ?? null)}
+      current={deck.id === current.id} disabled={disabled} baseline={baseline} catalogCards={catalogCards} onOpen={() => onOpen(deck)} />)}</nav>;
 }
 
 // Table View uses lanes of 34 px card rows without a visible column header.
@@ -2953,10 +2965,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     <CardTransferContext.Provider value={transferContext}>
     <TransferSessionGuard transferring={Boolean(cardTransfer || zoneDrag)} onLost={clearCardTransfer} />
     <section ref={sticky.root} onClickCapture={event => { if (transferBaseline.current || transferClickGuard.blocks()) { event.preventDefault(); event.stopPropagation(); } }} className={'deck-view catalog-view' + (cardTransfer ? ' is-card-transfer-active' : '') + (cardDragPreview ? ' is-card-pointer-transfer' : '') + (selectedDeck ? ' is-deck-open' : '') + (hasPreview ? ' has-preview' : '') + (!selectedDeck && !showCards ? ' deck-gallery page-frame' : '') + (!selectedDeck && showCards ? ' card-scope-view' : '')} data-state={!selectedDeck && !showCards ? homeState : undefined} data-toolbar-sticky={sticky.rendered['data-toolbar-sticky']} data-selection-sticky={sticky.rendered['data-selection-sticky']} style={{ ...sticky.rendered.style, '--left-panel-width': panels.leftPanelWidth + 'px' } as CSSProperties} aria-label={t.projectCatalog}>
-    {selectedDeck && catalog && <nav className="deck-neighbor-rail" aria-label={t.spaceDecks}>{catalog.decks.filter(deck => deck.spaceId === selectedDeck.spaceId).map(deck => {
-      const counts = deckCounts.get(deck.id) ?? emptyDeckCounts;
-      return <DeckNeighborCover key={deck.id} deck={deck} counts={counts} source={snapshot.source} inbox={deck.id === (catalog.inboxDeckId ?? null)} current={deck.id === selectedDeck.id} disabled={navigationLocked} baseline={cardTransfer} catalogCards={cards} onOpen={() => openDeck(deck)} />;
-    })}</nav>}
+    {selectedDeck && catalog && <DeckNeighborRail catalog={catalog} current={selectedDeck} counts={deckCounts} source={snapshot.source} disabled={navigationLocked} baseline={cardTransfer} catalogCards={cards} onOpen={openDeck} />}
     {selectedDeck && catalog ? <header ref={sticky.toolbar} className={'deck-open-toolbar page-head' + (selectionToolbar ? ' is-selection' : '')}>
       <div className="deck-toolbar-content" inert={Boolean(selectionToolbar) || undefined} aria-hidden={selectionToolbar ? true : undefined}><Tooltip.Provider delayDuration={200}>
       <DeckHeaderHint label={t.closeDeck}>

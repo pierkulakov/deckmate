@@ -149,5 +149,9 @@ Object.assign(window, { initialLoadTest: {
   releaseAll: () => releases.forEach(release => release()),
 } });
 const deadline = new URLSearchParams(location.search).get('hungAfterMs');
+// 2026-12-07: the browser tests draw in software, where no material is prepared. `materials=cold` stands for a
+// profile whose GPU has not drawn them under this engine build; the mark is recorded on the window.
+const coldMaterials = new URLSearchParams(location.search).get('materials') === 'cold'
+  ? () => async () => () => { Object.assign(window, { materialsPrepared: true }); } : undefined;
 // 2026-11-27: mounted like the board's entry, so the opening contract is checked on the same first render.
-renderBoard(document.getElementById('root')!, <App hungAfterMs={deadline === null ? undefined : Number(deadline)} />);
+renderBoard(document.getElementById('root')!, <App hungAfterMs={deadline === null ? undefined : Number(deadline)} materials={coldMaterials} />);

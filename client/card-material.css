@@ -89,7 +89,7 @@ button.deck-card-metric::after { content: ''; position: absolute; inset: -3px -4
 .deck-card:focus-within .deck-card-settings, .deck-card-settings[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 .deck-card-owner-medallion + .deck-card-settings { opacity: 1; pointer-events: auto; background: transparent; }
 @media (hover: hover) {
-  .deck-card-space:hover .deck-card-settings { opacity: 1; pointer-events: auto; }
+  .deck-card-space:is(:hover, [data-pointed]) .deck-card-settings { opacity: 1; pointer-events: auto; }
   .deck-card-settings:hover:not(:disabled) { background: color-mix(in srgb, var(--metal-base, var(--card-metal)) 16%, transparent); }
 }
 @media (hover: none), (pointer: coarse) {

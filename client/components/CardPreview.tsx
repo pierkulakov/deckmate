@@ -10,17 +10,17 @@ import { openDependencies } from '../../src/dependency-contracts.ts';
 import type { NotificationsView } from '../../src/notification-contracts.ts';
 import type { SliceStatus, WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
-import { CardTags, TagBadge, TagTitlePrefix } from './CardTags.tsx';
+import { CardTags, TagBadge } from './CardTags.tsx';
 import { CardPropertiesPanel, cardHeroEffort } from './CardPropertiesPanel.tsx';
 import { shortReference } from '../../src/references.ts';
 import { markdownParser } from '../../src/markdown-model.ts';
 import { CardContentEditor, cardReadOnlyDescription } from './CardContentEditor.tsx';
 import { CardFocusMode } from './CardFocusMode.tsx';
-import { CardOwnerAvatar, CardQuickSettings, type CardQuickSettingsTab } from './CardQuickSettings.tsx';
-import { EffortIcon } from './EffortIcon.tsx';
+import { CardQuickSettings, type CardQuickSettingsTab } from './CardQuickSettings.tsx';
 import { DeckPicker } from './DeckPicker.tsx';
+import { CardSheet, CardSheetMarks, CardSheetTitle, type CardSheetMark } from './CardSheet.tsx';
 import { ApplyJourneyPanel } from './JourneyPanel.tsx';
-import { JourneyTrack } from './JourneyTrack.tsx';
+import { JourneyTrack, heroJourneyRun } from './JourneyTrack.tsx';
 import { CardDependenciesSection, CardHistorySection, SubCardProgress, subCardsCount } from './CardFamily.tsx';
 import { DependencyStateWarning, dependencyConflicts, type DependencyConflict } from './DependencyWarning.tsx';
 import { AttachmentsPanel, useCardAttachments } from './AttachmentsPanel.tsx';
@@ -43,9 +43,8 @@ import { moveFocus } from '../focus.ts';
 import { InitialScreenOpen } from '../opening-ready.ts';
 import { copyText } from '../clipboard.ts';
 import { priorityLabel, stateLabel } from '../locales/common.ts';
-import { memberForOwner, ownerInitials, ownerProgressLabel } from './CardOwnerAvatar.tsx';
+import { memberForOwner, ownerProgressLabel } from './CardOwnerAvatar.tsx';
 import { JourneyStepNote } from './JourneyStepNote.tsx';
-import { PriorityIcon } from './PriorityIcon.tsx';
 import { CardHandHint } from './CardHandHint.tsx';
 import { OpenQuestions } from './OpenQuestions.tsx';
 import { pendingDecisionsOf, waitingOn } from '../question-model.ts';
@@ -126,8 +125,6 @@ const text = defineText({
   missingSource: 'This card’s source disappeared from the index. Showing the last version; changing links and applying Journey are unavailable.',
   backlinks: 'Links to this card',
   notSet: 'not set',
-  effort: 'Effort',
-  priority: 'Priority',
   effortLabel: (value: string) => `Effort: ${value}`,
   editEffort: 'Edit Effort',
   priorityLabel: (value: string) => `Priority: ${value}`,
@@ -241,8 +238,6 @@ const text = defineText({
   missingSource: 'Источник этой карточки исчез из индекса. Показана последняя версия; изменение связей и применение Journey недоступны.',
   backlinks: 'Ссылается сюда',
   notSet: 'не задан',
-  effort: 'Оценка',
-  priority: 'Приоритет',
   effortLabel: (value: string) => `Оценка: ${value}`,
   editEffort: 'Изменить оценку',
   priorityLabel: (value: string) => `Приоритет: ${value}`,
@@ -395,7 +390,8 @@ function useReadingPlace(key: string, readerReady: boolean, beforeSwitch?: RefOb
   return { panels, expanded, toggle };
 }
 
-function CardIdChip({ cardId, feedback, onCopy }: { cardId: string; feedback?: 'copied' | 'failed'; onCopy: () => void }) {
+/** The card's short reference as a metal chip that copies it. The material sample of a first run draws the chip too. */
+export function CardIdChip({ cardId, feedback, onCopy }: { cardId: string; feedback?: 'copied' | 'failed'; onCopy: () => void }) {
   const message = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => feedback ? prepareEntrance(message.current) : undefined, [feedback]);
   const t = useText(text);
@@ -570,17 +566,16 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
   const heroMarkable = card.kind === 'hero' && card.id.startsWith('card:') && heroTakesManualDone(children);
   const justDone = useJustFinished(card.state === 'done' || familyDone, card.id);
   const orderedChildren = children;
-  const journeyChild = orderedChildren.find(child => child.journey);
-  const journeyReference = journeyChild?.journey;
-  const journeyDefinition = journeyReference ? catalog.journeys?.find(journey => journey.id === journeyReference.journeyId) : undefined;
+  const journeyRun = heroJourneyRun(orderedChildren, catalog.journeys);
+  const journeyReference = journeyRun?.reference;
+  const journeyDefinition = journeyRun?.definition;
   const stepJourney = card.journey ? catalog.journeys?.find(journey => journey.id === card.journey?.journeyId) : undefined;
   // 2026-11-09: only the Sub Cards of this very run are its steps; ordinary Sub Cards of the Hero stay in the family list.
   const stepRunCards = card.journey ? siblings.filter(candidate => candidate.journey?.journeyId === card.journey?.journeyId
     && candidate.journey?.version === card.journey?.version && candidate.journey?.instanceId === card.journey?.instanceId) : [];
   // The Markdown step link is hidden only where the step note replaces it.
   const stepNoteShown = Boolean(card.journey && stepRunCards.some(candidate => candidate.id === card.id));
-  const journeyChildren = journeyReference ? orderedChildren.filter(child => child.journey?.journeyId === journeyReference.journeyId
-    && child.journey.version === journeyReference.version && child.journey.instanceId === journeyReference.instanceId) : [];
+  const journeyChildren = journeyRun?.cards ?? [];
   const journeyTrackShown = Boolean(journeyReference && journeyChildren.length > 0);
   const cardsById = indicatorLookups.cardById;
   const blockerCount = openDependencies(card.dependsOn, cardsById).length;
@@ -626,7 +621,6 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
   const ownerName = ownerMember?.label ?? card.owner;
   const checklist = indicatorLookups.checklistByCard.get(card.id);
   const ownerLabel = ownerProgressLabel(ownerName, checklist, lang);
-  const initials = ownerInitials(ownerName, lang);
   const watchMember = (catalog.members ?? []).find(member => member.id === selectedMemberId) ?? currentMember(catalog.members ?? []);
   const watchMemberId = watchMember?.id;
   const inMyHand = Boolean(watchMemberId && currentCard?.handMemberIds?.includes(watchMemberId));
@@ -1279,26 +1273,107 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
       </DropdownMenu.Content>
     </DropdownMenu.Portal></DropdownMenu.Root> : reviewControl;
 
-  const content = <div ref={layout} className="card-preview-layout" data-card-panel-open={panelOpen || undefined}><aside ref={preview} className={'card-preview has-action-rail card-preview-' + card.kind} style={initialHeight && !mobile ? { '--preview-height': initialHeight } as CSSProperties : undefined} data-title-expanded={titleExpanded || undefined} aria-label={t.card(card.title)}>
-    <div className="card-preview-main">
-      <header className="card-preview-header">
-        <div className="card-preview-context"><DeckPicker catalog={catalog} projectName={snapshot.projectName} source={snapshot.source} card={currentCard ?? card} onEdit={onEdit}
-          decks={catalog.decks.filter(candidate => deckAcceptsCard(candidate.kind, card.kind))} current={card.deckId} noneLabel={t.noDeck}
-           shown={deck} text={deck?.title ?? t.noDeck} disabled={quickDisabled} hint={writable ? t.moveDeck : cardReadOnlyDescription(snapshot)}
-          onOpen={onOpenDeck ? openDeck : undefined} openDisabled={navigationLocked} onQuickSettings={openQuickSettings} /></div>
-        <div className="card-preview-tools">
-          <Button type="button" variant="ghost" size="icon" onClick={closePreview} disabled={navigationLocked} aria-label={t.closeCard}><X size={20} /></Button>
-        </div>
-      </header>
-    {parent && <button ref={parentGlare.element} type="button" className="card-preview-parent" disabled={navigationLocked} onClick={openParentFamily}
+  // The band's marks open Quick Settings on their property; effort and priority also answer the property shortcuts.
+  const markControl = (mark: CardSheetMark): ComponentProps<'button'> & { [name: `data-${string}`]: string | undefined } => ({
+    disabled: quickDisabled, 'aria-haspopup': 'dialog', 'aria-expanded': quickSettings?.cardId === card.id && quickSettings.anchor.dataset.quickSettingsTab === mark,
+    onClick: event => openQuickSettings(mark, event.currentTarget),
+    ...(mark === 'owner' ? { 'aria-label': ownerLabel, title: ownerLabel } : {
+      'data-shortcut-property': mark, 'data-shortcut-card-id': card.id,
+      onPointerEnter: event => markShortcutPropertyHover(event.currentTarget, true), onPointerLeave: event => markShortcutPropertyHover(event.currentTarget, false),
+      'aria-label': mark === 'effort' ? t.effortLabel(String(displayedEffort ?? t.notSet)) : t.priorityLabel(card.priority ? priorityLabel(card.priority, lang) : t.notSet),
+      title: mark === 'effort' ? t.editEffort : t.editPriority,
+    }),
+  });
+  const content = <div ref={layout} className="card-preview-layout" data-card-panel-open={panelOpen || undefined}><CardSheet glare
+    frame={{ ref: preview, className: 'card-preview-' + card.kind, style: initialHeight && !mobile ? { '--preview-height': initialHeight } as CSSProperties : undefined,
+      'data-title-expanded': titleExpanded || undefined, 'aria-label': t.card(card.title) }}
+    context={<DeckPicker catalog={catalog} projectName={snapshot.projectName} source={snapshot.source} card={currentCard ?? card} onEdit={onEdit}
+      decks={catalog.decks.filter(candidate => deckAcceptsCard(candidate.kind, card.kind))} current={card.deckId} noneLabel={t.noDeck}
+      shown={deck} text={deck?.title ?? t.noDeck} disabled={quickDisabled} hint={writable ? t.moveDeck : cardReadOnlyDescription(snapshot)}
+      onOpen={onOpenDeck ? openDeck : undefined} openDisabled={navigationLocked} onQuickSettings={openQuickSettings} />}
+    tools={<Button type="button" variant="ghost" size="icon" onClick={closePreview} disabled={navigationLocked} aria-label={t.closeCard}><X size={20} /></Button>}
+    parent={parent && <button ref={parentGlare.element} type="button" className="card-preview-parent" disabled={navigationLocked} onClick={openParentFamily}
       title={onReturnToHero ? `${t.returnToHero(parent.title)} · ${formatShortcut({ key: 'Escape' }).display}` : t.openFamily} aria-keyshortcuts={onReturnToHero ? 'Escape' : undefined}
       onPointerEnter={parentGlare.tilt} onPointerMove={parentGlare.tilt} onPointerLeave={parentGlare.reset}>
       <span className="card-material-glare" aria-hidden="true" />
       <Crown size={18} /><span>{parent.title}</span><progress value={parentAccepted} max={Math.max(siblingTasks.length, 1)} aria-label={t.parentProgress(parentAccepted, siblingTasks.length)} />
       {onReturnToHero && <Keys combo={{ key: 'Escape' }} />}
     </button>}
-    <div ref={finishGlare.element} className={'card-preview-sheet' + (justDone ? ' is-just-done' : '')} inert={mobile && Boolean(panelOpen || familyVisible)} data-state={card.kind === 'task' ? card.state ?? undefined : undefined} data-family-done={familyDone || undefined}
-      onPointerEnter={familyDone ? finishGlare.tilt : undefined} onPointerMove={familyDone ? finishGlare.tilt : undefined} onPointerLeave={familyDone ? finishGlare.reset : undefined}>
+    sheet={{ ref: finishGlare.element, className: justDone ? 'is-just-done' : undefined, inert: mobile && Boolean(panelOpen || familyVisible),
+      'data-state': card.kind === 'task' ? card.state ?? undefined : undefined, 'data-family-done': familyDone || undefined,
+      onPointerEnter: familyDone ? finishGlare.tilt : undefined, onPointerMove: familyDone ? finishGlare.tilt : undefined, onPointerLeave: familyDone ? finishGlare.reset : undefined }}
+    band={{ ref: materialGlare.element, onPointerEnter: materialGlare.tilt, onPointerMove: materialGlare.tilt, onPointerLeave: materialGlare.reset,
+      children: <CardSheetMarks card={card} members={catalog.members ?? []} effort={displayedEffort} control={markControl}>
+        {card.kind === 'doc' && !editorOpen && <DocWordCount card={card} className="card-preview-word-count" />}
+        {card.kind === 'hero' && <SubCardProgress cards={childTasks} cardsById={cardsById} />}
+      </CardSheetMarks> }}
+    rail={{ ref: rail, className: editorOpen ? undefined : 'card-reader-rail', 'aria-label': t.panels, children: <>
+      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled} aria-label={t.propertiesPanel} title={t.propertiesPanel} aria-pressed={activePanel === 'properties'} aria-controls={panelId + '-properties'} className={propertiesActive ? 'has-draft' : ''} onClick={() => showPanel(activePanel === 'properties' ? 'content' : 'properties')}><SlidersHorizontal size={17} /><span className="card-rail-label">{t.propertiesPanel}</span></Button>
+      {onShowFamily && <Button type="button" variant="ghost" size="icon" disabled={navigationLocked} data-card-family aria-label={t.family} title={t.family} aria-pressed={familyVisible} onClick={toggleFamily}><Crown size={18} /><span className="card-rail-label">{t.family}</span></Button>}
+      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.attachmentsPanel} title={attachmentsUnavailable ? t.attachmentsUnavailable : t.attachmentsPanel} aria-pressed={activePanel === 'attachments'} aria-controls={panelId + '-attachments'} aria-describedby={attachmentsUnavailable ? panelId + '-attachments-status' : undefined} onClick={() => showPanel(activePanel === 'attachments' ? 'content' : 'attachments')}><Paperclip size={18} /><span className="card-rail-label">{t.attachmentsPanel}</span>{attachmentsUnavailable && <span className="card-panel-error" aria-hidden="true">!</span>}</Button>
+      <span id={panelId + '-attachments-status'} className="visually-hidden" role="status">{attachmentsUnavailable ? t.attachmentsUnavailable : ''}</span>
+      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.dependenciesPanel} title={t.dependenciesPanel} aria-pressed={activePanel === 'dependencies'} aria-controls={panelId + '-dependencies'} onClick={() => showPanel(activePanel === 'dependencies' ? 'content' : 'dependencies')}><Link2 size={18} /><span className="card-rail-label">{t.dependenciesPanel}</span></Button>
+      {!focusMode && <Button type="button" variant="ghost" size="icon" className="card-preview-open-questions" disabled={panelSwitchDisabled || !exists}
+        aria-label={t.showOpenQuestions(openQuestionCount, pendingDecisionCount)} title={t.showOpenQuestions(openQuestionCount, pendingDecisionCount)} aria-pressed={activePanel === 'questions'} aria-controls={panelId + '-questions'} onClick={() => showPanel(activePanel === 'questions' ? 'content' : 'questions')}>
+        <MessageCircleQuestion size={18} /><span className="card-rail-label">{t.questionsPanel}</span>{openQuestionCount > 0 && <span className="card-preview-open-questions-count page-number count-badge">{openQuestionCount}</span>}
+        {pendingDecisionCount > 0 && <span className="card-preview-pending-count page-number count-badge" aria-hidden="true">{pendingDecisionCount}</span>}
+      </Button>}
+      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.historyPanel} title={t.historyPanel} aria-pressed={activePanel === 'history'} aria-controls={panelId + '-history'} onClick={() => showPanel(activePanel === 'history' ? 'content' : 'history')}><History size={18} /><span className="card-rail-label">{t.historyPanel}</span></Button>
+    </> }}
+    layers={<>
+    <Dialog.Root open={Boolean(returnState && currentCard)} onOpenChange={open => { if (!open && !saving) setReturnState(null); }}><Dialog.Portal>
+      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
+      <HeldWhileClosing open={Boolean(returnState && currentCard)}>
+      {returnState && currentCard && <Dialog.Content className="card-removal-dialog card-review-return-dialog" aria-busy={saving} onCloseAutoFocus={event => {
+        event.preventDefault();
+        const opener = returnOpener.current;
+        returnOpener.current = null;
+        // 2026-11-10: deferred dialog cleanup must not steal focus from a Review menu opened by a newer interaction.
+        if (reviewMenu.current?.contains(document.activeElement)) return;
+        if (returnSaved.current) focusStateButton();
+        else if (opener?.isConnected && !opener.matches(':disabled')) moveFocus(opener, { preventScroll: true });
+        else moveFocus(heading.current, { preventScroll: true });
+      }} onEscapeKeyDown={event => { if (saving) event.preventDefault(); }} onPointerDownOutside={event => { if (saving) event.preventDefault(); }}>
+        <Dialog.Title>{t.returnReview}</Dialog.Title><Dialog.Description>{t.returnDescription}</Dialog.Description>
+        {returnRevision !== revision && <><p role="alert">{t.returnStale}</p><Button type="button" disabled={saving} onClick={() => {
+          setReturnRevision(revision); setReturnError('');
+        }}>{t.useCurrentReturn}</Button></>}
+        <ReviewReturnPrompt key={returnState} card={currentCard} catalog={catalog} busy={saving} blocked={stateDisabled || currentCard.state !== 'review' || returnRevision !== revision}
+          error={returnError}
+          onCancel={() => setReturnState(null)} onAnswer={answer => void changeState(returnState, true, answer)} />
+      </Dialog.Content>}</HeldWhileClosing>
+    </Dialog.Portal></Dialog.Root>
+    <Dialog.Root open={journeyOpen} onOpenChange={open => { if (!open) closeJourney(); }}><Dialog.Portal>
+      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
+      <HeldWhileClosing open={journeyOpen} onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (journeyManaging.current) return;
+        if (journeyOpener.current?.isConnected) moveFocus(journeyOpener.current, { preventScroll: true });
+        else moveFocus(heading.current, { preventScroll: true });
+      }}><Dialog.Content ref={prepareEntrance} className="card-journey-dialog" aria-busy={journeyBusy} aria-describedby={undefined}
+        onEscapeKeyDown={event => { if (journeyBusy || journeyInFlight.current) event.preventDefault(); }}
+        onPointerDownOutside={event => { if (journeyBusy || journeyInFlight.current) event.preventDefault(); }}>
+        <Dialog.Title className="visually-hidden">{t.startJourney}</Dialog.Title>
+        <ApplyJourneyPanel catalog={catalog} card={card} source={snapshot.source} writable={exists && writable} pending={journeyBusy}
+          onEdit={applyJourney} onClose={closeJourney}
+          onManageJourney={onManageJourney ? () => { if (closeJourney()) { journeyManaging.current = true; onManageJourney(journeyOpener.current); } } : undefined} />
+      </Dialog.Content></HeldWhileClosing>
+    </Dialog.Portal></Dialog.Root>
+    <Dialog.Root open={Boolean(removal)} onOpenChange={open => { if (!open && !saving && !pending) setRemoval(null); }}><Dialog.Portal>
+      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
+      <HeldWhileClosing open={Boolean(removal)} onCloseAutoFocus={event => { event.preventDefault(); moveFocus(heading.current, { preventScroll: true }); }}>
+      {removal && <Dialog.Content className="card-removal-dialog" aria-busy={saving || pending}
+        onEscapeKeyDown={event => { if (saving || pending) event.preventDefault(); }}
+        onPointerDownOutside={event => { if (saving || pending) event.preventDefault(); }}>
+        <Dialog.Title>{removalTitles[removal.action]}</Dialog.Title>
+        <Dialog.Description>{removalQuestions[removal.action](card.title)}</Dialog.Description>
+        {removal.action === 'delete' && catalog.cards.some(child => child.parentId === card.id && !child.deleted) && <p>{t.trashChildren}</p>}
+        {removalConflict && <p role="alert">{t.removalConflict}</p>}
+        {stateNotice && <p role="alert">{stateNotice}</p>}
+        <footer><Button type="button" variant="ghost" disabled={saving || pending} onClick={() => setRemoval(null)}>{t.cancel}</Button><Button type="button" disabled={actionDisabled || removalConflict} onClick={() => void changeCard({ kind: 'options', patch: removal.action === 'delete' ? { deleted: true } : { archived: removal.action === 'archive' } }, removal.revision)}>{saving && <LoaderCircle size={14} className="spin" />}{removalTitles[removal.action]}</Button></footer>
+      </Dialog.Content>}</HeldWhileClosing>
+    </Dialog.Portal></Dialog.Root>
+    </>}>
       {/* 2026-12-07: every row above the band; a low window scrolls them together while the band stays below as the
           sheet's own last row (card-preview.css). */}
       <div ref={rows} className="card-preview-scroll">
@@ -1331,7 +1406,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
         state={stateQuestion.state}
         onConfirm={() => void changeState(stateQuestion.state, true)} onCancel={() => setStateQuestion(null)} />}
       <div key={card.id} className="card-preview-panels" ref={panels}>
-      {!readerReady && <article className="card-preview-reading"><div className="card-content-heading"><h2 ref={heading} tabIndex={-1} className="card-preview-title"><TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{card.title}</h2></div></article>}
+      {!readerReady && <CardSheetTitle ref={heading} card={card} definitions={catalog.projectTags} />}
       {readerReady && <section id={panelId + '-content'} data-panel="content" className="card-preview-panel" data-entrance={entrance || undefined} tabIndex={-1} aria-label={t.contentPanel}>
       {(card.deleted || card.archived) && <section className="card-preview-lifecycle" aria-label={card.deleted ? t.trashed : t.archived}>
         <p>{card.deleted ? t.trashed : t.archived}{card.deleted && card.archived && <> {t.staysArchived}</>}</p>
@@ -1385,82 +1460,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
         </div>
       </div>
       </div>
-      <footer ref={materialGlare.element} className="card-preview-material-band" onPointerEnter={materialGlare.tilt} onPointerMove={materialGlare.tilt} onPointerLeave={materialGlare.reset}>
-        <span className="card-material-glare" aria-hidden="true" />
-        {card.kind !== 'doc' && <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={quickDisabled} data-quick-settings-tab="effort" aria-haspopup="dialog" aria-expanded={quickSettings?.cardId === card.id && quickSettings.anchor.dataset.quickSettingsTab === 'effort'} data-shortcut-property="effort" data-shortcut-card-id={card.id} onPointerEnter={event => markShortcutPropertyHover(event.currentTarget, true)} onPointerLeave={event => markShortcutPropertyHover(event.currentTarget, false)} aria-label={t.effortLabel(String(displayedEffort ?? t.notSet))} title={t.editEffort} onClick={event => openQuickSettings('effort', event.currentTarget)}><span className="card-preview-property-label">{t.effort}</span><EffortIcon size={22} /><strong>{displayedEffort ?? '—'}</strong></Button>}
-        <Button type="button" variant="ghost" size="sm" className="card-preview-owner-shortcut" disabled={quickDisabled} data-quick-settings-tab="owner" aria-haspopup="dialog" aria-expanded={quickSettings?.cardId === card.id && quickSettings.anchor.dataset.quickSettingsTab === 'owner'} aria-label={ownerLabel} title={ownerLabel} onClick={event => openQuickSettings('owner', event.currentTarget)}>{initials && <span className="card-preview-owner-initials" aria-hidden="true">{initials}</span>}{/* 2026-11-11: the corner badge names an agent; a person is already named by the initials. */}{(!initials || ownerMember?.kind === 'agent') && <CardOwnerAvatar owner={card.owner} members={catalog.members ?? []} />}</Button>
-        {card.kind !== 'doc' && <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={quickDisabled} data-quick-settings-tab="priority" aria-haspopup="dialog" aria-expanded={quickSettings?.cardId === card.id && quickSettings.anchor.dataset.quickSettingsTab === 'priority'} data-shortcut-property="priority" data-shortcut-card-id={card.id} onPointerEnter={event => markShortcutPropertyHover(event.currentTarget, true)} onPointerLeave={event => markShortcutPropertyHover(event.currentTarget, false)} aria-label={t.priorityLabel(card.priority ? priorityLabel(card.priority, lang) : t.notSet)} title={t.editPriority} onClick={event => openQuickSettings('priority', event.currentTarget)}><span className="card-preview-property-label">{t.priority}</span><PriorityIcon priority={card.priority} size={22} /></Button>}
-        {card.kind === 'doc' && !editorOpen && <DocWordCount card={card} className="card-preview-word-count" />}
-        {card.kind === 'hero' && <SubCardProgress cards={childTasks} cardsById={cardsById} />}
-      </footer>
-    </div>
-    </div>
-    <nav ref={rail} className={'card-preview-action-rail' + (editorOpen ? '' : ' card-reader-rail')} aria-label={t.panels}>
-      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled} aria-label={t.propertiesPanel} title={t.propertiesPanel} aria-pressed={activePanel === 'properties'} aria-controls={panelId + '-properties'} className={propertiesActive ? 'has-draft' : ''} onClick={() => showPanel(activePanel === 'properties' ? 'content' : 'properties')}><SlidersHorizontal size={17} /><span className="card-rail-label">{t.propertiesPanel}</span></Button>
-      {onShowFamily && <Button type="button" variant="ghost" size="icon" disabled={navigationLocked} data-card-family aria-label={t.family} title={t.family} aria-pressed={familyVisible} onClick={toggleFamily}><Crown size={18} /><span className="card-rail-label">{t.family}</span></Button>}
-      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.attachmentsPanel} title={attachmentsUnavailable ? t.attachmentsUnavailable : t.attachmentsPanel} aria-pressed={activePanel === 'attachments'} aria-controls={panelId + '-attachments'} aria-describedby={attachmentsUnavailable ? panelId + '-attachments-status' : undefined} onClick={() => showPanel(activePanel === 'attachments' ? 'content' : 'attachments')}><Paperclip size={18} /><span className="card-rail-label">{t.attachmentsPanel}</span>{attachmentsUnavailable && <span className="card-panel-error" aria-hidden="true">!</span>}</Button>
-      <span id={panelId + '-attachments-status'} className="visually-hidden" role="status">{attachmentsUnavailable ? t.attachmentsUnavailable : ''}</span>
-      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.dependenciesPanel} title={t.dependenciesPanel} aria-pressed={activePanel === 'dependencies'} aria-controls={panelId + '-dependencies'} onClick={() => showPanel(activePanel === 'dependencies' ? 'content' : 'dependencies')}><Link2 size={18} /><span className="card-rail-label">{t.dependenciesPanel}</span></Button>
-      {!focusMode && <Button type="button" variant="ghost" size="icon" className="card-preview-open-questions" disabled={panelSwitchDisabled || !exists}
-        aria-label={t.showOpenQuestions(openQuestionCount, pendingDecisionCount)} title={t.showOpenQuestions(openQuestionCount, pendingDecisionCount)} aria-pressed={activePanel === 'questions'} aria-controls={panelId + '-questions'} onClick={() => showPanel(activePanel === 'questions' ? 'content' : 'questions')}>
-        <MessageCircleQuestion size={18} /><span className="card-rail-label">{t.questionsPanel}</span>{openQuestionCount > 0 && <span className="card-preview-open-questions-count page-number count-badge">{openQuestionCount}</span>}
-        {pendingDecisionCount > 0 && <span className="card-preview-pending-count page-number count-badge" aria-hidden="true">{pendingDecisionCount}</span>}
-      </Button>}
-      <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.historyPanel} title={t.historyPanel} aria-pressed={activePanel === 'history'} aria-controls={panelId + '-history'} onClick={() => showPanel(activePanel === 'history' ? 'content' : 'history')}><History size={18} /><span className="card-rail-label">{t.historyPanel}</span></Button>
-    </nav>
-    <Dialog.Root open={Boolean(returnState && currentCard)} onOpenChange={open => { if (!open && !saving) setReturnState(null); }}><Dialog.Portal>
-      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
-      <HeldWhileClosing open={Boolean(returnState && currentCard)}>
-      {returnState && currentCard && <Dialog.Content className="card-removal-dialog card-review-return-dialog" aria-busy={saving} onCloseAutoFocus={event => {
-        event.preventDefault();
-        const opener = returnOpener.current;
-        returnOpener.current = null;
-        // 2026-11-10: deferred dialog cleanup must not steal focus from a Review menu opened by a newer interaction.
-        if (reviewMenu.current?.contains(document.activeElement)) return;
-        if (returnSaved.current) focusStateButton();
-        else if (opener?.isConnected && !opener.matches(':disabled')) moveFocus(opener, { preventScroll: true });
-        else moveFocus(heading.current, { preventScroll: true });
-      }} onEscapeKeyDown={event => { if (saving) event.preventDefault(); }} onPointerDownOutside={event => { if (saving) event.preventDefault(); }}>
-        <Dialog.Title>{t.returnReview}</Dialog.Title><Dialog.Description>{t.returnDescription}</Dialog.Description>
-        {returnRevision !== revision && <><p role="alert">{t.returnStale}</p><Button type="button" disabled={saving} onClick={() => {
-          setReturnRevision(revision); setReturnError('');
-        }}>{t.useCurrentReturn}</Button></>}
-        <ReviewReturnPrompt key={returnState} card={currentCard} catalog={catalog} busy={saving} blocked={stateDisabled || currentCard.state !== 'review' || returnRevision !== revision}
-          error={returnError}
-          onCancel={() => setReturnState(null)} onAnswer={answer => void changeState(returnState, true, answer)} />
-      </Dialog.Content>}</HeldWhileClosing>
-    </Dialog.Portal></Dialog.Root>
-    <Dialog.Root open={journeyOpen} onOpenChange={open => { if (!open) closeJourney(); }}><Dialog.Portal>
-      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
-      <HeldWhileClosing open={journeyOpen} onCloseAutoFocus={event => {
-        event.preventDefault();
-        if (journeyManaging.current) return;
-        if (journeyOpener.current?.isConnected) moveFocus(journeyOpener.current, { preventScroll: true });
-        else moveFocus(heading.current, { preventScroll: true });
-      }}><Dialog.Content ref={prepareEntrance} className="card-journey-dialog" aria-busy={journeyBusy} aria-describedby={undefined}
-        onEscapeKeyDown={event => { if (journeyBusy || journeyInFlight.current) event.preventDefault(); }}
-        onPointerDownOutside={event => { if (journeyBusy || journeyInFlight.current) event.preventDefault(); }}>
-        <Dialog.Title className="visually-hidden">{t.startJourney}</Dialog.Title>
-        <ApplyJourneyPanel catalog={catalog} card={card} source={snapshot.source} writable={exists && writable} pending={journeyBusy}
-          onEdit={applyJourney} onClose={closeJourney}
-          onManageJourney={onManageJourney ? () => { if (closeJourney()) { journeyManaging.current = true; onManageJourney(journeyOpener.current); } } : undefined} />
-      </Dialog.Content></HeldWhileClosing>
-    </Dialog.Portal></Dialog.Root>
-    <Dialog.Root open={Boolean(removal)} onOpenChange={open => { if (!open && !saving && !pending) setRemoval(null); }}><Dialog.Portal>
-      <Dialog.Overlay ref={prepareEntrance} className="card-journey-overlay" />
-      <HeldWhileClosing open={Boolean(removal)} onCloseAutoFocus={event => { event.preventDefault(); moveFocus(heading.current, { preventScroll: true }); }}>
-      {removal && <Dialog.Content className="card-removal-dialog" aria-busy={saving || pending}
-        onEscapeKeyDown={event => { if (saving || pending) event.preventDefault(); }}
-        onPointerDownOutside={event => { if (saving || pending) event.preventDefault(); }}>
-        <Dialog.Title>{removalTitles[removal.action]}</Dialog.Title>
-        <Dialog.Description>{removalQuestions[removal.action](card.title)}</Dialog.Description>
-        {removal.action === 'delete' && catalog.cards.some(child => child.parentId === card.id && !child.deleted) && <p>{t.trashChildren}</p>}
-        {removalConflict && <p role="alert">{t.removalConflict}</p>}
-        {stateNotice && <p role="alert">{stateNotice}</p>}
-        <footer><Button type="button" variant="ghost" disabled={saving || pending} onClick={() => setRemoval(null)}>{t.cancel}</Button><Button type="button" disabled={actionDisabled || removalConflict} onClick={() => void changeCard({ kind: 'options', patch: removal.action === 'delete' ? { deleted: true } : { archived: removal.action === 'archive' } }, removal.revision)}>{saving && <LoaderCircle size={14} className="spin" />}{removalTitles[removal.action]}</Button></footer>
-      </Dialog.Content>}</HeldWhileClosing>
-    </Dialog.Portal></Dialog.Root>
-  </aside>
+  </CardSheet>
     {quickSettings?.cardId === card.id && <CardQuickSettings key={card.id} card={currentCard ?? card} catalog={catalog} source={snapshot.source} projectName={snapshot.projectName}
       anchor={quickSettings.anchor} tab={quickSettings.tab} onTabChange={tab => setQuickSettings(previous => previous && { ...previous, tab })}
       disabled={quickDisabled} onEdit={onEdit} onSavingChange={setQuickSaving} onClose={() => setQuickSettings(null)} />}

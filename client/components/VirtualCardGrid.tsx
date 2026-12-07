@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { CatalogCard } from '../../src/catalog-contracts.ts';
+import { readDurationMs } from '../motion.ts';
 
 interface VirtualCardGridProps {
   cards: CatalogCard[];
@@ -80,19 +81,153 @@ function gridMetrics(grid: HTMLElement): GridMetrics {
 
 type Clip = { top: number; bottom: number };
 
-/** 2026-11-26: explicit virtual track numbers survive gaps between pinned cells. The ordinary
- * grid uses the same column count as windowing, without measuring every transformed card. */
+/** The cells that share a row with the slot's cell, by layout offset: a dragged or tilted card is transformed, and a
+ * windowed grid leaves the column of each cell to the browser. */
 export function cardGridRow(slot: HTMLElement): HTMLElement[] {
   const cell = slot.parentElement, grid = cell?.parentElement;
   if (!cell || !grid) return [];
-  const cells = Array.from(grid.children) as HTMLElement[];
-  if (cell.style.gridRowStart) return cells.filter(other => other.style.gridRowStart === cell.style.gridRowStart);
-  const { columns } = gridMetrics(grid);
-  const start = Math.floor(cells.indexOf(cell) / columns) * columns;
-  return cells.slice(start, start + columns);
+  const top = cell.offsetTop;
+  return Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-virtual-card-cell]')).filter(other => other.offsetTop === top);
 }
+
+/**
+ * 2026-12-07: a cell kept outside the window (the open card, focus, a drag) states its row, takes the row's whole width
+ * and steps to its column by a margin that stops at the grid's edge. A column number would open implicit tracks past a
+ * grid that has just narrowed, and the page would scroll sideways until the next measurement.
+ */
+function outsideWindowPlace(index: number, grid: GridMetrics): CSSProperties {
+  return { minWidth: 0, gridRowStart: Math.floor(index / grid.columns) + 1, gridColumn: '1 / -1', justifySelf: 'start', width: grid.tileWidth,
+    marginInlineStart: `min(${index % grid.columns * grid.columnWidth}px, 100% - ${grid.tileWidth}px)` };
+}
+const flowingCell: CSSProperties = { minWidth: 0 };
+
+/**
+ * 2026-12-07: a change of column count sends every card to another place, and the layout motion carries the cards
+ * there (useCardLayoutMotion). For as long as it runs the cells drawn before the change stay drawn, wherever they now
+ * lie, and the lanes that need more cells draw this many of them in a frame between them. Removing two dozen tiles or
+ * building as many in the frame of the change held it for 100 ms at a quarter of the CPU speed, and a tile removed at
+ * once left the screen instead of travelling off it.
+ */
+const reflowStep = 8;
+type CellRange = { start: number; end: number };
+/** The window after a change of column count: `travelling` keeps the drawn cells that the view no longer needs. */
+function reflowWindow(drawn: CellRange, wanted: CellRange, step: number, travelling: boolean, rowHeld: boolean): CellRange {
+  // The view has left the drawn cells, so none of them can travel into it. With a row held, the scroll that puts it
+  // back is still to come and will bring the view to these very cells.
+  if (drawn.end <= wanted.start || drawn.start >= wanted.end) return rowHeld ? drawn : wanted;
+  const start = travelling ? drawn.start : Math.max(drawn.start, wanted.start);
+  const end = travelling ? drawn.end : Math.min(drawn.end, wanted.end);
+  const before = Math.max(0, start - wanted.start), after = Math.max(0, wanted.end - end);
+  const half = Math.ceil(step / 2);
+  const above = Math.min(before, Math.max(half, step - after)), below = Math.min(after, step - above);
+  return { start: start - above, end: end + below };
+}
+/** What the lanes measured in one frame may draw anew between them while a reflow fills in. */
+type FrameStep = { cells: number };
+
+/** The workspace's scroll owner, which positions everything it scrolls. */
+const scrollOwner = (element: HTMLElement) => element.closest<HTMLElement>('.workspace-main');
+
+/**
+ * 2026-12-07: the grid's top on the screen by layout alone. While the cards of a reflow travel, their lane and
+ * container are drawn away from their places for a moment; a window measured from where they are drawn emptied the
+ * lane in mid-travel and built it again afterwards. Falls back to the drawn top when the scrollport does not position
+ * the grid.
+ */
+function laidOutTop(grid: HTMLElement, port: HTMLElement | null, drawnTop: number): number {
+  let top = 0;
+  for (let node: Element | null = grid; port && node instanceof HTMLElement; node = node.offsetParent) {
+    if (node === port) return port.getBoundingClientRect().top + port.clientTop + top - port.scrollTop;
+    top += node.offsetTop;
+  }
+  return drawnTop;
+}
+
+interface HeldRow { root: HTMLElement; cell: HTMLElement; top: number; scroller: HTMLElement; expires: number }
+let heldRow: HeldRow | null = null;
+
+/**
+ * What is drawn in the scrollport beside the cards: for each sibling of the root and of its ancestors, the part of it
+ * that is in view. A pinned header and the open card's sheet keep that part through a scroll, and so does a divider
+ * taller than the scrollport; a header that is not pinned yet travels with the page.
+ */
+function drawnBesideCards(root: HTMLElement, scroller: HTMLElement): Map<HTMLElement, string> {
+  const port = scroller.getBoundingClientRect();
+  const drawn = new Map<HTMLElement, string>();
+  for (let node = root; node !== scroller && node.parentElement; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+      const rect = sibling.getBoundingClientRect();
+      const top = Math.max(rect.top, port.top), bottom = Math.min(rect.bottom, port.bottom);
+      if (rect.height && bottom > top) drawn.set(sibling, Math.round(top) + ' ' + Math.round(bottom));
+    }
+  }
+  return drawn;
+}
+function sameDrawn(before: Map<HTMLElement, string>, after: Map<HTMLElement, string>): boolean {
+  if (before.size !== after.size) return false;
+  for (const [element, part] of before) if (after.get(element) !== part) return false;
+  return true;
+}
+
+/**
+ * 2026-12-07: call before a change that gives the cards another width, such as a card opening in a column of its own.
+ * Fewer or more cards fit in a row afterwards, so every card below the first row lands elsewhere. The row of the card
+ * the change is about keeps its place on the screen, or the first row in view when there is no such card: the person
+ * goes on looking at the cards they were looking at. settleCardGridRow restores the row once the change is laid out.
+ * Returns whether the row held is the card's own, which it is while the card is in view.
+ */
+export function holdCardGridRow(root: HTMLElement, cardId?: string): boolean {
+  heldRow = null;
+  const scroller = scrollOwner(root);
+  if (!scroller) return false;
+  const top = scroller.getBoundingClientRect().top + scroller.clientTop, bottom = top + scroller.clientHeight;
+  let found: { cell: HTMLElement; top: number } | null = null;
+  let own = false;
+  for (const cell of root.querySelectorAll<HTMLElement>('[data-virtual-card-cell]')) {
+    const rect = cell.getBoundingClientRect();
+    if (!rect.height || rect.bottom <= top || rect.top >= bottom) continue;
+    own = Boolean(cardId) && cell.dataset.virtualCardCell === cardId;
+    if (!found || own) found = { cell, top: rect.top };
+    if (!cardId || own) break;
+  }
+  // A change that never arrives must not move the scrollport under a later, unrelated one.
+  if (found) heldRow = { ...found, root, scroller, expires: performance.now() + 2000 };
+  return own;
+}
+
+/**
+ * Scrolls the held row back to where it was. The row is put back only where that moves nothing but the cards. Above
+ * the point where the deck's header is pinned a scroll would carry the header and the open card's sheet with it, so
+ * there the page stays as it is and the card travels to its new row with the others. A change that left the cards'
+ * width alone moved the row for some other reason, such as a phone's card sheet taking the column above the cards, and
+ * is not followed either.
+ */
+export function settleCardGridRow(rewrapped: boolean): void {
+  const held = heldRow;
+  heldRow = null;
+  if (!held || performance.now() > held.expires) return;
+  const { scroller } = held;
+  const rect = held.cell.getBoundingClientRect();
+  if (!rewrapped || !held.cell.isConnected || !rect.height) return;
+  const before = scroller.scrollTop;
+  const beside = drawnBesideCards(held.root, scroller);
+  scroller.scrollTop = before + rect.top - held.top;
+  if (!sameDrawn(beside, drawnBesideCards(held.root, scroller))) scroller.scrollTop = before;
+}
+
+/**
+ * 2026-12-07: call from a layout effect of the commit that gives the cards another width. A windowed grid under the
+ * root whose column count changed draws its rows for the new width in that commit, before the browser first lays the
+ * frame out, so the positions read for the layout motion are the final ones and nothing in between is ever shown.
+ */
+export function measureCardGrids(root: HTMLElement): void {
+  const clips: FrameClips = new Map();
+  for (const [grid, entry] of resizedGrids) if (root.contains(grid) && entry.columnsChanged()) entry.measure(clips);
+}
+
 type FrameClips = Map<HTMLElement, Clip>;
-type Measure = (clips?: FrameClips) => void;
+type Measure = (clips?: FrameClips, step?: FrameStep) => void;
 
 function visibleBounds(ancestor: HTMLElement | null, clips: FrameClips): Clip {
   if (!ancestor) return { top: 0, bottom: window.innerHeight };
@@ -116,7 +251,8 @@ function scheduleMeasure(measure: Measure) {
   if (!windowFrame) windowFrame = requestAnimationFrame(() => {
     windowFrame = 0; const pending = [...pendingMeasures]; pendingMeasures.clear();
     const clips: FrameClips = new Map();
-    for (const read of pending) read(clips);
+    const step: FrameStep = { cells: reflowStep };
+    for (const read of pending) read(clips, step);
   });
 }
 function cancelMeasure(measure: Measure) {
@@ -124,13 +260,14 @@ function cancelMeasure(measure: Measure) {
   if (!pendingMeasures.size && windowFrame) { cancelAnimationFrame(windowFrame); windowFrame = 0; }
 }
 
-// 2026-12-07: cells keep explicit column numbers, so a grid that changes width squeezes the columns past its new width
-// into strips until the window is measured again. The observer delivers after layout and before paint: measuring and
-// committing there paints the new columns in the frame of the change. One observer reads every resized grid before
-// any of them commits. A change that keeps the column count squeezes nothing and waits for the next frame, as a scroll
-// does, so a travelling ancestor's transform is not committed into the window at once. Only a changed column count
-// commits at once: a synchronous commit also runs the effects that were left for after the paint, and a deck that is
-// still arriving resizes its grids with every batch of tiles.
+// 2026-12-07: the browser wraps the window's cells itself, so a grid that changes width never squeezes them; what goes
+// stale with the column count is the rows held above the window, the stated height and the rows worth drawing. The
+// observer delivers after layout and before paint: measuring and committing there paints those in the frame of the
+// change. One observer reads every resized grid before any of them commits. A change that keeps the column count waits
+// for the next frame, as a scroll does, so a travelling ancestor's transform is not committed into the window at once.
+// Only a changed column count commits at once: a synchronous commit also runs the effects that were left for after the
+// paint, and a deck that is still arriving resizes its grids with every batch of tiles. A change of width that its
+// owner announces is measured earlier still, in the commit that makes it (measureCardGrids).
 type ResizedGrid = { columnsChanged: () => boolean; measure: Measure; schedule: () => void };
 const resizedGrids = new Map<Element, ResizedGrid>();
 let resizeObserver: ResizeObserver | null = null;
@@ -183,8 +320,8 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
   const currentCards = useRef(cards);
   const indexes = useMemo(() => enabled ? new Map(cards.map((card, index) => [card.id, index])) : null, [enabled, cards]);
   const remeasure = useRef<(() => void) | null>(null);
-  // A measure ahead of its commit has already updated the registered metrics, so the drawn columns come from here.
-  const drawnColumns = useRef(0);
+  // A measure ahead of its commit has already updated the registered metrics, so the drawn window comes from here.
+  const drawnWindow = useRef<GridWindow | null>(null);
   useLayoutEffect(() => {
     const previous = currentCards.current;
     currentCards.current = cards;
@@ -199,7 +336,12 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
     const grid = element.current;
     if (!enabled || !grid) return;
     let active = true;
-    const measure = (clips: FrameClips = new Map()) => {
+    let travelEnds = 0;
+    let filling = false;
+    let trim = 0;
+    const port = scrollOwner(grid);
+    const schedule = () => { if (active) scheduleMeasure(measure); };
+    const measure = (clips: FrameClips = new Map(), step: FrameStep = { cells: reflowStep }) => {
       if (!active) return;
       // 2026-11-26: the cover flies on its own surface. The workbench only fades, so its layout is already final.
       const bounds = grid.getBoundingClientRect();
@@ -207,23 +349,51 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
       const metrics = gridMetrics(grid);
       const cards = currentCards.current;
       const viewport = visibleBounds(grid.parentElement, clips);
-      const origin = bounds.top + metrics.insetTop;
+      const origin = laidOutTop(grid, port, bounds.top) + metrics.insetTop;
       const rowCount = Math.ceil(cards.length / metrics.columns);
-      const firstRow = Math.max(0, Math.min(rowCount, Math.floor((viewport.top - origin) / metrics.rowHeight) - 1));
-      const lastRow = Math.max(firstRow, Math.min(rowCount, Math.ceil((viewport.bottom - origin) / metrics.rowHeight) + 1));
-      const next: GridWindow = { ...metrics, start: firstRow * metrics.columns, end: Math.min(cards.length, lastRow * metrics.columns),
-        interactionIds: interactionIds(grid) };
+      // The cards of the rows in view and of so many rows kept ready past each edge of it.
+      const rowsInView = (ready: number): CellRange => {
+        const first = Math.max(0, Math.min(rowCount, Math.floor((viewport.top - origin) / metrics.rowHeight) - ready));
+        const last = Math.max(first, Math.min(rowCount, Math.ceil((viewport.bottom - origin) / metrics.rowHeight) + ready));
+        return { start: first * metrics.columns, end: Math.min(cards.length, last * metrics.columns) };
+      };
+      const wanted = rowsInView(1);
+      let range = wanted;
+      const drawn = drawnWindow.current;
+      const now = performance.now();
+      const reflowed = Boolean(drawn && drawn.columns !== metrics.columns);
+      if (reflowed) {
+        // The cards travel for --motion-material; the cells that end outside the window leave a little after that.
+        const hold = readDurationMs('--motion-material') + readDurationMs('--motion-feedback');
+        travelEnds = now + hold;
+        filling = true;
+        window.clearTimeout(trim);
+        trim = window.setTimeout(schedule, hold);
+      }
+      if (drawn && filling) {
+        // The frame of the change draws nothing new; the frames after it each take a step until the window is whole,
+        // however long the frames of a slow machine make that.
+        const kept = { start: Math.min(drawn.start, cards.length), end: Math.min(drawn.end, cards.length) };
+        // While the cards travel only the rows in view are added. A row kept ready past the view's edge would be
+        // drawn riding the travelling container, through the view and out of it; it is added once the travel ends.
+        const travelling = now < travelEnds;
+        const target = travelling ? rowsInView(0) : wanted;
+        range = reflowWindow(kept, target, reflowed ? 0 : Math.max(0, step.cells), travelling, reflowed && Boolean(heldRow && now <= heldRow.expires));
+        step.cells -= Math.max(0, kept.start - range.start) + Math.max(0, range.end - kept.end);
+        if (range.start > target.start || range.end < target.end) schedule();
+        else if (!travelling) filling = false;
+      }
+      const next: GridWindow = { ...metrics, ...range, interactionIds: interactionIds(grid) };
       virtualGrids.set(grid, { ...metrics, cards });
       setVisibleWindow(previous => previous && sameWindow(previous, next) ? previous : next);
     };
-    const schedule = () => { if (active) scheduleMeasure(measure); };
     remeasure.current = () => {
       cancelMeasure(measure);
       measure();
     };
     measure();
     const unobserve = observeResize(grid, {
-      columnsChanged: () => gridMetrics(grid).columns !== drawnColumns.current,
+      columnsChanged: () => gridMetrics(grid).columns !== (drawnWindow.current?.columns ?? 0),
       measure: clips => { cancelMeasure(measure); measure(clips); },
       schedule,
     });
@@ -236,6 +406,7 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
       active = false;
       remeasure.current = null;
       cancelMeasure(measure);
+      window.clearTimeout(trim);
       unobserve();
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', schedule);
@@ -262,22 +433,30 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
   const reserved = fill !== undefined && visible.length > fill;
   // The owner takes its next step only while some lane still holds reserved cells.
   useLayoutEffect(() => { if (reserved) onReserved?.(); });
-  useLayoutEffect(() => { drawnColumns.current = measured?.columns ?? 0; });
-  // A windowed grid places each cell by row and column and states its own height, so its reserved cells need no
+  useLayoutEffect(() => { drawnWindow.current = measured; });
+  // A windowed grid states its own height while it draws only a part of its cards, so its reserved cells need no
   // element; an ordinary grid keeps them as placeholders that hold its height.
   const drawn = fill !== undefined && enabled ? visible.slice(0, fill) : visible;
+  // 2026-12-07: a lane drawn whole takes its height from its cells, at any width, with nothing to measure again.
+  const partial = drawn.length < cards.length;
   const style: CSSProperties | undefined = measured ? {
-    height: measured.insetTop + measured.bottomInset + Math.max(0, rows * measured.rowHeight - (measured.rowHeight - measured.tileHeight)),
+    height: partial ? measured.insetTop + measured.bottomInset + Math.max(0, rows * measured.rowHeight - (measured.rowHeight - measured.tileHeight)) : undefined,
     gridAutoRows: measured.tileHeight,
     alignContent: 'start',
   } : undefined;
+  // One element holds every whole row above the window and the cells that follow wrap by themselves. A window kept
+  // through a reflow can start inside a row: single empty cells, which wrap like the rest, stand for the cards before it.
+  const rowsAbove = measured ? Math.floor(start / measured.columns) : 0;
+  const cellsBefore = measured ? start % measured.columns : 0;
   return <div ref={element} className="deck-grid catalog-card-grid" data-virtual-card-grid={measured ? '' : undefined}
     data-card-window={measured ? [measured.start, measured.end, measured.columns, ...pinned].join(':') : undefined} style={style}>
+    {rowsAbove > 0 && <div aria-hidden="true" style={{ gridRow: `1 / span ${rowsAbove}`, gridColumn: '1 / -1' }} />}
+    {Array.from({ length: cellsBefore }, (_, position) => <div key={'virtual-gap:' + position} aria-hidden="true" />)}
     {drawn.map((index, position) => {
       const card = cards[index];
-      return <div key={card.id} data-virtual-card-cell={card.id} style={{ minWidth: 0,
-        gridRowStart: measured ? Math.floor(index / measured.columns) + 1 : undefined,
-        gridColumnStart: measured ? index % measured.columns + 1 : undefined }}>{children(card, fill !== undefined && position >= fill)}</div>;
+      const outside = measured && (index < start || index >= end);
+      return <div key={card.id} data-virtual-card-cell={card.id} style={outside ? outsideWindowPlace(index, measured) : flowingCell}>
+        {children(card, fill !== undefined && position >= fill)}</div>;
     })}
   </div>;
 }

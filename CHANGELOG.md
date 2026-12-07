@@ -4,6 +4,11 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Performance
+
+- **A card opens smoothly beside a collapsed summary.** With the summary collapsed, and in All cards and No deck, which have no summary, a card opens in a column of its own and fewer cards fit in a row. The cards now travel to their new places instead of jumping there: the sheet appears at once, the cards make room over 220 ms, and in a scrolled deck the row of the card you opened stays where it was on the screen. Closing the card, collapsing or showing the summary and opening Ordering or Tags move the cards the same way. On a 216-card deck at a quarter of the CPU speed the longest frame of the opening fell from 250 to 67 ms and of the closing from 100 to 50 ms, and the layout no longer shifts.
+- **Lighter scrolling and pointer travel in an open deck.** A row that scrolls into view, or a step of an opening deck, no longer restyles every tile already in its lane, and a pointer crossing from one lane to the next no longer restyles both.
+
 ## [1.0.0] - 2026-12-07
 
 ### Cards

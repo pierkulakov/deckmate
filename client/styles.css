@@ -466,8 +466,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
 .catalog-view[data-toolbar-sticky="true"] > .deck-open-toolbar { position: sticky; top: 0; z-index: 30; box-shadow: 0 5px 10px color-mix(in srgb, var(--ground) 75%, transparent); }
 .catalog-view[data-toolbar-sticky="true"] > .deck-open-toolbar::after,
 .catalog-view[data-selection-sticky="true"] > .catalog-selection-dock::after { content: ''; position: absolute; top: 100%; inset-inline: 0; height: 8px; background: var(--ground); pointer-events: none; }
-/* 2026-11-11: the ungrouped first row needs room for the raised checkbox and its focus outline below the sticky divider. */
-.catalog-card-group:not(:has(> .catalog-card-group-heading)) > .catalog-card-grid { padding-top: 12px; }
+/* 2026-11-11: the ungrouped first row needs room for the raised checkbox and its focus outline below the sticky divider.
+   2026-12-07: a lane without a heading starts with its grid. Asking the lane with :has() restyled every tile in it each
+   time a tile was added to the grid: a scrolled-in row or a step of an opening deck cost the whole lane again. */
+.catalog-card-group > .catalog-card-grid:first-child { padding-top: 12px; }
 @media (hover: none), (pointer: coarse) { .catalog-card-grid { row-gap: 20px; } }
 .deck-toolbar-search { flex: 0 1 260px; min-width: 64px; margin-left: 7px; padding-inline: 8px; }.deck-toolbar-search input { height: 29px; }
 .catalog-content-layout { --card-panel-lift: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; min-width: 0; }
@@ -475,6 +477,17 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
 /* The card column is 503 px; below about 420 px, sheet actions wrap into the band. */
 .catalog-content-layout.has-summary, .catalog-content-layout.has-preview { grid-template-columns: minmax(min(420px, 100%), min(var(--left-panel-width, 503px), 62%)) 8px minmax(0, 1fr); }
 .catalog-preview-slot { min-width: 0; position: sticky; top: var(--catalog-content-offset, 0px); }
+/* 2026-12-07: a card that opens in a column of its own lands on the cards that still lie there, and they travel out
+   from under it. The column is drawn over them on the workbench's ground, as far as the divider. For its first frame
+   the sheet takes the place of its column without the column: the cards keep their width until the next frame. */
+@media (min-width: 761px) {
+  .catalog-content-layout.has-preview > .catalog-preview-slot { z-index: 1; }
+  .catalog-content-layout.has-preview > .catalog-preview-slot::before { content: ''; position: absolute; z-index: -1; inset: 0 -8px 0 0; background: var(--ground); }
+  .catalog-content-layout.has-preview.is-landing { grid-template-columns: minmax(0, 1fr); }
+  .catalog-content-layout.has-preview.is-landing > :is(.catalog-preview-slot, .catalog-results) { grid-area: 1 / 1; }
+  .catalog-content-layout.has-preview.is-landing > .catalog-preview-slot { justify-self: start; width: max(min(420px, 100%), min(var(--left-panel-width, 503px), 62%)); }
+  .catalog-content-layout.has-preview.is-landing > .catalog-resize-handle { display: none; }
+}
 /* 2026-11-08: selection overlaps the corner; the family strip reserves its text inset above. */
 /* 2026-11-11: opacity alone reveals the box, keeping it fixed to the tilted sheet throughout the transition. */
 input[type="checkbox"].catalog-card-checkbox { position: absolute; z-index: 6; top: -8px; left: -8px; width: 14px; height: 14px; border-radius: 4px; box-shadow: 0 1px 3px rgb(0 0 0 / .2); opacity: 0; cursor: pointer;

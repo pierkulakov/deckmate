@@ -219,6 +219,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await evaluate(`Boolean(document.querySelector('.card-preview-parent kbd'))`)).toBe(false);
     await key('Escape');
     await until(`!document.querySelector('.card-preview')`);
+    // The closed card's column goes and the tiles travel back to the full width before the Hero is aimed at.
+    await waitForLayout(evaluate, '[data-card-id]');
     await openHero();
     await click('.card-preview-document a');
     await until(selected('design'));

@@ -44,7 +44,7 @@ Reads never write. Writes reuse the application's write path: the running server
 | `next` | `member?`, `budget?` | Decision first: `{decision:{card,index,rev,question,answer,by,target,next}}` (`index` is zero-based, `rev` selects the decision); otherwise `{card, brief?, truncated?, readNext?, next?}` |
 | `brief` | `ref*`, `budget?`, `since?` (a rev, a full sourceHash or an ISO time) | `{card, brief, truncated, readNext?, changes?}` |
 | `create_cards` | `cards*`: 1–50 × `{title*, body?, kind?, deck?, owner?, priority?, effort?, parent?, tracks?, key?}`; `member?` | `{created[], existing[], failed[], warnings?}` |
-| `update_card` | `ref*`, `rev?`, `state?`, `reason?`, `owner?` (null clears), `priority?` (null clears), `effort?` (null clears), `deck?` (null moves to Unassigned), `tracks?` ([] clears), `parent?` (null detaches), `member?` | `{card, changed[], warnings?}` |
+| `update_card` | `ref*`, `rev?`, `state?`, `reason?`, `owner?` (null clears), `priority?` (null clears), `effort?` (null clears), `deck?` (null moves to Unassigned), `tracks?` ([] clears), `parent?` (null detaches), `attach?` / `detach?` (existing project-file path), `member?` | `{card, changed[], warnings?}` |
 | `report` | `ref*`, exactly one of `text` / `file`, `state?`, `rev?`, `member?` | `{card, warnings?}` |
 | `ask` | `ref*`, `question*` (1–900 characters), `to?` (human member ID; defaults to first human, null if none), `target?` (`c-ref` or `c-ref#section`), `member?` | `{question, card, assignee, target, existing, warnings?}` |
 | `question` | `ref*` (`c-…#N`) | `{rev, question, card:{ref,title}, assignee, target, decisions[≤3]}` |

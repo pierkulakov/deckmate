@@ -1,9 +1,9 @@
-import { defineText, locale, useLang, useText } from '../i18n.ts';
+import { defineText, formatNumber, locale, useLang, useText } from '../i18n.ts';
 import { useState, type ReactNode } from 'react';
 import { priorityLabel, stateLabel } from '../locales/common.ts';
 import type { CatalogCard, CatalogView, PlanningDistribution, PlanningHistoryPoint, RunRecord } from '../../src/catalog-contracts.ts';
 import { boardColumns } from '../../src/catalog-contracts.ts';
-import { dayDistance, formatPlanningDate, metrics, runVelocityEffort } from '../planning-metrics.ts';
+import { dayDistance, donePercent, formatPlanningDate, metrics, runVelocityEffort } from '../planning-metrics.ts';
 import { localIsoDate } from '../../src/catalog-hand.ts';
 import { statusClass } from './StatusMenu.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
@@ -56,7 +56,7 @@ const text = defineText({
   remaining: (effort: string, unestimated: string) => `Осталось ${effort}${unestimated ? ` · без оценки: ${unestimated}` : ""}`,
   saved: (date: string) => `Статистика сохранена при завершении · ${date}`,
   velocity: 'Скорость · принято по оценке за 7 дней',
-  velocityThrough: (date: string) => `По всей настройке Run, по ${date} включительно.`,
+  velocityThrough: (date: string) => `По всему расписанию Run, по ${date} включительно.`,
   standaloneVelocityThrough: (date: string) => `Для этого Run, по ${date} включительно.`,
   burndown: 'Сгорание · осталось задач',
   observed: 'Сохранённые наблюдения; даты без наблюдений не восстанавливаются.',
@@ -80,7 +80,7 @@ function DistributionRow({ label, total, done, maximum, note, state, icon }: {
 }) {
   const t = useText(text);
   const lang = useLang();
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang), { maximumFractionDigits: 2 }).format(value);
+  const amount = (value: number) => formatNumber(value, 2, lang);
   const width = maximum ? Math.min(100, total / maximum * 100) : 0;
   const completedWidth = total ? Math.min(100, done / total * 100) : 0;
   return <div className="planning-stat-row">
@@ -103,11 +103,14 @@ function taskDistribution(cards: CatalogCard[], getKey: (card: CatalogCard) => s
     group.push(card);
     groups.set(key, group);
   }
-  return [...groups].map(([key, grouped]) => ({ key,
-    total: effort ? metrics(grouped).effort : grouped.length,
-    done: effort ? metrics(grouped).doneEffort : metrics(grouped).done,
-    ...(effort ? { unestimated: metrics(grouped).unestimated } : {}),
-  }));
+  return [...groups].map(([key, grouped]) => {
+    const summary = metrics(grouped);
+    return { key,
+      total: effort ? summary.effort : grouped.length,
+      done: effort ? summary.doneEffort : summary.done,
+      ...(effort ? { unestimated: summary.unestimated } : {}),
+    };
+  });
 }
 
 function Burndown({ history }: { history: PlanningHistoryPoint[] }) {
@@ -118,7 +121,7 @@ function Burndown({ history }: { history: PlanningHistoryPoint[] }) {
   const first = points[0];
   const last = points.at(-1);
   if (!first || !last) return <figure className="planning-burndown"><h3>{t.burndown}</h3><p className="planning-stat-note">{t.noHistory}</p></figure>;
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang)).format(value);
+  const amount = (value: number) => formatNumber(value, 3, lang);
   const remaining = (point: PlanningHistoryPoint) => unit === 'effort' ? point.effort - point.doneEffort : point.tasks - point.done;
   const total = (point: PlanningHistoryPoint) => unit === 'effort' ? point.effort : point.tasks;
   const maximum = Math.max(1, ...points.map(remaining));
@@ -158,10 +161,10 @@ export function PlanningStats({ cards, catalog, run, milestoneId, history }: {
 }) {
   const t = useText(text);
   const lang = useLang();
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang), { maximumFractionDigits: 2 }).format(value);
+  const amount = (value: number) => formatNumber(value, 2, lang);
   const tasks = cards.filter(card => card.kind === 'task' && !card.archived && !card.deleted);
   const snapshot = run?.finishedAt ? run.statistics : undefined;
-  const summary = snapshot ? { ...snapshot, percent: snapshot.tasks ? Math.round(snapshot.done / snapshot.tasks * 100) : 0 } : metrics(tasks);
+  const summary = snapshot ? { ...snapshot, percent: donePercent(snapshot.done, snapshot.tasks) } : metrics(tasks);
   const maximum = summary.tasks;
   const states = snapshot?.states ?? taskDistribution(tasks, card => card.state ?? 'not-started');
   const owners = snapshot?.owners ?? taskDistribution(tasks, card => card.owner ?? '');

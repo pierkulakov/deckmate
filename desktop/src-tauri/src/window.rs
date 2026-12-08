@@ -54,7 +54,8 @@ pub fn is_server_url(shell: &Shell, url: &Url) -> bool {
         .as_ref()
         .and_then(|current| current.url.as_ref())
         .and_then(|server| Url::parse(server).ok())
-        .is_some_and(|server| server.origin() == url.origin())
+        // 2026-11-16: blob documents inherit an HTTP origin but must not receive board authority.
+        .is_some_and(|server| server.scheme() == url.scheme() && server.origin() == url.origin())
 }
 
 fn opens_in_browser(url: &Url) -> bool {

@@ -1,32 +1,33 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Info, X } from 'lucide-react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import type { BulkChange } from '../../src/bulk-contracts.ts';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
-import { CardOwnerAvatar, cardEffortPresets, cardHeroEffort, cardPriorityOptions, type CardQuickSettingsTab } from './CardQuickSettings.tsx';
+import { OwnerLabel } from './CardOwnerAvatar.tsx';
+import { cardEffortPresets, cardHeroEffort, cardPriorityOptions, type CardQuickSettingsTab } from './CardQuickSettings.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
 import { memberForOwner } from './CardOwnerAvatar.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { Button } from './ui/button.tsx';
 import { defineText, locale, useLang, useText } from '../i18n.ts';
+import { effortDecimal, readEffort } from '../card-effort.ts';
 import { priorityLabel } from '../locales/common.ts';
 import { orderedRunChoices, runChoiceLabel } from '../run-label.ts';
 import { moveFocus } from '../focus.ts';
 import '../card-properties.css';
 
 const text = defineText({
-  stale: 'Change not saved. Check the catalog message and try again.',
+  stale: 'Change not saved. See the error message in Decks and try again.',
   connection: 'Could not save the change. Check the connection and try again.',
   docEffort: (value: string) => `The card became a Doc. Effort draft: ${value}. Discard it to continue.`,
   notSet: 'not set',
   discardEffort: 'Discard Effort',
-  clearPriority: 'Clear Priority',
   clearEffort: 'Clear Effort',
   customEffort: 'Custom Effort',
   saveEffort: 'Save Effort',
   cancel: 'Cancel',
-  invalidEffort: 'Enter a non-negative number.',
+  invalidEffort: 'Enter a non-negative number, for example 1.5.',
   effortConflict: 'The source changed. Discard the Effort draft and edit again with current data.',
   save: 'Save',
   clearDue: 'Clear Due Date',
@@ -53,17 +54,16 @@ const text = defineText({
   dueDate: 'Due Date',
   immediate: 'Selections save immediately. Custom Effort and Due Date require Save.',
 }, {
-  stale: 'Изменение не сохранено. Проверьте сообщение каталога и повторите действие.',
+  stale: 'Изменение не сохранено. Прочитайте сообщение об ошибке в Decks и повторите действие.',
   connection: 'Не удалось сохранить изменение. Проверьте соединение и повторите действие.',
   docEffort: (value: string) => `Карточка стала Doc. Черновик оценки: ${value}. Отмените его, чтобы продолжить.`,
   notSet: 'не задан',
   discardEffort: 'Отменить оценку',
-  clearPriority: 'Снять приоритет',
   clearEffort: 'Снять оценку',
   customEffort: 'Своя оценка',
   saveEffort: 'Сохранить оценку',
   cancel: 'Отмена',
-  invalidEffort: 'Введите неотрицательное число.',
+  invalidEffort: 'Введите неотрицательное число, например 1,5.',
   effortConflict: 'Источник изменился. Отмените черновик оценки и повторите правку с актуальными данными.',
   save: 'Сохранить',
   clearDue: 'Снять срок',
@@ -114,14 +114,16 @@ export function CardPropertiesPanel({ id, card, catalog, handHolders, disabled, 
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const panel = useRef<HTMLElement>(null);
+  const effortErrorId = useId();
   const current = catalog.cards.find(candidate => candidate.id === card.id);
   const value = current ?? card;
   const ownerLabel = memberForOwner(value.owner, catalog.members ?? [])?.label ?? value.owner ?? t.unassigned;
   const unavailable = disabled || busy || !current;
   const editing = effortDraft !== null || dueDraft !== null;
   const controlsDisabled = unavailable || editing || tagManagerOpen;
-  const effortText = effortDraft?.value ?? (value.effort == null ? '' : String(value.effort));
-  const effortNumber = effortText.trim() ? Number(effortText) : null;
+  const decimal = effortDecimal(lang);
+  const effortText = effortDraft?.value ?? (value.effort == null ? '' : String(value.effort).replace('.', decimal));
+  const effortNumber = readEffort(effortText, decimal);
   const effortValid = effortNumber === null || (Number.isFinite(effortNumber) && effortNumber >= 0);
   const effortConflict = Boolean(effortDraft && (effortDraft.sourceHash !== value.sourceHash || effortDraft.manifestHash !== catalog.manifestHash));
   const dueConflict = Boolean(dueDraft && (dueDraft.sourceHash !== value.sourceHash || dueDraft.manifestHash !== catalog.manifestHash || dueDraft.optionsHash !== (catalog.optionsHash ?? '')));
@@ -230,7 +232,7 @@ export function CardPropertiesPanel({ id, card, catalog, handHolders, disabled, 
     <section className="card-properties-section" data-property="owner">
       <div className="card-properties-heading"><h3>{t.ownerLabel}</h3>{pickButton('owner', t.ownerLabel)}</div>
        <div className="card-properties-owner-value"><button type="button" className="card-properties-owner" title={ownerLabel} disabled={controlsDisabled} aria-expanded={false} onClick={event => openQuickSettings('owner', event.currentTarget)}>
-        <CardOwnerAvatar owner={value.owner} members={catalog.members ?? []} /><span>{ownerLabel}</span>
+        <OwnerLabel owner={value.owner} members={catalog.members ?? []} label={ownerLabel} />
       </button></div>
     </section>
     {planningSection('run', t.runLabel, orderedRunChoices(catalog.runs ?? []).map(run => ({ value: run.id, label: runChoiceLabel(run, lang) })))}
@@ -238,33 +240,37 @@ export function CardPropertiesPanel({ id, card, catalog, handHolders, disabled, 
     {value.kind === 'doc' && effortDraft && <div className="card-properties-section" role="alert"><p className="card-properties-error">{t.docEffort(effortDraft.value || t.notSet)}</p><Button type="button" variant="outline" size="sm" disabled={busy} onClick={discardEffort}>{t.discardEffort}</Button></div>}
     {value.kind !== 'doc' && <>
       <section className="card-properties-section" data-property="priority">
-        <div className="card-properties-heading"><h3>{t.priority}</h3>{value.priority && <button type="button" className="card-properties-clear" aria-label={t.clearPriority} title={t.clearPriority} disabled={controlsDisabled} onClick={() => void saveProperties({ priority: null })}><X size={13} /></button>}</div>
+        <div className="card-properties-heading"><h3>{t.priority}</h3></div>
         <div className="card-properties-priorities" role="group" aria-label={t.priority}>
-          {cardPriorityOptions.map(({ value: priority }) => <button key={priority ?? 'none'} type="button" disabled={controlsDisabled} aria-pressed={(value.priority ?? null) === priority} onClick={() => void saveProperties({ priority })}>
+          {cardPriorityOptions.map(({ value: priority }) => <button key={priority ?? 'none'} type="button" className="control-toggle" disabled={controlsDisabled} aria-pressed={(value.priority ?? null) === priority} onClick={() => void saveProperties({ priority })}>
             <span aria-hidden="true"><PriorityIcon priority={priority} size={16} /></span><span>{priority ? priorityLabel(priority, lang) : t.none}</span>
           </button>)}
         </div>
       </section>
       <section className="card-properties-section" data-property="effort">
-        <div className="card-properties-heading"><h3>{t.effort}</h3>{value.effort != null && <button type="button" className="card-properties-clear" aria-label={t.clearEffort} title={t.clearEffort} disabled={controlsDisabled} onClick={() => void saveProperties({ effort: null })}><X size={13} /></button>}</div>
+        <div className="card-properties-heading"><h3>{t.effort}</h3></div>
         <form className="card-properties-effort-form" onSubmit={event => { event.preventDefault(); saveEffort(); }}>
-          <div className="card-properties-effort-values"><div className="card-properties-effort-scale" role="group" aria-label={t.effort}>
-             <button type="button" disabled={controlsDisabled} aria-pressed={value.effort == null} aria-label={t.clearEffort} onClick={() => void saveProperties({ effort: null })}>—</button>
-             {cardEffortPresets.map(amount => <button key={amount} type="button" disabled={controlsDisabled} aria-pressed={value.effort === amount} onClick={() => void saveProperties({ effort: amount })}>{amount}</button>)}
-          </div><label className="card-properties-effort-custom"><span className="visually-hidden">{t.customEffort}</span><input type="text" inputMode="decimal" value={effortText} disabled={unavailable || dueDraft !== null || tagManagerOpen} aria-invalid={!effortValid || effortConflict}
-            onChange={event => { setSelector(null); setEffortDraft(previous => ({ ...(previous ?? revision('')), value: event.target.value })); setMessage(''); }} /></label></div>
-          {effortDraft && <div className="card-properties-effort-draft-actions"><Button type="submit" size="sm" disabled={unavailable || !effortValid || effortConflict}>{t.saveEffort}</Button><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discardEffort}>{t.cancel}</Button></div>}
+           <div className="card-properties-effort-scale" role="group" aria-label={t.effort}>
+             <button type="button" className="control-toggle" disabled={controlsDisabled} aria-pressed={value.effort == null} aria-label={t.clearEffort} onClick={() => void saveProperties({ effort: null })}>—</button>
+             {cardEffortPresets.map(amount => <button key={amount} type="button" className="control-toggle" disabled={controlsDisabled} aria-pressed={value.effort === amount} onClick={() => void saveProperties({ effort: amount })}>{amount}</button>)}
+           </div>
+           <div className="card-properties-effort-custom-row">
+             <label className="card-properties-effort-custom">{t.customEffort}<input className="control-field" type="text" inputMode="decimal" value={effortText} disabled={unavailable || dueDraft !== null || tagManagerOpen} aria-invalid={!effortValid || effortConflict}
+               aria-describedby={[!effortValid && effortErrorId, effortConflict && effortErrorId + '-conflict'].filter(Boolean).join(' ') || undefined}
+               onChange={event => { setSelector(null); setEffortDraft(previous => ({ ...(previous ?? revision('')), value: event.target.value })); setMessage(''); }} /></label>
+             {effortDraft && <div className="card-properties-effort-draft-actions"><Button type="submit" size="sm" disabled={unavailable || !effortValid || effortConflict}>{t.saveEffort}</Button><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discardEffort}>{t.cancel}</Button></div>}
+           </div>
+           {!effortValid && <p id={effortErrorId} className="card-properties-error" role="alert">{t.invalidEffort}</p>}
+           {effortConflict && <p id={effortErrorId + '-conflict'} className="card-properties-error" role="alert">{t.effortConflict}</p>}
         </form>
         {value.kind === 'hero' && <p className="card-properties-total">{t.totalEffort}<strong>{heroEffort?.toLocaleString(locale(lang), { maximumFractionDigits: 2 }) ?? '—'}</strong></p>}
-        {!effortValid && <p className="card-properties-error" role="alert">{t.invalidEffort}</p>}
-        {effortConflict && <p className="card-properties-error" role="alert">{t.effortConflict}</p>}
       </section>
     </>}
     <section className="card-properties-section" data-property="dueDate">
       <div className="card-properties-heading"><h3>{t.dueDate}</h3>{value.dueDate && <button type="button" className="card-properties-clear" aria-label={t.clearDue} title={t.clearDue} disabled={controlsDisabled} onClick={() => void saveBulk({ kind: 'options', patch: { dueDate: null } })}><X size={13} /></button>}{pickButton('dueDate', t.dueDate)}</div>
       <p className="card-properties-value">{dueLabel || t.none}</p>
       {selector === 'dueDate' && <form className="card-properties-date" data-property-selector onSubmit={event => { event.preventDefault(); saveDue(); }}>
-        <label><span className="visually-hidden">{t.dueDate}</span><input type="date" value={dueDraft?.value ?? value.dueDate ?? ''} disabled={unavailable} onChange={event => { setDueDraft(previous => ({ ...(previous ?? revision('')), value: event.target.value })); setMessage(''); }} /></label>
+        <label><span className="visually-hidden">{t.dueDate}</span><input type="date" className="control-well" value={dueDraft?.value ?? value.dueDate ?? ''} disabled={unavailable} onChange={event => { setDueDraft(previous => ({ ...(previous ?? revision('')), value: event.target.value })); setMessage(''); }} /></label>
         <div><Button type="submit" size="sm" disabled={unavailable || !dueDraft || dueConflict}>{t.save}</Button><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discardDue}>{t.cancel}</Button></div>
         {dueConflict && <p className="card-properties-error" role="alert">{t.dueConflict}</p>}
       </form>}

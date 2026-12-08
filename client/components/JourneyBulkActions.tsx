@@ -1,24 +1,20 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Copy, Link2, Trash2, X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
-import { defineText, locale, useText, type Lang } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, russianPlural, useText } from '../i18n.ts';
 import { shortcutDisplay } from '../shortcut-format.ts';
 import '../journey-editor.css';
 
-function numberValue(value: number, lang: Lang): string {
-  return new Intl.NumberFormat(locale(lang)).format(value);
-}
-
 const text = defineText({
-  count: (count: number) => numberValue(count, 'en'),
-  selected: (count: number): string => new Intl.PluralRules(locale('en')).select(count) === 'one' ? ' step selected' : ' steps selected',
+  count: (count: number) => formatNumber(count, 3, 'en'),
+  selected: (count: number): string => englishPlural(count, ' step selected', ' steps selected'),
   selectAll: 'Select all',
   chain: 'Dependency Chain',
   duplicate: 'Duplicate',
-  duplicateInJourney: (count: number) => `Duplicate ${numberValue(count, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'step' : 'steps'} in Journey`,
+  duplicateInJourney: (count: number) => `Duplicate ${formatNumber(count, 3, 'en')} ${englishPlural(count, 'step', 'steps')} in Journey`,
   delete: 'Delete',
   actions: 'Selected step actions',
-  selectedTitle: (count: number, total: number) => `${numberValue(count, 'en')} of ${numberValue(total, 'en')} ${new Intl.PluralRules(locale('en')).select(total) === 'one' ? 'step' : 'steps'} selected`,
+  selectedTitle: (count: number, total: number) => `${formatNumber(count, 3, 'en')} of ${formatNumber(total, 3, 'en')} ${englishPlural(total, 'step', 'steps')} selected`,
   selectAllTitle: 'Select all steps',
   selectAllKeys: 'Ctrl/Cmd+A', escapeKey: 'Escape',
   selectionActions: 'Selection actions',
@@ -27,24 +23,15 @@ const text = defineText({
   deleteTitle: 'Delete selected steps',
   clear: 'Clear selection',
 }, {
-  count: (count: number) => numberValue(count, 'ru'),
-  selected: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    return { one: ' шаг выбран', few: ' шага выбраны', many: ' шагов выбрано', zero: ' шагов выбрано', two: ' шага выбраны', other: ' шага выбраны' }[rule]!;
-  },
+  count: (count: number) => formatNumber(count, 3, 'ru'),
+  selected: (count: number): string => russianPlural(count, ' шаг выбран', ' шага выбраны', ' шагов выбрано'),
   selectAll: 'Выбрать все',
   chain: 'Цепочка зависимостей',
   duplicate: 'Дублировать',
-  duplicateInJourney: (count: number) => {
-    const noun = { one: 'шаг', few: 'шага', many: 'шагов', zero: 'шагов', two: 'шага', other: 'шага' }[new Intl.PluralRules(locale('ru')).select(count)]!;
-    return `Дублировать ${numberValue(count, 'ru')} ${noun} в Journey`;
-  },
+  duplicateInJourney: (count: number) => `Дублировать ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'шаг', 'шага', 'шагов')} в Journey`,
   delete: 'Удалить',
   actions: 'Действия с выбранными шагами',
-  selectedTitle: (count: number, total: number) => {
-    const noun = { one: 'шага', few: 'шагов', many: 'шагов', other: 'шага', zero: 'шагов', two: 'шагов' }[new Intl.PluralRules(locale('ru')).select(total)];
-    return `Выбрано ${numberValue(count, 'ru')} из ${numberValue(total, 'ru')} ${noun}`;
-  },
+  selectedTitle: (count: number, total: number) => `Выбрано ${formatNumber(count, 3, 'ru')} из ${formatNumber(total, 3, 'ru')} ${russianPlural(total, 'шага', 'шагов', 'шагов')}`,
   selectAllTitle: 'Выбрать все шаги',
   selectAllKeys: 'Ctrl/Cmd+A', escapeKey: 'Escape',
   selectionActions: 'Действия с выделением',

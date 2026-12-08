@@ -20,7 +20,7 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
     const url = new URL(`?view=deck&catalogSource=sandbox&deck=audio&theme=${theme}&long=1`, browserFixtureUrl('layout-divider'));
     if (many) url.searchParams.set('many', '1');
     await page.send('Page.navigate', { url: url.href });
-    await page.until(`Boolean(document.querySelector('.catalog-results .deck-card'))`);
+    await page.until(`Boolean(document.querySelector('.first-screen[data-state="ready"] .catalog-results .deck-card'))`);
     await waitForLayout(page.evaluate, '.catalog-workbench');
   }
 
@@ -139,8 +139,9 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
       await page.evaluate(`document.querySelector('.workspace-main').scrollTo({ top: 0, behavior: 'instant' })`);
       await selectHero();
       await verify('card');
-      await page.evaluate(`document.querySelector('.card-preview-panels').scrollTop = 400`);
-      expect(await page.evaluate(`document.querySelector('.card-preview-panels').scrollTop`)).toBeGreaterThan(0);
+      // 2026-12-07: the phone shell scrolls every row above the band while reading, not the panels alone.
+      await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop = 400`);
+      expect(await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop`)).toBeGreaterThan(0);
       await verify('card-scroll');
       const family = '.card-preview-mobile-family-slot:not([hidden]) .card-family-panel';
       await toggle('[data-card-family]', family, true);
@@ -150,4 +151,39 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
       expect(page.errors).toEqual([]);
     });
   }
+
+  it('previews a drag locally, commits the release coordinate once, and rolls back lost capture', async () => {
+    await open(1440, 'dark', false);
+    const selector = '.catalog-resize-handle', widthKey = 'deckmate-left-panel-width-v6';
+    const start = await page.evaluate(`(() => {
+      const h = document.querySelector('${selector}'), rect = h.getBoundingClientRect();
+      window.panelWrites = []; const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(k,v) { if (k === '${widthKey}' || k === 'deckmate-summary-collapsed') panelWrites.push([k,v]); return set.call(this,k,v); };
+      h.addEventListener('pointerdown', e => { window.panelPointer = e.pointerId; });
+      const x = Math.round(rect.x+rect.width/2), y = Math.round(rect.y+30);
+      return { width: Number(h.getAttribute('aria-valuenow')), x, y, hit: document.elementFromPoint(x,y)?.closest('[role="separator"]') === h };
+    })()`);
+    expect(start.hit).toBe(true);
+    const dx = start.width < 700 ? 1 : -1;
+    const mouse = (type: string, distance: number) => page.send('Input.dispatchMouseEvent', { type, x:start.x + dx * distance, y:start.y,
+      button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' });
+    const local = `document.querySelector('.catalog-content-layout').style.getPropertyValue('--left-panel-width')`;
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y, buttons: 0 });
+    await mouse('mousePressed', 0); await mouse('mouseMoved', 16); await mouse('mouseMoved', 32);
+    await page.until(`${local} === '${start.width + dx * 32}px'`);
+    expect(await page.evaluate('panelWrites')).toEqual([]);
+    await mouse('mouseReleased', 48);
+    const width = start.width + dx * 48;
+    await page.until(`document.querySelector('${selector}').getAttribute('aria-valuenow') === '${width}' && !${local}`);
+    expect(await page.evaluate('panelWrites')).toEqual([[widthKey, String(width)]]);
+    await mouse('mousePressed', 48); await mouse('mouseMoved', 64);
+    await page.until(`!!${local}`);
+    await page.evaluate(`document.querySelector('${selector}').releasePointerCapture(panelPointer)`);
+    await mouse('mouseMoved', 80); await mouse('mouseReleased', 80);
+    await page.until(`!${local}`);
+    expect(await page.evaluate('panelWrites')).toEqual([[widthKey, String(width)]]);
+    await page.evaluate(`document.querySelector('${selector}').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}))`);
+    await page.until(`localStorage.getItem('${widthKey}') === '420'`);
+    expect(await page.evaluate('panelWrites')).toEqual([[widthKey, String(width)], [widthKey, '420']]);
+  });
 });

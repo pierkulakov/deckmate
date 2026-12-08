@@ -1,15 +1,17 @@
 import { readStoredValue } from '../storage.ts';
 import { runLabel } from '../run-label.ts';
 import { Bookmark, Check, GripVertical, Users, X } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { DndContext, DragEndEvent, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type CollisionDetection, type UniqueIdentifier } from '@dnd-kit/core';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type CollisionDetection, type UniqueIdentifier } from '@dnd-kit/core';
+import { Title as DialogTitle } from '@radix-ui/react-dialog';
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable, type SortingStrategy } from '@dnd-kit/sortable';
 import { currentRunsByOwner, catalogHandPositions, dueBadgeOf, getCatalogHands, groupCardsByStateFlow, isoWeekStart, localIsoDate, ownerCardsOfMilestone, pinnedMilestoneOf, splitDueCards, summarizeDoneWeek, type CatalogHand, type DueCardsSplit, type OwnerRunCards } from '../../src/catalog-hand.ts';
 import { type CatalogCard, type CatalogDeck, type MilestoneRecord, type RunRecord } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import type { ProjectTag } from '../../src/project-tags.ts';
 import { useCatalog } from '../useCatalog.ts';
+import { InitialScreenPart, useInitialSection, type InitialReady } from '../opening-ready.ts';
 import { buildCatalogLookups, type CatalogLookups, type ChecklistProgress } from '../catalog-lookups.ts';
 import { formatPlanningDate, metrics, workdaysUntil } from '../planning-metrics.ts';
 import { navigateToPlanning } from '../planning-navigation.ts';
@@ -19,7 +21,9 @@ import { CardOwnerAvatar, CardQuickSettings, type CardQuickSettingsTab } from '.
 import { CardTags } from './CardTags.tsx';
 import { CardMetrics } from './CardMetrics.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
-import { storedMemberId, currentMember } from '../current-member.ts';
+import { currentMember } from '../current-member.ts';
+import { moveFocus } from '../focus.ts';
+import { QuickSettingsList, QuickSettingsPopover } from './QuickSettingsList.tsx';
 import { readMotionTokens } from '../motion.ts';
 import { useCardLayoutMotion } from '../useCardLayoutMotion.ts';
 import { AgentQueueHint } from './AgentQueueHint.tsx';
@@ -31,7 +35,7 @@ import { Button } from './ui/button.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { LoadingState } from './LoadingState.tsx';
 import type { PlanningTarget } from './PlanningScope.tsx';
-import { defineText, locale, useLang, useText, type Lang } from '../i18n.ts';
+import { defineText, englishPlural, locale, russianPlural, useLang, useText, type Lang } from '../i18n.ts';
 import { ReservedText } from '../ReservedText.tsx';
 import { kindLabel, stateLabel } from '../locales/common.ts';
 import '../hand.css';
@@ -39,17 +43,22 @@ import '../hand-planning.css';
 
 const text = defineText({
   yourHand: 'Your Hand',
+  hand: 'Hand',
   yourDueCards: 'Your due cards',
+  teamDueCards: 'Team due cards',
+  memberDueCards: (member: string) => `Due cards: ${member}`,
   yourRuns: 'Your Runs',
   dueCards: 'Due cards',
   runs: 'Runs',
-  tabWithCount: (label: string, count: number) => `${label}, ${count.toLocaleString(locale())} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'card' : 'cards'}`,
+  tabWithCount: (label: string, count: number) => `${label}, ${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')}`,
   addToHand: 'Add to Hand',
+  addCard: (title: string) => `Add to Hand: ${title}`,
   removeFromHand: 'Remove from Hand',
   pinnedMilestone: 'Pinned Milestone',
   bookmarks: 'Bookmarks',
   teamHands: 'Team Hands',
-  showAll: 'Show all',
+  showTeamDue: 'Show team cards',
+  showMemberDue: (member: string) => `Show cards for ${member}`,
   doneCards: 'Done Cards',
   dueNow: 'Due now',
   dueSoon: 'Due soon',
@@ -60,17 +69,20 @@ const text = defineText({
   agent: 'Agent',
   human: 'Human',
   noBookmarks: 'No bookmarked cards yet. Open a card and choose “Bookmark Card” in its menu.',
-  cardCount: (count: number) => `${count.toLocaleString(locale())} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'card' : 'cards'}`,
+  cardCount: (count: number) => `${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')}`,
   emptyMemberHand: 'There are no cards in Hand. Add them by selecting cards in Decks.',
   emptyHand: 'Select cards in Decks, then choose this member’s Hand.',
   // 2026-11-10: without write access the caption cannot promise an action, so the read-only copy stays observational.
   emptyHandReadOnly: 'No cards in this Hand yet.',
   chooseCards: 'Choose cards in Decks',
   totalEffort: (effort: number) => `Sum of the cards’ own Effort, excluding Sub Card totals: ${effort.toLocaleString(locale())}`,
+  effortWord: 'Effort',
   showAllTitle: 'Show every member’s Hand',
   allHands: 'All Hands',
   overviewHint: 'To change a Hand, turn off All Hands.',
   whoseHand: 'Whose Hand',
+  planningFor: 'Planning for',
+  chooseMember: 'Choose a member',
   handOf: (member: string) => `Hand: ${member}`,
   empty: 'Empty',
   loading: 'Loading Hand…',
@@ -80,13 +92,14 @@ const text = defineText({
   noMembersReadOnly: 'Hands appear here once the project has members.',
   openMembers: 'Members…',
   handSections: 'Hand sections',
-  invalidMember: 'The member from the link is not on the team. The default Hand is shown.',
+  invalidMember: 'The member in this link is not on this team. Choose a member to open their Hand.',
   card: 'Card',
-  doneSummary: (count: number, effort: number, lastCount: number, lastEffort: number, total: number) => `This week: ${count.toLocaleString(locale())} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards'} · Effort ${effort.toLocaleString(locale())}\nLast week: ${lastCount.toLocaleString(locale())} · ${lastEffort.toLocaleString(locale())}\nTotal in the pile: ${total.toLocaleString(locale())}`,
-  doneThisWeek: (count: number, effort: number) => `This week: ${count.toLocaleString(locale())} · Effort ${effort.toLocaleString(locale())}`,
+  doneSummary: (count: number, effort: number, lastCount: number, lastEffort: number, total: number) => `This week: ${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')} · Effort ${effort.toLocaleString(locale())}\nLast week: ${lastCount.toLocaleString(locale())} · ${lastEffort.toLocaleString(locale())}\nTotal in the pile: ${total.toLocaleString(locale())}`,
+  doneThisWeek: (count: number, effort: number) => `This week: ${count.toLocaleString(locale())}
+Effort ${effort.toLocaleString(locale())}`,
   doneLastWeek: (count: number, effort: number) => `Last week: ${count.toLocaleString(locale())} · Effort ${effort.toLocaleString(locale())}`,
   noDoneCards: 'No accepted cards in this pile yet.',
-  dragInstructions: (space: string, arrows: string, escape: string) => `Press ${space} to pick up a Hand card. ${arrows} change its position, ${space} drops it, and ${escape} cancels the move.`,
+  dragInstructions: (enter: string, space: string, arrows: string, escape: string) => `Press ${enter} to choose a position, or ${space} to pick up the card. ${arrows} change its position, ${space} drops it, and ${escape} cancels the move.`,
   dragStart: (card: string) => `Picked up card “${card}”.`,
   dragOver: (card: string, position: number, total: number) => `Card “${card}”, position ${position.toLocaleString(locale())} of ${total.toLocaleString(locale())}.`,
   outsideHand: 'Outside the Hand.',
@@ -95,30 +108,36 @@ const text = defineText({
   queue: (count: number) => `Queued: ${count.toLocaleString(locale())}`,
   noDeck: 'No deck',
   moveInHand: (title: string) => `Move in Hand: ${title}`,
-  reorderTitle: 'Reorder · Space and arrow keys',
-  noDueCards: 'You have no cards with a due date.',
+  reorderTitle: 'Choose a position, or drag to reorder',
+  positionFor: (title: string) => `position for “${title}”`,
+  choosePosition: (title: string) => `Choose a position for “${title}”`,
+  slotPosition: (n: number) => `Slot ${n.toLocaleString(locale())}`,
+  queuePosition: (n: number) => `Queue ${n.toLocaleString(locale())}`,
+  noDueCards: 'No cards with a due date for this member.',
   openRunTimeline: (label: string) => `Open ${label} in Timeline`,
-  noOwnedMilestone: 'You have no cards in this Milestone.',
-  noOwnedRun: 'You have no cards in this Run.',
+  noOwnedMilestone: 'No cards assigned to this member in this Milestone.',
+  noOwnedRun: 'No cards assigned to this member in this Run.',
   removeCard: (title: string) => `Remove from Hand: ${title}`,
   refreshData: 'Refresh data',
   runWorkload: (effort: number, unestimated: number, days: number) => `Active Effort: ${effort.toLocaleString(locale())} · Unestimated: ${unestimated.toLocaleString(locale())} · Workdays left: ${days.toLocaleString(locale())}`,
 }, {
   yourHand: 'Ваш Hand',
+  hand: 'Hand',
   yourDueCards: 'Ваши карточки по срокам',
+  teamDueCards: 'Сроки команды',
+  memberDueCards: (member: string) => `Карточки по срокам: ${member}`,
   yourRuns: 'Ваши Run',
   dueCards: 'Карточки по срокам',
   runs: 'Run',
-  tabWithCount: (label: string, count: number) => {
-    const rule = new Intl.PluralRules('ru-RU').select(count);
-    return `${label}, ${count.toLocaleString(locale())} ${rule === 'one' ? 'карточка' : rule === 'few' ? 'карточки' : 'карточек'}`;
-  },
+  tabWithCount: (label: string, count: number) => `${label}, ${count.toLocaleString(locale())} ${russianPlural(count, 'карточка', 'карточки', 'карточек')}`,
   addToHand: 'В Hand',
+  addCard: (title: string) => `В Hand: ${title}`,
   removeFromHand: 'Убрать из Hand',
   pinnedMilestone: 'Закреплённый Milestone',
   bookmarks: 'Закладки',
   teamHands: 'Hand команды',
-  showAll: 'Показать всех',
+  showTeamDue: 'Показать карточки команды',
+  showMemberDue: (member: string) => `Только карточки участника: ${member}`,
   doneCards: 'Принятые карточки',
   dueNow: 'Срок наступил',
   dueSoon: 'Срок скоро',
@@ -129,20 +148,19 @@ const text = defineText({
   agent: 'Агент',
   human: 'Человек',
   noBookmarks: 'Закладок пока нет. Откройте карточку и добавьте закладку в её меню.',
-  cardCount: (count: number) => {
-    const rule = new Intl.PluralRules('ru-RU').select(count);
-    const word = rule === 'one' ? 'карточка' : rule === 'few' ? 'карточки' : 'карточек';
-    return `${count.toLocaleString(locale())} ${word}`;
-  },
+  cardCount: (count: number) => `${count.toLocaleString(locale())} ${russianPlural(count, 'карточка', 'карточки', 'карточек')}`,
   emptyMemberHand: 'В Hand нет карточек. Добавьте их через выделение в Decks.',
   emptyHand: 'Выберите карточки в Decks, затем укажите Hand этого участника.',
-  emptyHandReadOnly: 'В этой Hand пока нет карточек.',
+  emptyHandReadOnly: 'В этом Hand пока нет карточек.',
   chooseCards: 'Выбрать карточки в Decks',
   totalEffort: (effort: number) => `Сумма собственных оценок карточек, без суммы Sub Cards: ${effort.toLocaleString(locale())}`,
+  effortWord: 'Оценка',
   showAllTitle: 'Показать Hand всех участников',
   allHands: 'Все Hand',
   overviewHint: 'Чтобы изменить Hand, выключите обзор всех Hand.',
   whoseHand: 'Чей Hand',
+  planningFor: 'Планирование для участника',
+  chooseMember: 'Выберите участника',
   handOf: (member: string) => `Hand: ${member}`,
   empty: 'Пусто',
   loading: 'Загружаем Hand…',
@@ -151,13 +169,14 @@ const text = defineText({
   noMembersReadOnly: 'Hand появятся здесь, когда в проекте будут участники.',
   openMembers: 'Участники…',
   handSections: 'Разделы Hand',
-  invalidMember: 'Участник из ссылки отсутствует в составе команды. Показан Hand по умолчанию.',
+  invalidMember: 'Участника из ссылки нет в команде. Выберите участника, чтобы открыть его Hand.',
   card: 'Карточка',
-  doneSummary: (count: number, effort: number, lastCount: number, lastEffort: number, total: number) => `Неделя: карточек ${count.toLocaleString(locale())} · оценка ${effort.toLocaleString(locale())}\nПрошлая неделя: ${lastCount.toLocaleString(locale())} · ${lastEffort.toLocaleString(locale())}\nВсего в стопке: ${total.toLocaleString(locale())}`,
-  doneThisWeek: (count: number, effort: number) => `За неделю: ${count.toLocaleString(locale())} · оценка ${effort.toLocaleString(locale())}`,
+  doneSummary: (count: number, effort: number, lastCount: number, lastEffort: number, total: number) => `За неделю: карточек ${count.toLocaleString(locale())} · оценка ${effort.toLocaleString(locale())}\nЗа прошлую неделю: ${lastCount.toLocaleString(locale())} · ${lastEffort.toLocaleString(locale())}\nВсего в стопке: ${total.toLocaleString(locale())}`,
+  doneThisWeek: (count: number, effort: number) => `За неделю: ${count.toLocaleString(locale())}
+Оценка ${effort.toLocaleString(locale())}`,
   doneLastWeek: (count: number, effort: number) => `За прошлую неделю: ${count.toLocaleString(locale())} · оценка ${effort.toLocaleString(locale())}`,
   noDoneCards: 'В стопке пока нет принятых карточек.',
-  dragInstructions: (space: string, arrows: string, escape: string) => `Нажмите ${space.toLowerCase()}, чтобы поднять карточку Hand. ${arrows} меняют позицию, ${space.toLowerCase()} завершает перенос, ${escape} отменяет.`,
+  dragInstructions: (enter: string, space: string, arrows: string, escape: string) => `Нажмите ${enter}, чтобы выбрать позицию, или ${space.toLowerCase()}, чтобы поднять карточку. ${arrows} меняют позицию, ${space.toLowerCase()} завершает перенос, ${escape} отменяет.`,
   dragStart: (card: string) => `Поднята карточка «${card}».`,
   dragOver: (card: string, position: number, total: number) => `Карточка «${card}», позиция ${position.toLocaleString(locale())} из ${total.toLocaleString(locale())}.`,
   outsideHand: 'За пределами Hand.',
@@ -166,20 +185,26 @@ const text = defineText({
   queue: (count: number) => `В очереди: ${count.toLocaleString(locale())}`,
   noDeck: 'Без колоды',
   moveInHand: (title: string) => `Переместить в Hand: ${title}`,
-  reorderTitle: 'Изменить порядок · Пробел и стрелки',
-  noDueCards: 'У вас нет карточек со сроком.',
+  reorderTitle: 'Выберите позицию или перетащите карточку',
+  positionFor: (title: string) => `позиция для «${title}»`,
+  choosePosition: (title: string) => `Выберите позицию для «${title}»`,
+  slotPosition: (n: number) => `Слот ${n.toLocaleString(locale())}`,
+  queuePosition: (n: number) => `Очередь: ${n.toLocaleString(locale())}`,
+  noDueCards: 'У этого участника нет карточек со сроком.',
   openRunTimeline: (label: string) => `Открыть ${label} в Timeline`,
-  noOwnedMilestone: 'Ваших карточек в этом Milestone нет.',
-  noOwnedRun: 'Ваших карточек в этом Run нет.',
+  noOwnedMilestone: 'В этом Milestone нет карточек выбранного участника.',
+  noOwnedRun: 'В этом Run нет карточек выбранного участника.',
   removeCard: (title: string) => `Убрать из Hand: ${title}`,
   refreshData: 'Обновить данные',
-  runWorkload: (effort: number, unestimated: number, days: number) => `Оценка активных: ${effort.toLocaleString(locale())} · Без оценки: ${unestimated.toLocaleString(locale())} · Рабочих дней осталось: ${days.toLocaleString(locale())}`,
+  runWorkload: (effort: number, unestimated: number, days: number) => `Оценка активных: ${effort.toLocaleString(locale())} · Без оценки: ${unestimated.toLocaleString(locale())} · ${russianPlural(days, 'Рабочий день остался', 'Рабочих дней осталось', 'Рабочих дней осталось')}: ${days.toLocaleString(locale())}`,
 });
 
 const HAND_SLOT_COUNT = 7;
 const handPointerOptions = { activationConstraint: { distance: 6 } };
-const handKeyboardOptions = { coordinateGetter: sortableKeyboardCoordinates };
+// 2026-11-18: Enter opens the position picker; Space keeps the existing lift/drop gesture.
+const handKeyboardOptions = { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ['Space'], end: ['Space', 'Enter', 'Tab'], cancel: ['Escape'] } };
 const HandMotionContext = createContext<{ duration: number; easing: string } | null>(null);
+const HandPositionContext = createContext<((card: CatalogCard, anchor: HTMLButtonElement) => void) | null>(null);
 // 2026-11-10: a 147px tile cannot preview its new position in a 30px queue row; cross-surface drops commit on release.
 const handSorting: SortingStrategy = args => {
   if ((args.activeIndex < HAND_SLOT_COUNT) !== (args.overIndex < HAND_SLOT_COUNT)) return null;
@@ -188,6 +213,17 @@ const handSorting: SortingStrategy = args => {
 
 function createHandCollisions() {
   let previousId: UniqueIdentifier | null = null;
+  const boxes = new Map<Element, { rect: DOMRect; done?: DOMRect }>();
+  let observer: ResizeObserver | undefined;
+  const invalidate = () => boxes.clear();
+  function reset() {
+    previousId = null; invalidate(); observer?.disconnect(); observer = undefined;
+    window.removeEventListener('scroll', invalidate, true); window.removeEventListener('resize', invalidate);
+  }
+  function begin() {
+    reset(); observer = new ResizeObserver(invalidate);
+    window.addEventListener('scroll', invalidate, true); window.addEventListener('resize', invalidate);
+  }
   const detect: CollisionDetection = args => {
     const pointer = args.pointerCoordinates;
     if (!pointer) return closestCenter(args);
@@ -197,8 +233,12 @@ function createHandCollisions() {
       const region = container.node.current?.closest('.hand-slots, .hand-queue ul');
       if (!region) return false;
       if (!regions.has(region)) {
-        const rect = region.getBoundingClientRect();
-        const done = region.querySelector('.hand-slot-done')?.getBoundingClientRect();
+        let bounds = boxes.get(region);
+        if (!bounds) {
+          bounds = { rect: region.getBoundingClientRect(), done: region.querySelector('.hand-slot-done')?.getBoundingClientRect() };
+          boxes.set(region, bounds); observer?.observe(region);
+        }
+        const { rect, done } = bounds;
         const inDone = done && pointer.x >= done.left && pointer.x <= done.right && pointer.y >= done.top && pointer.y <= done.bottom;
         regions.set(region, !inDone && pointer.x >= rect.left && pointer.x <= rect.right && pointer.y >= rect.top && pointer.y <= rect.bottom);
       }
@@ -221,15 +261,17 @@ function createHandCollisions() {
     previousId = target?.id ?? null;
     return target ? [target] : [];
   };
-  return { detect, reset: () => { previousId = null; } };
+  return { detect, begin, reset };
 }
 /** Planning tabs collect the selected member's next actions. */
 const handTabs = ['due', 'runs', 'milestone', 'bookmarks', 'team'] as const;
 type HandTab = typeof handTabs[number];
 type HandScroll = { project: string; source: WorkspaceSnapshot['source']; member: string; tab: HandTab; all: boolean; top: number };
 
-function linkedHandTab(): HandTab {
+/** null means no linked tab: Hand picks the first planning tab that holds cards once the catalog is known. */
+function linkedHandTab(): HandTab | null {
   const linked = new URLSearchParams(location.search).get('handTab');
+  if (linked === null) return null;
   return handTabs.find(tab => tab === linked) ?? 'bookmarks';
 }
 
@@ -243,7 +285,8 @@ function linkedAllHands(): boolean {
   try { return readStoredValue(localStorage, ALL_HANDS_STORAGE_KEY) === 'true'; } catch { return false; }
 }
 
-export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers }: {
+export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers, onInitialReady }: {
+  onInitialReady?: InitialReady;
   snapshot: WorkspaceSnapshot;
   refreshKey: number;
   onOpenCard: (id: string) => void;
@@ -251,17 +294,18 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   onOpenMembers: () => void;
 }) {
   const { catalog, error, pending, edit, refresh } = useCatalog(snapshot, refreshKey);
+  useInitialSection(onInitialReady, Boolean(catalog || error));
   const handMutation = useRef(false);
   const viewRef = useRef<HTMLElement>(null);
   const t = useText(text);
   const lang = useLang();
   // Viewing another Hand must not change the acting member used for authorship.
-  const [requestedMember, setRequestedMember] = useState(() => new URLSearchParams(location.search).get('handMember') ?? storedMemberId() ?? '');
+  const [requestedMember, setRequestedMember] = useState(() => new URLSearchParams(location.search).get('handMember'));
   // The URL overrides localStorage, so ?hands=all works even with empty storage.
   const [showAllHands, setShowAllHands] = useState(linkedAllHands);
-  const [tab, setTab] = useState<HandTab>(linkedHandTab);
+  const [tab, setTab] = useState<HandTab | null>(linkedHandTab);
   const pendingScroll = useRef<HandScroll | null>(null);
-  const tabScrollFrame = useRef<number | null>(null);
+  const activatedTab = useRef<HTMLButtonElement | null>(null);
   const [historyEntry, setHistoryEntry] = useState(0);
   const [quickSettings, setQuickSettings] = useState<{ card: CatalogCard; tab: CardQuickSettingsTab; anchor: HTMLElement } | null>(null);
   // Show all includes the whole team's due dates, beyond the selected member.
@@ -269,11 +313,11 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   const hands = useMemo(() => catalog ? getCatalogHands(catalog) : [], [catalog]);
   const handPositions = useMemo(() => catalog ? catalogHandPositions(catalog) : new Map<string, Record<string, number>>(), [catalog]);
   const decksById = useMemo(() => new Map(catalog?.decks.map(deck => [deck.id, deck])), [catalog]);
-  // Your Hand defaults to the first human, or the first registered member if there are no humans.
-  const defaultMember = hands.find(hand => hand.member.kind === 'human')?.member.id ?? hands[0]?.member.id ?? '';
-  const memberFromLinkIsValid = hands.some(hand => hand.member.id === requestedMember);
-  const selectedMember = memberFromLinkIsValid ? requestedMember : defaultMember;
-  const savedHand = hands.find(hand => hand.member.id === selectedMember) ?? null;
+  const members = catalog?.members ?? [];
+  const actorId = currentMember(members)?.id;
+  // 2026-11-18: a missing link target is not consent to edit the acting member's Hand.
+  const savedHand = hands.find(hand => hand.member.id === (requestedMember ?? actorId)) ?? null;
+  const selectedMember = savedHand?.member.id ?? '';
   // Apply drops immediately and save in the background; a failure restores the file's order.
   const [droppedOrder, setDroppedOrder] = useState<{ memberId: string; ids: string[] } | null>(null);
   const activeHand = useMemo(() => {
@@ -282,12 +326,14 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
     const place = (card: CatalogCard) => rank.get(card.id) ?? Number.MAX_SAFE_INTEGER;
     return { ...savedHand, cards: [...savedHand.cards].sort((left, right) => place(left) - place(right)) };
   }, [savedHand, droppedOrder]);
-  const members = catalog?.members ?? [];
   // 2026-11-11: the acting member authors changes; the viewed Hand only names the header and planning tabs,
   // so another member's Hand never claims to be "Your" while authorship stays with the acting member.
-  const ownHand = !activeHand || activeHand.member.id === (currentMember(members)?.id ?? '');
-  const handTitle = ownHand || !activeHand ? t.yourHand : t.handOf(activeHand.member.label);
-  const dueTabLabel = ownHand ? t.yourDueCards : t.dueCards;
+  const ownHand = Boolean(activeHand && activeHand.member.id === actorId);
+  const personalTitle = activeHand && !ownHand ? t.handOf(activeHand.member.label) : t.yourHand;
+  const handTitle = showAllHands ? t.allHands : personalTitle;
+  const personalDueKey = ownHand ? 'yourDueCards' : 'dueCards';
+  const dueTabKey = showAllDue ? 'teamDueCards' : personalDueKey;
+  const dueTitle = !showAllDue && !ownHand && activeHand ? t.memberDueCards(activeHand.member.label) : t[dueTabKey];
   const runsTabLabel = ownHand ? t.yourRuns : t.runs;
   const lookups = useMemo(() => catalog ? buildCatalogLookups(catalog.cards, catalog.subCardOrder) : null, [catalog]);
   const writable = snapshot.writable && snapshot.source === 'sandbox';
@@ -314,28 +360,35 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   const dueTabVisible = Boolean(teamDueSplit && dueBadgeOf(teamDueSplit).count > 0);
   const runsTabVisible = Boolean(runsByOwner && (runsByOwner.owned.length > 0 || runsByOwner.withoutCards.length > 0));
   const milestoneTabVisible = Boolean(pinnedMilestone);
-  const activeTab = tab === 'due' && !dueTabVisible || tab === 'runs' && !runsTabVisible || tab === 'milestone' && !milestoneTabVisible ? 'bookmarks' : tab;
+  // 2026-12-07: an empty Bookmarks tab hid the due cards beside it. The first choice is kept, so a card that leaves
+  // its tab later does not switch the view under the reader; it is set during render to skip a painted extra pass.
+  const plannedCounts = [['due', dueCount], ['runs', runsOwnedCardCount], ['milestone', milestoneOwnedCards.length]] as const;
+  if (tab === null && catalog && activeHand) setTab(plannedCounts.find(([, count]) => count > 0)?.[0] ?? 'bookmarks');
+  const shownTab = tab ?? 'bookmarks';
+  const activeTab = shownTab === 'due' && !dueTabVisible || shownTab === 'runs' && !runsTabVisible || shownTab === 'milestone' && !milestoneTabVisible ? 'bookmarks' : shownTab;
   useLayoutEffect(() => {
     pendingScroll.current = history.state?.deckmateHandScroll ?? null;
   }, []);
   useEffect(() => {
     function restoreHand() {
-      if (tabScrollFrame.current !== null) cancelAnimationFrame(tabScrollFrame.current);
-      tabScrollFrame.current = null;
       const params = new URLSearchParams(location.search);
       if (params.get('view') !== 'hand') return;
       pendingScroll.current = history.state?.deckmateHandScroll ?? null;
-      setRequestedMember(params.get('handMember') ?? storedMemberId() ?? '');
+      activatedTab.current = null;
+      setQuickSettings(null);
+      setRequestedMember(params.get('handMember'));
       setShowAllHands(linkedAllHands());
       setTab(linkedHandTab());
       setHistoryEntry(entry => entry + 1);
     }
     window.addEventListener('popstate', restoreHand);
-    return () => {
-      window.removeEventListener('popstate', restoreHand);
-      if (tabScrollFrame.current !== null) cancelAnimationFrame(tabScrollFrame.current);
-    };
+    return () => window.removeEventListener('popstate', restoreHand);
   }, []);
+  useLayoutEffect(() => {
+    // 2026-11-18: replacing the overview with Team details can move the focused tab across several screens.
+    if (activatedTab.current && document.activeElement === activatedTab.current) activatedTab.current.scrollIntoView({ block: 'nearest' });
+    activatedTab.current = null;
+  }, [activeTab]);
   useLayoutEffect(() => {
     const saved = pendingScroll.current;
     if (!catalog || !saved) return;
@@ -344,21 +397,11 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
       pendingScroll.current = null;
       return;
     }
-    let cancelled = false;
-    let frame = 0;
-    // 2026-11-11: the catalog and fonts determine the Hand's height; restoring against the loading view clamps the position.
-    void document.fonts.ready.then(() => {
-      if (cancelled) return;
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          if (cancelled || pendingScroll.current !== saved) return;
-          const scrollport = viewRef.current?.closest<HTMLElement>('.workspace-main') ?? document.scrollingElement;
-          scrollport?.scrollTo({ top: saved.top, behavior: 'instant' });
-          pendingScroll.current = null;
-        });
-      });
-    });
-    return () => { cancelled = true; cancelAnimationFrame(frame); };
+    // 2026-11-26: restore against the committed list before its first paint. If cards have been removed,
+    // the nearest reachable position is final; no delayed correction can take over the user's next scroll.
+    const scrollport = viewRef.current?.closest<HTMLElement>('.workspace-main') ?? document.scrollingElement;
+    scrollport?.scrollTo({ top: saved.top, behavior: 'instant' });
+    pendingScroll.current = null;
   }, [catalog, snapshot.source, selectedMember, activeTab, showAllHands, historyEntry]);
   // Dragging is limited to a single hand in the test copy; All Hands remains an overview.
   const canReorder = writable && !showAllHands && !pending && Boolean(activeHand);
@@ -414,19 +457,14 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   }
 
   function selectTab(next: HandTab) {
+    activatedTab.current = viewRef.current?.querySelector(`#hand-tab-${next}`) ?? null;
     setTab(next);
     replaceHandParam('handTab', next);
-    if (tabScrollFrame.current !== null) cancelAnimationFrame(tabScrollFrame.current);
-    tabScrollFrame.current = null;
-    if (window.matchMedia('(max-width: 600px)').matches) {
-      tabScrollFrame.current = requestAnimationFrame(() => {
-        tabScrollFrame.current = null;
-        viewRef.current?.querySelector('#hand-tab-panel')?.scrollIntoView({ block: 'start' });
-      });
-    }
   }
 
   function selectMember(memberId: string) {
+    setQuickSettings(null);
+    if (!activeHand && showAllHands) toggleAllHands(false);
     setRequestedMember(memberId);
     replaceHandParam('handMember', memberId);
   }
@@ -438,48 +476,69 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   }
 
   function toggleAllHands(enabled: boolean) {
+    setQuickSettings(null);
     setShowAllHands(enabled);
     try { localStorage.setItem(ALL_HANDS_STORAGE_KEY, enabled ? 'true' : 'false'); } catch { /* Without localStorage the mode lasts until reload. */ }
     replaceHandParam('hands', enabled ? 'all' : null);
   }
 
-  /** Open card order is stored as slots in Card Options. */
-  async function finishHandDrag(event: DragEndEvent) {
-    if (!catalog || !activeHand || !event.over || event.active.id === event.over.id) return;
+  async function reorderHand(cardId: string, targetId: string) {
+    if (!catalog || !activeHand || !canReorder || handMutation.current || cardId === targetId) return false;
     const openCards = splitHand(activeHand.cards).openCards;
-    const ids = openCards.map(card => card.id);
-    const from = ids.indexOf(String(event.active.id));
-    const to = ids.indexOf(String(event.over.id));
-    if (from < 0 || to < 0) return;
+    const from = openCards.findIndex(card => card.id === cardId);
+    const to = openCards.findIndex(card => card.id === targetId);
+    if (from < 0 || to < 0) return false;
+    handMutation.current = true;
     const reordered = arrayMove(openCards, from, to);
     setDroppedOrder({ memberId: activeHand.member.id, ids: reordered.map(card => card.id) });
     try {
-      await edit({ action: 'reorder-hand', manifestHash: catalog.manifestHash, memberId: activeHand.member.id,
+      return await edit({ action: 'reorder-hand', manifestHash: catalog.manifestHash, memberId: activeHand.member.id,
         cards: reordered.map(card => ({ cardId: card.id, sourceHash: card.sourceHash })) });
-    } finally { setDroppedOrder(null); }
+    } finally { handMutation.current = false; setDroppedOrder(null); }
   }
+
+  const planningPicker = showAllHands && Boolean(activeHand);
+  const pickerLabel = planningPicker ? t.planningFor : t.whoseHand;
+  const memberPicker = <label className={'hand-member-picker' + (activeHand ? '' : ' hand-missing-member')}>
+    <span className={planningPicker ? 'hand-planning-label' : 'visually-hidden'}>{pickerLabel}</span>
+    <select className="control-field" value={selectedMember} onChange={event => selectMember(event.target.value)} aria-label={pickerLabel}
+      aria-describedby={activeHand ? undefined : 'hand-invalid-member'} title={activeHand?.member.label}>
+      {!activeHand && <option value="" disabled>{t.chooseMember}</option>}
+      {hands.map(({ member }) => <option key={member.id} value={member.id}>{member.label}</option>)}
+    </select>
+    {!activeHand && <span id="hand-invalid-member" className="hand-overview-hint" role="status">{t.invalidMember}</span>}
+  </label>;
 
   /** The active tab shows one of three planning sections, Bookmarks or Team Hands. */
   function renderTabPanel(): ReactNode {
-    if (activeTab === 'due' && shownDueSplit) return <div className="hand-tab-panel" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-due">
-      <HandDueSection split={shownDueSplit} title={dueTabLabel} showAll={showAllDue}
-        decksById={decksById} members={members} lookups={lookups!} projectTags={catalog?.projectTags} onOpenCard={onOpenCard} />
+    if (activeTab === 'due' && shownDueSplit && activeHand) return <div className="hand-tab-panel hand-due-panel" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-due">
+      <div className="hand-scope-end"><button type="button" className="hand-show-all control" onClick={() => setShowAllDue(enabled => !enabled)}>
+        {/* 2026-12-07: this tab can be the first one shown, so its switch reserves both languages like the tabs beside it. */}
+        <ReservedText values={{ en: showAllDue ? text.en.showMemberDue(activeHand.member.label) : text.en.showTeamDue, ru: showAllDue ? text.ru.showMemberDue(activeHand.member.label) : text.ru.showTeamDue }} />
+      </button></div>
+      <div className="hand-due-results">
+        {planningPicker && !showAllDue && memberPicker}
+        <HandDueSection split={shownDueSplit} title={dueTitle} showAll={showAllDue}
+          decksById={decksById} members={members} lookups={lookups!} projectTags={catalog?.projectTags} onOpenCard={onOpenCard} />
+      </div>
     </div>;
     if (activeTab === 'runs' && runsByOwner) return <div className="hand-tab-panel" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-runs">
+      {planningPicker && memberPicker}
       <HandRunsSection title={runsTabLabel} owned={runsByOwner.owned} withoutCards={runsByOwner.withoutCards}
         decksById={decksById} lookups={lookups!} projectTags={catalog?.projectTags} onOpenTimeline={openTimeline} onOpenCard={onOpenCard} handControls={handControls} />
     </div>;
     if (activeTab === 'milestone' && pinnedMilestone) return <div className="hand-tab-panel" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-milestone">
+      {planningPicker && memberPicker}
       <HandMilestoneSection milestone={pinnedMilestone} cards={milestoneOwnedCards}
         decksById={decksById} lookups={lookups!} projectTags={catalog?.projectTags} onOpenTimeline={openTimeline} onOpenCard={onOpenCard} handControls={handControls} />
     </div>;
     if (activeTab === 'bookmarks') return <div className="hand-tab-panel glass-panel" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-bookmarks">
       {bookmarkedCards.length
         ? <div className="hand-bookmarks">{bookmarkedCards.map(card => tile(card))}</div>
-        : <EmptyState message={t.noBookmarks} />}
+        : <EmptyState compact message={t.noBookmarks} />}
     </div>;
     return <div className="hand-tab-panel glass-stack" role="tabpanel" id="hand-tab-panel" tabIndex={0} aria-labelledby="hand-tab-team">
-      {hands.map(({ member, cards }) => <section className="hand-member glass-panel" key={member.id} aria-labelledby={`hand-${member.id}`}>
+      {orderedHands.map(({ member, cards }) => <section className="hand-member glass-panel" key={member.id} aria-labelledby={`hand-${member.id}`}>
         <header className="hand-member-heading panel-head"><CardOwnerAvatar owner={member.label} members={members} /><h2 className="panel-title" id={`hand-${member.id}`}>{member.label}</h2><span className="hand-member-kind">{member.kind === 'agent' ? t.agent : t.human}</span><span className="hand-count panel-count" aria-label={t.cardCount(cards.length)}>{(cards.length).toLocaleString(locale())}</span></header>
         {!cards.length ? <EmptyState message={writable ? t.emptyMemberHand : t.emptyHandReadOnly} /> : <div className="hand-cards">{cards.map(card => <div className="hand-team-card" key={card.id}>
           {tile(card, member.id)}
@@ -498,22 +557,24 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
   // All Hands follows registry order, humans before agents; stable sorting preserves ties.
   const orderedHands = useMemo(() => [...hands].sort((left, right) => (left.member.kind === 'human' ? 0 : 1) - (right.member.kind === 'human' ? 0 : 1)), [hands]);
   const panelHeader = <header className="hand-panel-header page-head">
-    <div className="page-head-main"><div className="page-title-block"><h1 className="page-title">{handTitle}</h1>
+    <div className="page-head-main"><div className="page-title-block"><h1 className="page-title">{activeHand ? handTitle : t.hand}</h1>
     </div></div><div className="page-tools">
-    {!showAllHands && handEffort > 0 && <span className="hand-panel-effort page-number" role="img" title={t.totalEffort(handEffort)} aria-label={t.totalEffort(handEffort)}><EffortIcon size={16} />{(handEffort).toLocaleString(locale())}</span>}
-    <label className="hand-all-toggle" title={t.showAllTitle}>
+    {/* 2026-11-22: the sum says what it is — a 16 px kettlebell alone with a bare number read as “12 blocked”. */}
+    {!showAllHands && handEffort > 0 && <span className="hand-panel-effort" title={t.totalEffort(handEffort)}><EffortIcon size={14} /><span>{t.effortWord}</span><span className="page-number">{(handEffort).toLocaleString(locale())}</span></span>}
+    {!planningPicker && memberPicker}
+    {activeHand && !(showAllHands && activeTab === 'team') && <button type="button" className="hand-jump control control-ghost" onClick={() => moveFocus(viewRef.current?.querySelector('.hand-tab[aria-selected="true"]'))}><ReservedText values={{ en: text.en.handSections, ru: text.ru.handSections }} /></button>}
+    {/* 2026-11-29: the switch ends the row, so the picker and Sections leaving with All Hands cannot pull it from under the pointer. */}
+    {activeHand && <label className="hand-all-toggle" title={t.showAllTitle}>
       <input type="checkbox" role="switch" checked={showAllHands} onChange={event => toggleAllHands(event.target.checked)} aria-label={t.allHands} />
       <span className="hand-all-track" aria-hidden="true"><span className="hand-all-thumb" /></span>
       <ReservedText values={{ en: text.en.allHands, ru: text.ru.allHands }} />
-    </label>
-    <label className="hand-member-picker"><span className="visually-hidden">{t.whoseHand}</span>
-      <select className="control-field" value={selectedMember} onChange={event => selectMember(event.target.value)} aria-label={t.whoseHand} title={activeHand?.member.label}>{hands.map(({ member }) => <option key={member.id} value={member.id}>{member.label}</option>)}</select>
-    </label>
+    </label>}
     </div>
     {!showAllHands && activeHand?.member.kind === 'agent' && <div className="hand-agent-hint"><AgentQueueHint assignment="hand" /></div>}
-    {showAllHands && writable && <p className="hand-overview-hint">{t.overviewHint}</p>}
+    {showAllHands && activeHand && writable && <p className="hand-overview-hint">{t.overviewHint}</p>}
   </header>;
-  const panelBody = showAllHands
+  const showOverviewSlots = showAllHands && activeTab !== 'team' && Boolean(activeHand);
+  const panelBody = showOverviewSlots
     ? <div className="hand-all-list">
       {orderedHands.map(hand => {
         const { queuedCards } = splitHand(hand.cards);
@@ -524,21 +585,25 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
         </section>;
       })}
     </div>
-    : activeHand && <HandSlots key={activeHand.member.id} hand={activeHand} tile={tile} canReorder={canReorder} reserveActions={writable} onOpenCard={onOpenCard}
+    : !showAllHands && activeHand && <HandSlots key={activeHand.member.id} hand={activeHand} tile={tile} canReorder={canReorder} reserveActions={writable} onOpenCard={onOpenCard}
       onRemove={canReorder ? removeHandCard : undefined} emptyGuide={<div className="hand-empty-guide"><p>{writable ? t.emptyHand : t.emptyHandReadOnly}</p>{writable && <a className="control" href={`/?view=deck&catalogSource=${encodeURIComponent(snapshot.source)}&scope=all&handMember=${encodeURIComponent(selectedMember)}`}>{t.chooseCards}</a>}</div>} />;
+  const boardPanel = <section className="hand-panel glass-panel" aria-label={handTitle}><div className="hand-panel-body">{panelBody}</div></section>;
 
-  return <section ref={viewRef} className="hand-view page-light">
+  return <section ref={viewRef} className="hand-view page-light page-frame">
     {error && <div className="hand-error error-banner" role="alert"><span>{error}</span><Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void refresh()}>{t.refreshData}</Button></div>}
     {!catalog && !error && <LoadingState message={t.loading} />}
     {/* 2026-11-10: the no-members state is a large empty area, so it gets the team scene; the Members action exists only
         where members can be added (writable). */}
     {catalog && !hands.length && <div className="glass-panel"><EmptyState variant="first-run" art="team" title={t.noMembersTitle} message={writable ? t.noMembersDescription : t.noMembersReadOnly} action={writable ? { label: t.openMembers, onClick: onOpenMembers } : undefined} /></div>}
-    {catalog && hands.length > 0 && <>
-      {panelHeader}
+    {catalog && hands.length > 0 && panelHeader}
+    {catalog && activeHand && <>
+      {!showAllHands && <HandBoard key={activeHand.member.id} hand={activeHand} canReorder={canReorder} decksById={decksById} lookups={lookups!} projectTags={catalog.projectTags} onOpenCard={onOpenCard} onRemove={canReorder ? removeHandCard : undefined} onReorder={reorderHand}>{boardPanel}</HandBoard>}
+      {showOverviewSlots && boardPanel}
+      <div className={'hand-planning' + (activeTab === 'due' ? ' has-due-scope' : '')}>
       <div className="hand-tabs control-tabs">
         <div className="hand-tab-list" role="tablist" aria-label={t.handSections} onKeyDown={navigateTabs}>
-          {dueTabVisible && <button type="button" role="tab" id="hand-tab-due" aria-controls="hand-tab-panel" tabIndex={activeTab === 'due' ? 0 : -1} aria-selected={activeTab === 'due'} aria-label={t.tabWithCount(dueTabLabel, dueCount)} className={`hand-tab control-tab${activeTab === 'due' ? ' is-active' : ''}`} onClick={() => selectTab('due')}>
-            <span className={`hand-tab-count page-number${dueBadge?.bucket ? ` is-due-${dueBadge.bucket}` : ''}`} aria-hidden="true">{dueCount.toLocaleString(locale())}</span><ReservedText values={{ en: ownHand ? text.en.yourDueCards : text.en.dueCards, ru: ownHand ? text.ru.yourDueCards : text.ru.dueCards }} />
+          {dueTabVisible && <button type="button" role="tab" id="hand-tab-due" aria-controls="hand-tab-panel" tabIndex={activeTab === 'due' ? 0 : -1} aria-selected={activeTab === 'due'} aria-label={t.tabWithCount(dueTitle, dueCount)} className={`hand-tab control-tab${activeTab === 'due' ? ' is-active' : ''}`} onClick={() => selectTab('due')}>
+            <span className={`hand-tab-count page-number${dueBadge?.bucket ? ` is-due-${dueBadge.bucket}` : ''}`} aria-hidden="true">{dueCount.toLocaleString(locale())}</span><ReservedText values={{ en: text.en[dueTabKey], ru: text.ru[dueTabKey] }} />
           </button>}
           {runsTabVisible && <button type="button" role="tab" id="hand-tab-runs" aria-controls="hand-tab-panel" tabIndex={activeTab === 'runs' ? 0 : -1} aria-selected={activeTab === 'runs'} aria-label={t.tabWithCount(runsTabLabel, runsOwnedCardCount)} className={`hand-tab control-tab${activeTab === 'runs' ? ' is-active' : ''}`} onClick={() => selectTab('runs')}>
             <span className="hand-tab-count page-number" aria-hidden="true">{runsOwnedCardCount.toLocaleString(locale())}</span><ReservedText values={{ en: ownHand ? text.en.yourRuns : text.en.runs, ru: ownHand ? text.ru.yourRuns : text.ru.runs }} />
@@ -553,25 +618,11 @@ export function Hand({ snapshot, refreshKey, onOpenCard: openCard, onOpenMembers
             <Users size={20} aria-hidden="true" /><ReservedText values={{ en: text.en.teamHands, ru: text.ru.teamHands }} />
           </button>
         </div>
-        {activeTab === 'due' && <button type="button" className="hand-show-all control" aria-pressed={showAllDue} onClick={() => setShowAllDue(enabled => !enabled)}><ReservedText values={{ en: text.en.showAll, ru: text.ru.showAll }} /></button>}
       </div>
-      {!showAllHands && activeHand
-        ? <HandBoard hand={activeHand} canReorder={canReorder} decksById={decksById} lookups={lookups!} projectTags={catalog.projectTags} onOpenCard={onOpenCard} onRemove={canReorder ? removeHandCard : undefined} onDragEnd={event => void finishHandDrag(event)}>
-          <section className="hand-panel glass-panel" aria-label={handTitle}>
-            <div className="hand-panel-body">
-              {panelBody}
-            </div>
-          </section>
-        </HandBoard>
-        : <section className="hand-panel glass-panel" aria-label={handTitle}>
-            <div className="hand-panel-body">
-              {panelBody}
-            </div>
-          </section>}
       {renderTabPanel()}
-      {requestedMember && !memberFromLinkIsValid && <p className="hand-empty" role="status">{t.invalidMember}</p>}
+      </div>
     </>}
-    {quickSettings && catalog && <CardQuickSettings card={quickSettings.card} catalog={catalog} source={snapshot.source} projectName={snapshot.projectName}
+    {quickSettings && catalog && activeHand && <CardQuickSettings card={quickSettings.card} catalog={catalog} source={snapshot.source} projectName={snapshot.projectName}
       tab={quickSettings.tab} onTabChange={tab => setQuickSettings(current => current && { ...current, tab })} anchor={quickSettings.anchor}
       disabled={!writable || pending} onEdit={edit} onClose={() => setQuickSettings(null)} />}
     <ShortcutsHelp screens={handShortcutScreens} writable={writable} />
@@ -597,7 +648,7 @@ function DoneSlot({ doneCards, lastWeek, expanded, controls, onToggle }: { doneC
 }
 
 /** A single hand shares one drag zone across slots and queue; the panel is passed as children. */
-function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCard, onRemove, onDragEnd, children }: {
+function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCard, onRemove, onReorder, children }: {
   hand: CatalogHand;
   canReorder: boolean;
   decksById: Map<string, CatalogDeck>;
@@ -605,12 +656,13 @@ function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCa
   projectTags?: readonly ProjectTag[];
   onOpenCard: (id: string) => void;
   onRemove?: (card: CatalogCard) => void;
-  onDragEnd: (event: DragEndEvent) => void;
+  onReorder: (cardId: string, targetId: string) => Promise<boolean>;
   children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, handPointerOptions), useSensor(KeyboardSensor, handKeyboardOptions));
   const t = useText(text);
   const collisions = useMemo(createHandCollisions, []);
+  useEffect(() => () => collisions.reset(), [collisions]);
   const motion = useMemo(() => {
     if (typeof getComputedStyle !== 'function') return null;
     return readMotionTokens('--motion-material');
@@ -620,6 +672,34 @@ function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCa
   const cardName = (id: string | number) => hand.cards.find(card => card.id === id)?.title ?? t.card;
   const [drag, setDrag] = useState<{ preview: CardDragPreview | null; queueTitle: string | null } | null>(null);
   const [dropAnimation, setDropAnimation] = useState<typeof motion>(null);
+  const [picker, setPicker] = useState<{ card: CatalogCard; anchor: HTMLButtonElement } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const openPositions = useCallback((card: CatalogCard, anchor: HTMLButtonElement) => {
+    setPicker(current => current?.anchor === anchor ? null : { card, anchor });
+  }, []);
+  useEffect(() => {
+    if (picker && (!canReorder || !picker.anchor.isConnected)) setPicker(null);
+  }, [picker, canReorder, openIds]);
+  async function choosePosition(targetId: string) {
+    if (!picker) return;
+    const { card, anchor } = picker;
+    const board = anchor.closest('.hand-board');
+    setPicker(null);
+    if (card.id === targetId) return;
+    const saved = await onReorder(card.id, targetId);
+    if (!board?.isConnected) return;
+    if (saved) setAnnouncement(t.dragEnd(card.title, openIds.indexOf(targetId) + 1));
+    focusMovedHandle(board, card.id, anchor);
+  }
+  // 2026-12-07: a keyboard move ends on the moved card's grip, so Space lifts it again. dnd-kit's own restore fell to
+  // the first focusable element of the re-rendered slot (its tag pie), so it is turned off below.
+  function finishKeyboardMove(event: { active: { id: string | number }; activatorEvent: Event | null }, saving?: Promise<boolean>) {
+    if (event.activatorEvent?.type !== 'keydown') return;
+    const opener = event.activatorEvent.target instanceof HTMLElement ? event.activatorEvent.target : null;
+    const board = opener?.closest('.hand-board');
+    focusMovedHandle(board, String(event.active.id), opener);
+    void saving?.then(() => focusMovedHandle(board, String(event.active.id), opener));
+  }
   const dragging = drag !== null;
   const overlayActive = Boolean(drag?.preview || drag?.queueTitle);
   const transfer = useMemo(() => ({ available: false, enabled: false, active: dragging, canDrag: () => false }), [dragging]);
@@ -628,20 +708,22 @@ function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCa
     resetKey: JSON.stringify([hand.member.id, openIds.slice(0, HAND_SLOT_COUNT).sort()]), dragging, settleDrag: true });
   return <DndContext sensors={sensors} collisionDetection={collisions.detect}
     onDragStart={({ active, activatorEvent }) => {
-      collisions.reset();
+      collisions.begin();
+      setPicker(null);
       // Keyboard coordinates need the full row geometry; only pointer drags use the compact preview.
       const queueTitle = active.data.current?.surface === 'hand-queue' && activatorEvent.type !== 'keydown' ? cardName(active.id) : null;
       const preview = captureCardDragPreview({ active, activatorEvent }, '.hand-slot');
       setDropAnimation(preview && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? motion : null);
       setDrag({ preview, queueTitle });
     }}
-    onDragCancel={() => { collisions.reset(); setDrag(null); }} onDragEnd={event => {
+    onDragCancel={event => { collisions.reset(); setDrag(null); finishKeyboardMove(event); }} onDragEnd={event => {
       collisions.reset();
       if (event.active.data.current?.surface !== event.over?.data.current?.surface) setDropAnimation(null);
       setDrag(null);
-      onDragEnd(event);
+      finishKeyboardMove(event, event.over ? onReorder(String(event.active.id), String(event.over.id)) : undefined);
     }} accessibility={{
-    screenReaderInstructions: { draggable: t.dragInstructions(formatShortcut({ key: 'Space' }).name, formatShortcut({ key: 'ArrowKeys' }).name, formatShortcut({ key: 'Escape' }).name) },
+    restoreFocus: false,
+    screenReaderInstructions: { draggable: t.dragInstructions(formatShortcut({ key: 'Enter' }).name, formatShortcut({ key: 'Space' }).name, formatShortcut({ key: 'ArrowKeys' }).name, formatShortcut({ key: 'Escape' }).name) },
     announcements: {
       onDragStart: ({ active }) => t.dragStart(cardName(active.id)),
       onDragOver: ({ active, over }) => over ? t.dragOver(cardName(active.id), openIds.indexOf(String(over.id)) + 1, openIds.length) : t.outsideHand,
@@ -649,7 +731,7 @@ function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCa
       onDragCancel: () => t.dragCancelled,
     },
   }}>
-    <CardTransferContext.Provider value={transfer}><HandMotionContext.Provider value={motion}>
+    <CardTransferContext.Provider value={transfer}><HandMotionContext.Provider value={motion}><HandPositionContext.Provider value={openPositions}>
       <div ref={layoutMotion} className={'hand-board' + (dragging ? ' is-card-transfer-active' : '') + (overlayActive ? ' has-hand-drag-overlay' : '')}>
         <SortableContext items={openIds} strategy={handSorting}>
           {children}
@@ -660,8 +742,22 @@ function HandBoard({ hand, canReorder, decksById, lookups, projectTags, onOpenCa
         {drag?.preview && <CardDragFace preview={drag.preview} count={1} />}
         {drag?.queueTitle && <div className="card-transfer-overlay" aria-hidden="true"><GripVertical size={14} /><strong>{drag.queueTitle}</strong></div>}
       </DragOverlay>
-    </HandMotionContext.Provider></CardTransferContext.Provider>
+      <span role="status" className="visually-hidden">{announcement}</span>
+      {picker && canReorder && openIds.includes(picker.card.id) && <QuickSettingsPopover anchor={picker.anchor} onClose={() => setPicker(null)}>
+        <QuickSettingsList titleAs={DialogTitle} title={t.positionFor(picker.card.title)} heading={t.choosePosition(picker.card.title)} current={picker.card.id} disabled={false}
+          choices={openCards.map((card, i) => ({ key: card.id, label: i < HAND_SLOT_COUNT ? t.slotPosition(i + 1) : t.queuePosition(i - HAND_SLOT_COUNT + 1), detail: <span className="hand-position-card" title={card.title}>{card.title}</span>, search: card.title }))}
+          onChoose={id => void choosePosition(id)} />
+      </QuickSettingsPopover>}
+    </HandPositionContext.Provider></HandMotionContext.Provider></CardTransferContext.Provider>
   </DndContext>;
+}
+
+/** Crossing the seventh slot replaces the grip that started a move; focus follows the card unless the user has moved on. */
+function focusMovedHandle(board: Element | null | undefined, cardId: string, opener: Element | null) {
+  requestAnimationFrame(() => {
+    if (!board?.isConnected || (document.activeElement !== document.body && document.activeElement !== opener)) return;
+    moveFocus(board.querySelector<HTMLElement>(`[data-hand-card="${CSS.escape(cardId)}"] :is(.hand-slot-handle, .hand-queue-handle)`));
+  });
 }
 
 /** The Done pile and seven numbered slots share a layout in single-hand and All Hands views. */
@@ -682,10 +778,20 @@ function HandSlots({ hand, tile, canReorder, reserveActions = false, onOpenCard,
     })}
     </div>
     <div id={listId} className="hand-done-list" hidden={!expanded}>
+      {/* 2026-11-28: the pile's week summary is one cheap line that belongs to the pile itself; only the card list waits for expansion. */}
       <p>{t.doneLastWeek(lastWeek.count, lastWeek.effort)}</p>
-      {hand.doneCards.length ? <ul>{hand.doneCards.map(card => <li key={card.id}><button type="button" className="hand-queue-open" onClick={() => onOpenCard(card.id)}>{card.title}</button></li>)}</ul> : <EmptyState message={t.noDoneCards} />}
+      {expanded && (hand.doneCards.length ? <ul>{hand.doneCards.map(card => <li key={card.id}><button type="button" className="hand-queue-open" onClick={() => onOpenCard(card.id)}>{card.title}</button></li>)}</ul> : <EmptyState compact message={t.noDoneCards} />)}
     </div>
   </>;
+}
+
+function HandMoveHandle({ card, sortable, className }: { card: CatalogCard; sortable: ReturnType<typeof useSortable>; className: string }) {
+  const openPositions = useContext(HandPositionContext);
+  const t = useText(text);
+  return <button type="button" className={className} ref={sortable.setActivatorNodeRef} {...sortable.attributes} {...sortable.listeners}
+    aria-label={t.moveInHand(card.title)} aria-haspopup="dialog" title={t.reorderTitle}
+    onPointerDown={event => { event.stopPropagation(); sortable.listeners?.onPointerDown?.(event); }}
+    onClick={event => openPositions?.(card, event.currentTarget)}><GripVertical size={14} aria-hidden="true" /></button>;
 }
 
 /** The whole occupied slot is draggable; a click without movement opens the card. */
@@ -704,10 +810,12 @@ function HandSlotTile({ card, tile, canReorder, onRemove }: { card: CatalogCard;
     sortable.listeners?.onPointerDown?.(event);
   }
   return <div ref={sortable.setNodeRef} data-hand-card={card.id} className={'hand-slot is-filled' + (sortable.isDragging ? ' is-drag-source' : '')}
+    data-hand-insert={sortable.isOver && sortable.active?.data.current?.surface === 'hand-queue' ? 'before' : undefined}
     style={{ transform, transition: sortable.transition }} onPointerDown={startPointerDrag}>
-    {face}
-    {canReorder && <button type="button" ref={sortable.setActivatorNodeRef} className="hand-slot-handle" {...sortable.attributes}
-      {...sortable.listeners} onPointerDown={event => { event.stopPropagation(); sortable.listeners?.onPointerDown?.(event); }} aria-label={t.moveInHand(card.title)} title={t.reorderTitle}><GripVertical size={14} aria-hidden="true" /></button>}
+    {/* 2026-11-28: while the board opens, each face lays out in its own frame; seven faces at once were the
+        longest frame of a cold start on the Hand. The slot itself keeps its size, so nothing moves. */}
+    <InitialScreenPart>{face}</InitialScreenPart>
+    {canReorder && <HandMoveHandle card={card} sortable={sortable} className="hand-slot-handle" />}
     {onRemove && <button type="button" className="hand-slot-remove" aria-label={t.removeCard(card.title)} title={t.removeCard(card.title)} onClick={() => onRemove(card)}><X size={14} aria-hidden="true" /></button>}
   </div>;
 }
@@ -745,16 +853,22 @@ function HandQueueRow({ card, deckTitle, lookups, projectTags, canReorder, onOpe
   const sortable = useSortable({ id: card.id, disabled: !canReorder, transition, data: { surface: 'hand-queue' } });
   const t = useText(text);
   const transform = sortable.transform ? `translate3d(${sortable.transform.x}px, ${sortable.transform.y}px, 0)` : undefined;
-  return <li ref={sortable.setNodeRef} data-hand-card={card.id} className={sortable.isDragging ? 'is-drag-source' : undefined} style={{ transform, transition: sortable.transition }}>
-    {canReorder && <button type="button" ref={sortable.setActivatorNodeRef} className="hand-queue-handle" {...sortable.attributes} {...sortable.listeners}
-      aria-label={t.moveInHand(card.title)} title={t.reorderTitle}><GripVertical size={14} /></button>}
-    <div className="hand-queue-content">
-      <button type="button" className="hand-queue-open" onClick={onOpen}><span className="hand-queue-title" title={card.title}>{card.title}</span><CardMetrics card={card} lookups={lookups} /><small title={deckTitle}>{deckTitle}</small></button>
-      {(card.tags?.length ?? 0) > 0 && <div className="hand-queue-tags"><CardTags tags={card.tags} definitions={projectTags} compact maxVisible={2} /></div>}
-    </div>
+  return <li ref={sortable.setNodeRef} data-hand-card={card.id} className={sortable.isDragging ? 'is-drag-source' : undefined}
+    data-hand-insert={sortable.isOver && sortable.active && sortable.active.data.current?.surface !== 'hand-queue' ? 'after' : undefined} style={{ transform, transition: sortable.transition }}>
+    {canReorder && <HandMoveHandle card={card} sortable={sortable} className="hand-queue-handle" />}
+    <QueueCard card={card} deckTitle={deckTitle} lookups={lookups} projectTags={projectTags} onOpen={onOpen} />
     {onRemove && <button type="button" className="hand-queue-remove" aria-label={t.removeCard(card.title)} title={t.removeCard(card.title)} onClick={onRemove}><X size={14} aria-hidden="true" /></button>}
   </li>;
 }
+
+const QueueCard = memo(function QueueCard({ card, deckTitle, lookups, projectTags, onOpen }: {
+  card: CatalogCard; deckTitle: string; lookups: CatalogLookups; projectTags?: readonly ProjectTag[]; onOpen: () => void;
+}) {
+  return <div className="hand-queue-content">
+      <button type="button" className="hand-queue-open" onClick={onOpen}><span className="hand-queue-title" title={card.title}>{card.title}</span><CardMetrics card={card} lookups={lookups} /><small title={deckTitle}>{deckTitle}</small></button>
+      {(card.tags?.length ?? 0) > 0 && <div className="hand-queue-tags"><CardTags tags={card.tags} definitions={projectTags} compact maxVisible={2} /></div>}
+    </div>;
+});
 
 /* ——— Planning sections: Your due cards, Your Runs, Pinned Milestone ——— */
 
@@ -794,17 +908,17 @@ function HandSectionRow({ card, deckTitle, lookups, dueBucket, owner, members, p
       <span className="hand-row-title" title={card.title}>{card.title}</span>
       <CardMetrics card={card} lookups={lookups} />
       <CardTags tags={card.tags} definitions={projectTags} compact />
-      {card.dueDate && <small className={'hand-row-due' + (dueBucket ? ` is-due-${dueBucket}` : '')}>{formatPlanningDate(card.dueDate, lang)}</small>}
+      {/* 2026-12-07: the date is written differently in each language; the deck name after it keeps its place. */}
+      {card.dueDate && <small className={'hand-row-due' + (dueBucket ? ` is-due-${dueBucket}` : '')}><ReservedText lang={lang} values={{ en: formatPlanningDate(card.dueDate, 'en'), ru: formatPlanningDate(card.dueDate, 'ru') }} /></small>}
       <small title={deckTitle}>{deckTitle}</small>
     </button>
-    {handControls && <Button type="button" variant="ghost" size="sm" className="hand-membership-action" disabled={handControls.disabled} onClick={() => handControls.onToggle(card)}>{inHand ? t.removeFromHand : t.addToHand}</Button>}
+    {handControls && <Button type="button" variant="ghost" size="sm" className="hand-membership-action" aria-label={inHand ? t.removeCard(card.title) : t.addCard(card.title)} disabled={handControls.disabled} onClick={() => handControls.onToggle(card)}>{inHand ? t.removeFromHand : t.addToHand}</Button>}
   </li>;
 }
 
 /** Your due cards has up to three groups: Due now, Due soon and Due later; Show all includes the whole team. */
 function HandDueSection({ split, title, showAll, decksById, members, lookups, projectTags, onOpenCard }: {
   split: DueCardsSplit;
-  /** The tab name: "Your due cards" for the acting member, a neutral name for another member's Hand. */
   title: string;
   showAll: boolean;
   decksById: Map<string, CatalogDeck>;
@@ -819,8 +933,9 @@ function HandDueSection({ split, title, showAll, decksById, members, lookups, pr
     { key: 'soon', label: t.dueSoon },
     { key: 'later', label: t.dueLater },
   ];
-  return <section className="hand-section glass-panel" aria-label={title}>
-    {dueBadgeOf(split).count === 0 && <EmptyState message={t.noDueCards} />}
+  return <section className="hand-section glass-panel" aria-labelledby="hand-due-title">
+    <h2 className="panel-title" id="hand-due-title">{title}</h2>
+    {dueBadgeOf(split).count === 0 && <EmptyState compact message={t.noDueCards} />}
     {groups.map(group => split[group.key].length > 0 && (
       <div className="hand-group" key={group.key}>
         <h3 className={`hand-group-title is-due-${group.key}`}>{group.label}</h3>
@@ -855,7 +970,7 @@ function HandRunBlock({ run, cards, decksById, lookups, projectTags, onOpenTimel
       <span className="hand-run-dates">{formatPlanningDate(run.start, lang)} — {formatPlanningDate(run.end, lang)}</span>
       <span className="hand-run-workload">{t.runWorkload(workload.effort, workload.unestimated, remaining)}</span>
     </header>
-    {cards.length === 0 && <EmptyState message={t.noOwnedRun} />}
+    {cards.length === 0 && <EmptyState compact message={t.noOwnedRun} />}
     {groupCardsByStateFlow(cards).map(group => (
       <div className="hand-group" key={group.key}>
         <h4 className="hand-group-title">{stateGroupLabel(group.key, lang)}</h4>
@@ -917,6 +1032,6 @@ function HandMilestoneSection({ milestone, cards, decksById, lookups, projectTag
         </ul>
       </div>
     ))}
-    {cards.length === 0 && <EmptyState message={t.noOwnedMilestone} />}
+    {cards.length === 0 && <EmptyState compact message={t.noOwnedMilestone} />}
   </section>;
 }

@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { primaryModifierPressed } from '../shortcut-format.ts';
+import { effortDecimal, readEffort } from '../card-effort.ts';
 import { SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { deckAcceptsCard, newCardDeckId, type CardKind, type CardPriority, type CatalogDeck, type CatalogView } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { readNewCardDraft, removeNewCardDraft, writeNewCardDraft, type NewCardDraft } from '../card-drafts.ts';
-import { useScrollportFitHeight } from '../scrollport-fit.ts';
+import { fitSelf, useScrollportFitHeight } from '../scrollport-fit.ts';
 import { MemberOptions } from './JourneyPanel.tsx';
 import { CardEditForm, splitDraft } from './CardEditForm.tsx';
 import { Switch } from './CardOrdering.tsx';
@@ -25,7 +26,7 @@ import '../card-composer.css';
 const text = defineText({
   restored: 'Your unsaved card is back.',
   discardDraft: 'Discard draft',
-  sandboxOnly: 'Cards can only be created in sandbox.',
+  sandboxOnly: 'Cards can be created in the test copy.',
   titleRequired: 'Enter the card title on the first line.',
   tooLong: 'The title is limited to 1000 characters, the content to 200000 characters.',
   landsInInbox: (deck: string) => `→ Inbox: ${deck}`,
@@ -36,14 +37,15 @@ const text = defineText({
   invalidParent: 'Choose an active Hero or Doc Card without a parent or Journey, or leave the field empty.',
   nestedFamily: 'The card has its own Sub Cards: nested families are unavailable.',
   ownerUnavailable: 'Owner is no longer available. Choose another member or Unassigned.',
-  invalidEffort: 'Effort must be a non-negative number.',
-  notConfirmed: 'Creation not confirmed. The draft and ID are preserved; check the catalog message and try again.',
+  invalidEffort: 'Enter a non-negative number, for example 1.5.',
+  backToText: 'Back to text', save: 'Save', titleExample: 'First line: card title. Following lines: description.',
+  notConfirmed: 'Creation not confirmed. The draft and ID are preserved; see the error message in Decks and try again.',
   closeNew: 'Close New Card',
   newCardPanel: 'New Card',
   propertiesButton: 'Properties',
   close: 'Close',
   content: 'New card text',
-  writeSandbox: 'Writing is only available in sandbox.',
+  writeSandbox: 'Writing is available in the test copy.',
   properties: 'New card Properties',
   subCardKind: 'A Sub Card can be a Task or Doc. The parent link is preserved.',
   mixedKind: 'This deck accepts Task, Hero and Doc.',
@@ -70,7 +72,7 @@ const text = defineText({
 }, {
   restored: 'Несохранённая карточка вернулась.',
   discardDraft: 'Отбросить черновик',
-  sandboxOnly: 'Создание карточек доступно только в sandbox.',
+  sandboxOnly: 'Карточки можно создавать в тестовой копии.',
   titleRequired: 'Введите название карточки первой строкой.',
   tooLong: 'Название ограничено 1000 знаками, содержимое — 200000 знаками.',
   landsInInbox: (deck: string) => `→ Inbox: ${deck}`,
@@ -81,14 +83,15 @@ const text = defineText({
   invalidParent: 'Выберите активную Hero или Doc Card без родителя и Journey либо оставьте поле пустым.',
   nestedFamily: 'У карточки есть собственные Sub Cards: вложенные семьи недоступны.',
   ownerUnavailable: 'Исполнитель больше недоступен. Выберите другого участника или «Без исполнителя».',
-  invalidEffort: 'Оценка должна быть неотрицательным числом.',
-  notConfirmed: 'Создание не подтверждено. Черновик и ID сохранены; проверьте сообщение каталога и повторите.',
+  invalidEffort: 'Введите неотрицательное число, например 1,5.',
+  backToText: 'К тексту', save: 'Сохранить', titleExample: 'Первая строка — название карточки, следующие — описание.',
+  notConfirmed: 'Создание не подтверждено. Черновик и ID сохранены; прочитайте сообщение об ошибке в Decks и повторите.',
   closeNew: 'Закрыть новую карточку',
   newCardPanel: 'Новая карточка',
   propertiesButton: 'Свойства',
   close: 'Закрыть',
   content: 'Текст новой карточки',
-  writeSandbox: 'Запись доступна только в sandbox.',
+  writeSandbox: 'Запись доступна в тестовой копии.',
   properties: 'Свойства новой карточки',
   subCardKind: 'Sub Card может быть Task или Doc. Родительская связь сохранится.',
   mixedKind: 'Эта колода принимает Task, Hero и Doc.',
@@ -121,7 +124,6 @@ function defaultCardKind(deck: CatalogDeck | undefined): CardKind {
 }
 
 // The composer panel itself is the measured element (2026-11-04); the shared hook lives in scrollport-fit.ts.
-const fitSelf = (element: HTMLElement) => element;
 function useComposerViewport() {
   return useScrollportFitHeight(fitSelf, '--composer-height');
 }
@@ -191,7 +193,7 @@ export function CardComposer({ catalog, snapshot, initialDeckId, initialParentId
     [catalog.decks, parentId]);
   const parentCards = useMemo(() => catalog.cards.filter(card => (card.kind === 'hero' || card.kind === 'doc')
     && card.id !== draftId && !card.parentId && !card.journey && !card.archived && !card.deleted), [catalog.cards, draftId]);
-  const effortNumber = effort.trim() ? Number(effort) : null;
+  const effortNumber = readEffort(effort, effortDecimal(lang));
   const effortValid = effortNumber === null || (Number.isFinite(effortNumber) && effortNumber >= 0);
   const canWrite = snapshot.source === 'sandbox' && snapshot.writable;
   const busy = pending || saving;
@@ -356,7 +358,7 @@ export function CardComposer({ catalog, snapshot, initialDeckId, initialParentId
           <CardEditForm key={draftId} draft={draft} onDraftChange={value => { setDraft(value); setError(''); }} catalog={catalog} source={snapshot.source}
             path={'cards/' + draftId.slice(5) + '.md'} writable={canWrite} busy={busy} saving={saving} blocked={!effortValid}
             notice={error || (canWrite ? '' : t.writeSandbox)} cancelButton={false}
-            onSave={() => void save()} onCancel={requestClose} />
+            onSave={() => void save()} onCancel={requestClose}><p className="card-composer-kind-context">{t.titleExample}</p></CardEditForm>
           <div className="card-composer-again"><Switch label={t.createAnother} checked={createAnother} disabled={busy} onChange={setCreateAnother} /></div>
         </section>
         <section id={draftId + '-properties'} className="card-composer-panel card-composer-settings" hidden={panel !== 'properties'} aria-label={t.properties}>
@@ -372,6 +374,7 @@ export function CardComposer({ catalog, snapshot, initialDeckId, initialParentId
             {!effortValid && <p className="card-composer-field-error" role="alert">{t.invalidEffort}</p>}
             {catalog.tracks.length > 0 && <fieldset className="card-composer-tracks"><legend>{t.tracks}</legend>{catalog.tracks.map(track => <label key={track.id}><input type="checkbox" checked={trackIds.includes(track.id)} onChange={event => setTrackIds(previous => event.target.checked ? [...previous, track.id] : previous.filter(id => id !== track.id))} /><span>{track.title}</span></label>)}</fieldset>}
           </fieldset>
+          <div className="card-composer-settings-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setPanel('content')}>{t.backToText}</Button><Button type="button" disabled={busy || !canWrite || !effortValid || !splitDraft(draft).title} onClick={() => void save()}>{t.save}</Button></div>
         </section>
         <footer className="card-preview-material-band card-composer-band">
           <Button type="button" variant="ghost" size="sm" className="card-preview-property-shortcut" disabled={busy} aria-label={t.effortLabel(effort || t.notSet)} title={t.editEffort} onClick={() => toggleProperties('effort')}><span>{t.effort}</span><EffortIcon size={19} /><strong>{effort || '—'}</strong></Button>

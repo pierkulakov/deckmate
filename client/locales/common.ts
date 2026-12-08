@@ -10,7 +10,7 @@ const states = defineText({
   started: 'Started',
   review: 'Review',
   done: 'Done',
-  'wont-do': "Won't do",
+  'wont-do': "Won’t do",
 }, {
   inbox: 'Входящие',
   'not-started': 'Не начата',

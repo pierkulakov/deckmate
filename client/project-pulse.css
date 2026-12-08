@@ -1,9 +1,9 @@
 /* 2026-11-10: one flat bar shares the space panels' crisp edge, leaving depth to the covers. Five segments keep their
    seams and baseline; the first segment starts at the panels' left edge. */
-.project-pulse { --pulse-value-size: 30px; --pulse-segment-height: calc(var(--space-10) * 3); --pulse-summary-height: var(--space-10); min-width: 0; max-width: 100%; margin: 0 0 var(--space-4); border-radius: var(--glass-radius); background: var(--glass-face); box-shadow: var(--glass-rim), var(--glass-lift); color: var(--ink); font-family: var(--font-sans); overflow: hidden; }
+.project-pulse { --pulse-value-size: 30px; --pulse-segment-height: calc(var(--space-10) * 3 + var(--space-6)); --pulse-summary-height: var(--space-10); min-width: 0; max-width: 100%; margin: 0 0 var(--space-4); border-radius: var(--glass-radius); background: var(--glass-face); box-shadow: var(--glass-rim), var(--glass-lift); color: var(--ink); font-family: var(--font-sans); overflow: hidden; }
 .project-pulse { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1.45fr) minmax(0, 1fr); }
 .project-pulse-summary, .project-pulse-details { display: contents; }
-.project-pulse-segment { min-width: 0; height: var(--pulse-segment-height); padding: var(--space-3) var(--space-4) var(--space-3) var(--shelf-inset, var(--space-4)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); border: 0; border-radius: 0; background: transparent; color: var(--ink); text-align: start; }
+.project-pulse-segment { min-width: 0; min-height: var(--pulse-segment-height); padding: var(--space-3) var(--space-4) var(--space-3) var(--shelf-inset, var(--space-4)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); border: 0; border-radius: 0; background: transparent; color: var(--ink); text-align: start; }
 .project-pulse-segment:where(:not(.project-pulse-without-deck)) { border-inline-end: 1px solid var(--glass-seam); }
 .project-pulse-toggle { display: none; }
 button.project-pulse-segment { width: 100%; border-radius: var(--control-radius); cursor: pointer; }
@@ -14,6 +14,9 @@ button.project-pulse-segment:focus-visible { position: relative; z-index: 1; }
 .project-pulse-value { max-width: 100%; display: flex; align-items: baseline; gap: var(--space-2); color: var(--ink); font: 500 var(--pulse-value-size)/1.1 'Geist Mono', monospace; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .project-pulse-value small { min-width: 0; color: var(--muted); font: 400 var(--text-help-size)/var(--text-help-leading) var(--font-sans); font-variant-numeric: normal; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-pulse-detail { min-height: var(--space-6); margin-top: auto; display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
+/* 2026-11-26: a detail that ends its segment is that segment's action: it keeps the 24px reserve but centres in its lower
+   16px, on the line of the other segments' actions. */
+.project-pulse-detail:last-child { padding-top: var(--space-2); }
 .project-pulse-owners { min-height: var(--space-6); max-width: 100%; overflow: hidden; margin: auto 0 0; padding: 0; display: flex; align-items: center; }
 .project-pulse-owner { position: relative; display: flex; flex: 0 0 auto; }
 .project-pulse-owner + .project-pulse-owner { margin-inline-start: -6px; }
@@ -37,14 +40,38 @@ button.project-pulse-segment:focus-visible { position: relative; z-index: 1; }
 .project-pulse-retry:active:not(:disabled) { transform: translateY(1px); }
 .project-pulse-refresh-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; }
 .project-pulse-refresh-error p { flex: 1; min-width: 0; margin: 0; color: var(--danger); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
-.project-pulse > .project-pulse-refresh-error { grid-column: 1 / -1; padding: var(--space-2) var(--shelf-inset, var(--space-4)); border-top: 1px solid var(--glass-seam); }
+.project-pulse-message { display: block; padding: var(--space-3) var(--shelf-inset, var(--space-4)); color: var(--muted); font-size: var(--text-ui-size); }
+/* 2026-11-29: the strip is one row of segments. The Run names itself in its segment, and a failed refresh over shown
+   numbers lies over the strip's lower edge instead of adding a row, so the strip keeps its height when the message comes
+   or goes and never shows an empty band under the segments. Long server messages scroll inside the message. */
+.project-pulse { --pulse-foot-height: max(31px, calc(2 * var(--space-2) + var(--text-help-leading) + 1px)); }
+.project-pulse-grid { position: relative; }
+.project-pulse-grid > .project-pulse-refresh-error { position: absolute; inset: auto 0 0; z-index: 2; min-block-size: var(--pulse-foot-height); padding: 0 var(--shelf-inset, var(--space-4)); border-top: 1px solid var(--glass-seam); border-radius: 0 0 var(--glass-radius) var(--glass-radius); background: var(--pulse-face); }
+.project-pulse-message { display: flex; align-items: center; }
+.project-pulse-refresh-error { max-block-size: var(--pulse-foot-height); overflow: auto; }
+@media (min-width: 981px) {
+  .project-pulse { grid-template-rows: var(--pulse-segment-height); min-block-size: var(--pulse-segment-height); }
+  .project-pulse:has(.project-pulse-expanded-data[open]) { grid-template-rows: auto; }
+}
+.project-pulse-action { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.project-pulse-action svg { flex-shrink: 0; }
+.project-pulse-value:has(.project-pulse-review-age) { flex-wrap: wrap; white-space: normal; }
+.project-pulse-value .project-pulse-review-age { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.project-pulse-expanded-data { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.project-pulse-expanded-data summary { cursor: pointer; }
+.project-pulse-expanded-data ol { margin: var(--space-1) 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+/* 2026-11-29: a fortnight without acceptances has no Daily details, but its line stays reserved under the chart, so the
+   chart does not move when the fortnight's first task is accepted or its last accepted day leaves the window. */
+.project-pulse { --pulse-details-line: var(--text-help-leading); }
+.project-pulse-accepted > .project-pulse-days:last-child { margin-bottom: calc(var(--space-1) + var(--pulse-details-line)); }
 @media (pointer: coarse) {
-  .project-pulse { --pulse-summary-height: var(--control-target-touch); }
+  .project-pulse { --pulse-summary-height: var(--control-target-touch); --pulse-foot-height: calc(var(--control-target-touch) + 1px); --pulse-details-line: var(--control-target-touch); }
   .project-pulse-retry { min-height: var(--control-target-touch); }
+  .project-pulse-expanded-data summary { min-height: var(--control-target-touch); align-content: center; }
 }
 
 @media (max-width: 980px) {
-  .project-pulse { --pulse-value-size: var(--space-6); --pulse-segment-height: calc(var(--space-6) * 4 + var(--space-2)); }
+  .project-pulse { --pulse-value-size: var(--space-6); --pulse-segment-height: calc(var(--space-6) * 5 + var(--space-4)); }
   .project-pulse { display: block; }
   .project-pulse-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; min-height: var(--pulse-summary-height); }
   .project-pulse-details { display: none; }
@@ -54,13 +81,20 @@ button.project-pulse-segment:focus-visible { position: relative; z-index: 1; }
   .project-pulse-details .project-pulse-run { border-inline-end: 0; }
   .project-pulse-without-deck { grid-column: 1 / -1; border-inline-end: 0; }
   .project-pulse-days { height: var(--space-6); }
-  .project-pulse-toggle { min-height: var(--pulse-summary-height); align-self: start; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted); font: 500 var(--text-help-size)/var(--text-help-leading) var(--font-sans); cursor: pointer; }
+  .project-pulse-toggle { min-height: var(--pulse-summary-height); align-self: start; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius); font: 500 var(--text-help-size)/var(--text-help-leading) var(--font-sans); cursor: pointer; }
   .project-pulse-toggle svg { flex-shrink: 0; }
   .project-pulse[data-expanded="false"] .project-pulse-primary { min-height: var(--pulse-summary-height); height: var(--pulse-summary-height); flex-direction: row; align-items: center; gap: var(--space-1); padding-block: 0; }
+  .project-pulse[data-expanded="false"] { block-size: var(--pulse-summary-height); }
+  .project-pulse-message[data-expanded="false"] { display: flex; padding-block: 0; }
+  .project-pulse[data-expanded="false"]:has(> .project-pulse-refresh-error) .project-pulse-summary { display: none; }
+  .project-pulse-grid[data-expanded="false"] > .project-pulse-refresh-error { inset: 0; min-block-size: 0; border: 0; border-radius: var(--glass-radius); }
+  .project-pulse[data-expanded="true"] { min-block-size: calc(3 * var(--pulse-segment-height)); }
+  .project-pulse[data-expanded="true"] .project-pulse-segment { block-size: var(--pulse-segment-height); }
+  .project-pulse[data-expanded="true"] .project-pulse-segment:has(details[open]) { block-size: auto; }
+  .project-pulse[data-expanded="false"] :is(.project-pulse-expanded-data, .project-pulse-action) { display: none; }
   .project-pulse[data-expanded="false"] .project-pulse-primary .project-pulse-label { flex-shrink: 1; }
   .project-pulse[data-expanded="false"] .project-pulse-primary .project-pulse-value { font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
   .project-pulse[data-expanded="false"] .project-pulse-primary :is(small, .project-pulse-detail, .project-pulse-owners) { display: none; }
-  @media (hover: hover) { .project-pulse-toggle:hover:not(:disabled) { background: var(--hover); color: var(--ink); } }
 }
 
 @media (forced-colors: active) {

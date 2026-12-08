@@ -40,9 +40,9 @@ function renderHand(search: string): string {
   return renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
 }
 
-it.each(['en', 'ru'] as const)('%s: the picker keeps the full selected name in its tooltip, including empty Hands and invalid-link fallback', lang => {
+it.each(['en', 'ru'] as const)('%s: the picker keeps the full selected name in its tooltip, including empty Hands', lang => {
   setLang(lang);
-  for (const [memberId, label] of [['long-member', longName], ['maya', 'Maya Chen'], ['missing', 'Maya Chen']]) {
+  for (const [memberId, label] of [['long-member', longName], ['maya', 'Maya Chen']]) {
     const html = renderHand('?handMember=' + memberId);
     const select = html.match(/<select\b[^>]*>/u)?.[0];
     expect(select).toContain(`title="${label}"`);
@@ -51,10 +51,25 @@ it.each(['en', 'ru'] as const)('%s: the picker keeps the full selected name in i
   }
 });
 
-it('keeps the planning member explicit in All Hands', () => {
-  const html = renderHand('?hands=all');
-  expect(html).toContain('hand-member-picker');
-  expect(html).toContain('aria-label="Whose Hand"');
+it('names the overview, with one team list and no personal picker in Team details', () => {
+  const html = renderHand('?hands=all&handTab=team');
+  expect(html).toContain('<h1 class="page-title">All Hands</h1>');
+  expect(html).not.toContain('hand-member-picker');
+  expect(html).not.toContain('hand-all-list');
+  expect(html).toContain('aria-labelledby="hand-tab-team"');
   expect(html).toContain('To change a Hand, turn off All Hands.');
   expect(html).toContain(longName);
+});
+
+it.each(['en', 'ru'] as const)('%s: an unresolved member needs an explicit choice, even with a saved overview', lang => {
+  setLang(lang);
+  for (const mode of ['', '&hands=all']) {
+    const html = renderHand('?handMember=missing' + mode);
+    expect(html).toContain('aria-describedby="hand-invalid-member"');
+    expect(html).toMatch(/<option[^>]*value=""[^>]*selected=""/u);
+    expect(html).toContain(lang === 'en' ? 'Choose a member' : 'Выберите участника');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('hand-board');
+    expect(html).not.toContain('hand-all-list');
+  }
 });

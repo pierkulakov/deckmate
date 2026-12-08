@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { defineText, useText } from '../i18n.ts';
 import './states.css';
@@ -7,24 +7,34 @@ const text = defineText({ loading: 'Loading…', updating: 'Updating…' }, { lo
 // 2026-11-13: code and the screen's first data read are one wait, rather than two consecutive indicator delays.
 export const InitialLoadingStarted = createContext<number | undefined>(undefined);
 
-export function LoadingState({ variant = 'plate', active = true, message, children, delayMs = variant === 'keep-data' ? 500 : 150, className = '' }: {
+// 2026-11-18: a custom skeleton or refresh slot can use the same threshold without changing its layout.
+export function useLoadingVisibility(active: boolean, delayMs = 150, initialStart?: number) {
+  const startedAt = useRef(initialStart);
+  const [visible, setVisible] = useState(() => active && initialStart !== undefined && performance.now() - initialStart >= delayMs);
+  useEffect(() => {
+    if (!active) {
+      startedAt.current = undefined;
+      setVisible(false);
+      return;
+    }
+    startedAt.current ??= performance.now();
+    const remaining = startedAt.current + delayMs - performance.now();
+    if (remaining <= 0) { setVisible(true); return; }
+    setVisible(false);
+    const timer = setTimeout(() => setVisible(true), remaining);
+    return () => clearTimeout(timer);
+  }, [active, delayMs]);
+  return active && visible;
+}
+
+export function LoadingState({ variant = 'plate', active = true, message, children, delayMs, className = '' }: {
   variant?: 'plate' | 'skeleton' | 'keep-data'; active?: boolean; message?: string;
   children?: ReactNode; delayMs?: number; className?: string;
 }) {
   const t = useText(text);
   const started = useContext(InitialLoadingStarted);
-  const [initialStart] = useState(() => variant === 'plate' ? started : undefined);
-  const [visible, setVisible] = useState(() => initialStart !== undefined && performance.now() - initialStart >= delayMs);
-  useEffect(() => {
-    if (!active) { setVisible(false); return; }
-    const remaining = initialStart === undefined ? delayMs : Math.max(0, initialStart + delayMs - performance.now());
-    if (!remaining) { setVisible(true); return; }
-    setVisible(false);
-    const timer = setTimeout(() => setVisible(true), remaining);
-    return () => clearTimeout(timer);
-  }, [active, delayMs, initialStart]);
+  const shown = useLoadingVisibility(active, delayMs ?? (variant === 'keep-data' ? 500 : undefined), variant === 'plate' ? started : undefined);
   const label = message ?? (variant === 'keep-data' ? t.updating : t.loading);
-  const shown = active && visible;
   // 2026-11-13: reserve the indicator before revealing it so the delay never moves neighbouring content.
   const reserved = active && variant !== 'keep-data';
   return <div className={`ui-loading ui-loading-${variant} ${className}`} aria-busy={active}>

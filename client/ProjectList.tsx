@@ -16,6 +16,7 @@ import './project-list.css';
 
 const text = defineText({
   workspace: 'Workspace', recent: 'Recent projects', missing: 'Folder not found', current: 'Current project',
+  opening: 'Opening…',
   remove: 'Remove from workspace', removeRecent: 'Remove from the list', pin: 'Add to workspace',
   moveUp: 'Move up', moveDown: 'Move down',
   reorderHint: (up: string, down: string) => `Drag to reorder, or focus a project and press ${up} or ${down}.`,
@@ -23,7 +24,8 @@ const text = defineText({
   dragging: (name: string) => `Moving ${name}.`, dragCancelled: 'Move cancelled.',
 }, {
   workspace: 'Рабочее пространство', recent: 'Недавние проекты', missing: 'Папка не найдена', current: 'Текущий проект',
-  remove: 'Убрать из пространства', removeRecent: 'Убрать из списка', pin: 'Добавить в пространство',
+  opening: 'Открывается…',
+  remove: 'Убрать из рабочего пространства', removeRecent: 'Убрать из списка', pin: 'Добавить в рабочее пространство',
   moveUp: 'Переместить выше', moveDown: 'Переместить ниже',
   reorderHint: (up: string, down: string) => `Перетащите проект или выделите его и нажмите ${up} или ${down}.`,
   moved: (name: string, position: number, count: number) => `${name}: позиция ${position} из ${count}.`,
@@ -164,6 +166,15 @@ function ProjectRow({ project, disabled, actionsDisabled, switching, shortcut, h
   const name = projectName(project.path, project.name);
   const sortable = useSortable({ id: project.path, disabled: actionsDisabled || !canSort });
   const remove = kind === 'workspace' ? t.remove : t.removeRecent;
+  // 2026-11-22: while this row opens, its own date slot carries the spinner and the word, next to the click
+  // that started it, instead of only a filled row and a distant dot in the status bar.
+  function projectWhen() {
+    if (switching) return <span className="project-list-when"><LoaderCircle className="spin" size={14} />{t.opening}</span>;
+    if (!project.lastOpened) return null;
+    return <time className="project-list-when" dateTime={project.lastOpened} title={project.lastOpened}>
+      <ReservedText values={{ en: relativeTimeAgo(project.lastOpened, 'en', 'calendar'), ru: relativeTimeAgo(project.lastOpened, 'ru', 'calendar') }} />
+    </time>;
+  }
   return <li ref={sortable.setNodeRef} className={'mission-control-workspace-row' + (project.current ? ' is-current' : '')
     + (project.missing ? ' is-missing' : '') + (sortable.isDragging ? ' is-dragging' : '') + (onPin ? ' has-pin' : '') + (moveButtons ? ' has-order' : '')}
     style={{ transform: sortable.transform ? `translate3d(0, ${sortable.transform.y}px, 0)` : undefined,
@@ -183,9 +194,7 @@ function ProjectRow({ project, disabled, actionsDisabled, switching, shortcut, h
         <span className="mission-control-workspace-path" title={project.path} onMouseDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}><bdi>{project.path}</bdi></span>
         <span hidden={!project.missing}><ReservedText className="mission-control-workspace-missing" values={{ en: text.en.missing, ru: text.ru.missing }} /></span>
       </div>
-      {kind === 'recent' && project.lastOpened && <time className="project-list-when" dateTime={project.lastOpened} title={project.lastOpened}>
-        <ReservedText values={{ en: relativeTimeAgo(project.lastOpened, 'en', 'calendar'), ru: relativeTimeAgo(project.lastOpened, 'ru', 'calendar') }} />
-      </time>}
+      {kind === 'recent' && projectWhen()}
       {shortcut && <Keys className="shortcuts-panel-key" combo={{ key: `Digit${shortcut}`, modifiers: ['control'] }} ariaHidden />}
       {project.current && <Check className="mission-control-workspace-current" size={14} aria-label={t.current} />}
     </button>

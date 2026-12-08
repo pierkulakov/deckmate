@@ -1,3 +1,17 @@
 .reserved-text.reserved-text { display: inline-grid; min-width: 0; gap: 0; vertical-align: top; }
 .reserved-text::after, .reserved-text > span { grid-area: 1 / 1; min-width: 0; }
 .reserved-text::after { content: attr(data-reserve); visibility: hidden; pointer-events: none; }
+.reserved-text[data-align="center"] > span { justify-self: center; }
+/* 2026-11-29: ReservedGroup — both copies share one cell; the hidden one sizes it, the shown one keeps its parts together.
+   The parts keep the gap their container gives its children. */
+.reserved-group { display: inline-grid; min-width: 0; max-width: 100%; gap: inherit; vertical-align: top; }
+.reserved-group > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
+.reserved-group[data-align="start"] > span { justify-self: start; }
+.reserved-group[data-align="center"] > span { justify-self: center; }
+.reserved-group[data-align="end"] > span { justify-self: end; }
+.reserved-group-reserve { visibility: hidden; pointer-events: none; }
+/* 2026-12-08: ReservedSlot — the control and its hidden copy in the other language share one cell; the copy sizes the
+   cell, the control keeps its own width at the cell's start. */
+.reserved-slot { display: inline-grid; justify-items: start; align-items: center; flex: none; min-width: 0; max-width: 100%; vertical-align: top; }
+.reserved-slot > * { grid-area: 1 / 1; }
+.reserved-slot-reserve { visibility: hidden; pointer-events: none; }

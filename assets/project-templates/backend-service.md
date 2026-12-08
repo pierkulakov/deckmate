@@ -50,7 +50,7 @@ decks:
     icon: bug
     color: "#5e7bd6"
     art: bugs
-    journey: bug-fix
+    journey: incident
     description: "Incident timeline, impact and follow-up fixes."
   - id: engineering
     space: production
@@ -94,7 +94,7 @@ samples:
     markdown: "A user belongs to one org, has an email unique per org, and is soft-deleted with the audit row kept. Exports exclude soft-deleted rows by default."
   - deck: incidents
     title: Elevated 500s on /orders
-    markdown: "The error rate crossed 5% for six minutes after a deploy; rollback restored service. Follow-up: a regression test for the migration path and an alert on the error budget."
+    markdown: "Steps: Deploy the change and request /orders.\nExpected: Requests succeed at the normal error rate.\nActual: Errors exceed 5% for six minutes; rollback restores service.\nEnvironment: Service after deployment.\nVersion: Not recorded."
 ---
 
-For services other teams depend on: endpoints, data model, runbooks and incidents in the spec; engineering and quality in production. Incidents run the Bug Fix Journey so every postmortem ends with a verified fix. Runbooks keep response steps next to the alerts that trigger them.
+For services other teams depend on: endpoints, data model, runbooks and incidents in the spec; engineering and quality in production. Incidents run the Incident Journey from triage through follow-up tasks. Runbooks keep response steps next to the alerts that trigger them.

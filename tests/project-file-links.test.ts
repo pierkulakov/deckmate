@@ -327,3 +327,41 @@ it('limits uploads and project links together without rewriting a full registry'
   await expect(applyAttachmentEdit(root, { action: 'upload-attachment', manifestHash: '', cardId, attachmentsHash: hash, dataUrl: png, fileName: 'new.png', addedBy: null })).rejects.toThrow();
   expect(await readFile(registry)).toEqual(before);
 });
+
+it('names a mistyped path plainly, without the system error or an absolute path', async () => {
+  const { root } = await fixture();
+  for (const file of ['docs/missing.md', 'ArtSource/missing.blend', 'nul.txt', 'name.']) {
+    await expect(applyAttachmentEdit(root, { ...attach, file })).rejects.toThrow('Project file not found or not a regular file.');
+  }
+});
+
+it.skipIf(process.platform === 'linux')('stores the on-disk spelling and links one file once whatever its case', async () => {
+  const { root, registry } = await fixture();
+  await writeFile(path.join(root, 'README-probe.txt'), 'probe');
+  await applyAttachmentEdit(root, { ...attach, file: 'readme-probe.TXT' });
+  const view = await readCardAttachments(root, cardId);
+  expect(view.projectFiles!.map(entry => entry.file)).toEqual(['README-probe.txt']);
+  const before = await readFile(registry);
+  for (const spelling of ['README-probe.txt', 'README-PROBE.TXT']) {
+    await expect(applyAttachmentEdit(root, { ...attach, file: spelling, attachmentsHash: view.hash })).rejects.toThrow('already attached');
+  }
+  expect(await readFile(registry)).toEqual(before);
+});
+
+it('keeps resolving and detects older links saved in another spelling', async () => {
+  const { root, registry } = await fixture();
+  await applyAttachmentEdit(root, attach);
+  const legacy = file.toLowerCase();
+  await writeFile(registry, (await readFile(registry, 'utf8')).replace(file, legacy));
+  const view = await readCardAttachments(root, cardId);
+  expect(view.projectFiles!.map(entry => [entry.file, entry.missing === true])).toEqual([[legacy, process.platform === 'linux']]);
+  if (process.platform !== 'linux') await expect(applyAttachmentEdit(root, { ...attach, attachmentsHash: view.hash })).rejects.toThrow('already attached');
+});
+
+it.each(['tasks/deckmate-assets/cards/other/upload.png', 'tasks/freetion-assets/cards/other/upload.png', 'tasks/deckmate-assets/covers/cover.png'])('refuses to link the uploaded file %s as a project file', async upload => {
+  const { root } = await fixture();
+  await mkdir(path.dirname(path.join(root, upload)), { recursive: true });
+  await writeFile(path.join(root, upload), 'PNG');
+  await expect(applyAttachmentEdit(root, { ...attach, file: upload })).rejects.toThrow('cannot be attached as project file links');
+  if (process.platform !== 'linux') await expect(applyAttachmentEdit(root, { ...attach, file: upload.toUpperCase() })).rejects.toThrow('cannot be attached as project file links');
+});

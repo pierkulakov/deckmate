@@ -36,11 +36,13 @@ export function lessonText(text: string, lang: Lang = defaultLang): string {
 export function appendJourneyLesson(markdown: string, text: string, author: string, date: string, cardId: string, lang: Lang = defaultLang,
   formatLanguage: FormatLanguage): string {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(date)) throw new Error(messages[lang].invalidDate);
-  const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+  // 2026-11-16: every other writer detects any of \r\n, \r, \n; detecting only \r\n would write LF endings
+  // into a CR-terminated step, and the retry check would miss its own line and append a duplicate.
+  const eol = markdown.match(/\r\n|\r|\n/u)?.[0] ?? '\n';
   const item = `- ${lessonText(text, lang)} — ${author}, ${date} ($${shortReference('c', cardId)})`;
-  if (markdown.split(/\r?\n/u).includes(item)) return markdown;
+  if (markdown.split(/\r\n|\r|\n/u).includes(item)) return markdown;
   const appended = appendSectionLine(markdown, markdownParser.parse(markdown) as Root, markerWords('lessons'), item + eol);
   if (appended !== null) return appended;
-  const separator = !markdown || markdown.endsWith(eol + eol) ? '' : markdown.endsWith('\n') ? eol : eol + eol;
+  const separator = !markdown || markdown.endsWith(eol + eol) ? '' : /[\r\n]$/u.test(markdown) ? eol : eol + eol;
   return `${markdown}${separator}## ${writeMarker('lessons', formatLanguage)}${eol}${eol}${item}${eol}`;
 }

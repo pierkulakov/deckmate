@@ -9,8 +9,13 @@ class Node {
   className = '';
   href = '';
   dateTime = '';
+  open = false;
+  type = '';
+  listeners: Record<string, () => void> = {};
   constructor(public tag: string) {}
   append(...nodes: Node[]) { this.children.push(...nodes); }
+  replaceChildren(...nodes: Node[]) { this.children = nodes; }
+  addEventListener(name: string, listener: () => void) { this.listeners[name] = listener; }
 }
 const documentShim = {
   createElement: (tag: string) => new Node(tag),
@@ -52,16 +57,22 @@ describe('What’s new changelog', () => {
     expect(versions(pickSections(range, '1.0.0-rc.1', '1.0.0'))).toEqual(['1.0.0']);
     expect(versions(pickSections(range, '1.0.0-rc.10+build.2', '1.0.0+build.3'))).toEqual(['1.0.0']);
   });
-  it('renders a failed command as an error, never an undefined version', async () => {
-    const heading = new Node('h1');
-    const root = { removeAttribute: () => {} };
+  it('keeps the localized heading and releases link on failure and retries', async () => {
+    const nodes = Object.fromEntries(['heading', 'since', 'releases', 'content'].map(id => [id, new Node(id)]));
+    const root = { setAttribute: () => {}, removeAttribute: () => {} };
     const failure = { ok: false, message: 'Не удалось прочитать журнал изменений' };
+    let calls = 0;
     runInNewContext(readFileSync('client/desktop/whats-new.js', 'utf8'), {
       URL,
-      window: { __TAURI_INTERNALS__: { invoke: async () => failure }, prepareDeckmatePage: async () => {} },
-      document: { getElementById: (id: string) => id === 'heading' ? heading : root },
+      window: { __TAURI_INTERNALS__: { invoke: async () => ++calls === 1 ? failure : { language: 'ru', from: null, to: '1.0.0', changelog: '## [1.0.0]\n- done' } }, prepareDeckmatePage: async () => {} },
+      document: { ...documentShim, documentElement: { getAttribute: () => 'ru', lang: '' }, getElementById: (id: string) => nodes[id] ?? root },
     });
-    await expect.poll(() => heading.textContent).toBe(failure.message);
-    expect(heading.textContent).not.toContain('undefined');
+    await expect.poll(() => nodes.content.children.length).toBe(3);
+    expect(nodes.heading.textContent).toBe('Что нового в Deckmate');
+    expect(nodes.releases.href).toContain('/releases');
+    expect(nodes.content.children[0].textContent).toBe('Не удалось загрузить список изменений.');
+    nodes.content.children[1].listeners.click();
+    await expect.poll(() => nodes.heading.textContent).toBe('Что нового в Deckmate 1.0.0');
+    expect(nodes.content.children[0].tag).toBe('section');
   });
 });

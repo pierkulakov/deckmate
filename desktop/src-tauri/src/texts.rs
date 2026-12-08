@@ -98,7 +98,7 @@ pub fn text(language: &str, key: &str) -> &'static str {
             "Restart and install {version}…",
             "Перезапустить и установить {version}…",
         ),
-        "upToDate" => ("You're up to date", "Установлена последняя версия"),
+        "upToDate" => ("You’re up to date", "Установлена последняя версия"),
         "updateCheckFailed" => (
             "Could not check for updates",
             "Не удалось проверить обновления",
@@ -127,10 +127,10 @@ pub fn text(language: &str, key: &str) -> &'static str {
         ),
         "updateFixes" => ("Fixed: {count}", "Исправлено: {count}"),
         "updateMore" => ("More changes: {count}", "Другие изменения: {count}"),
-        "whatsNew" => ("What's new", "Что нового"),
-        "whatsNewTitle" => ("What's new in Deckmate", "Что нового в Deckmate"),
+        "whatsNew" => ("What’s new", "Что нового"),
+        "whatsNewTitle" => ("What’s new in Deckmate", "Что нового в Deckmate"),
         "whatsNewOnly" => (
-            "Only the bundled What's new window may call this.",
+            "Only the bundled What’s new window may call this.",
             "Вызов доступен только встроенному окну «Что нового».",
         ),
         "whatsNewFailed" => (
@@ -138,7 +138,7 @@ pub fn text(language: &str, key: &str) -> &'static str {
             "Не удалось прочитать список изменений: {error}",
         ),
         "whatsNewOpenFailed" => (
-            "Could not open What's new: {error}",
+            "Could not open What’s new: {error}",
             "Не удалось открыть окно «Что нового»: {error}",
         ),
         "about" => ("About Deckmate", "О программе Deckmate"),

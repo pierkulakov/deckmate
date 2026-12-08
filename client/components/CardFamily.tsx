@@ -5,19 +5,23 @@ import { createPortal } from 'react-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { ArrowDownUp, ArrowUpRight, Check, Crown, Ellipsis, Filter, GripVertical, History as HistoryIcon, Layers, Link2, LoaderCircle, LockKeyhole, LockOpen, MessageCircleQuestion, NotebookText, Plus, Search, UserRound, X } from 'lucide-react';
-import type { DeckActivityEvent } from '../../src/activity-contracts.ts';
+import { ArrowDownUp, ArrowUpRight, Bot, Check, ChevronDown, Crown, Ellipsis, Filter, GripVertical, History as HistoryIcon, Layers, Link2, LoaderCircle, LockKeyhole, LockOpen, MessageCircleQuestion, NotebookText, Plus, Search, UserRound, X } from 'lucide-react';
+import type { ActivityReference, CardHistoryEvent } from '../../src/activity-contracts.ts';
+import { cardLink, shortReference } from '../../src/references.ts';
 import type { CatalogCard, CatalogMember, CatalogView } from '../../src/catalog-contracts.ts';
-import { dependencyCycle, openDependencies, waitingCards, type CardHistoryCreated } from '../../src/dependency-contracts.ts';
+import { dependencyCycle, openDependencies, waitingCards, type CardHistoryPage } from '../../src/dependency-contracts.ts';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import { tagIconDataUrl } from '../../src/project-tags.ts';
 import { buildCatalogLookups, orderSubCards, type CatalogLookups } from '../catalog-lookups.ts';
-import { catalogHandPositions } from '../../src/catalog-hand.ts';
+import { catalogHandPositions, localIsoDate } from '../../src/catalog-hand.ts';
+import { groupHistoryDays, historyFormatter, type HistoryCatalog, type HistoryLine, type HistoryRelated } from '../card-history.ts';
 import { cardOrdering, groupAndSortCards, laneOrderOf, serializeOrdering, type CardOrdering } from '../catalog-ordering.ts';
 import { subCardStateLabel, subCardVisualState, subCardWeight } from '../sub-card-state.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { Button } from './ui/button.tsx';
+import { EmptyState } from './EmptyState.tsx';
 import { formatShortcut } from '../shortcut-format.ts';
+import { OwnerLabel } from './CardOwnerAvatar.tsx';
 import { CardOwnerAvatar, CardQuickSettings, cardHeroEffort, type CardQuickSettingsTab } from './CardQuickSettings.tsx';
 import { CardFamilyComposer, type CreateFamilyCardAction } from './CardFamilyComposer.tsx';
 import { DependencyStateBadge } from './DependencyWarning.tsx';
@@ -26,19 +30,19 @@ import '../card-family.css';
 import '../card-dependencies.css';
 import '../card-history.css';
 import { useCardLayoutMotion } from '../useCardLayoutMotion.ts';
-import { defineText, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, locale, textNow, useLang, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
 import { CardIndicators, cardFaceStatus } from './CardIndicators.tsx';
 import { CardValueHint } from './CardValueHint.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
-import { ActivityAttribution } from './ActivityAttribution.tsx';
+import { statusClass } from './StatusMenu.tsx';
 
 /** One count label for the preview toggle and the family popover. Russian keeps the product term Sub Cards
  *  untranslated, as every other Russian string does, so the count goes after a colon instead of a declined noun. */
 export const subCardsCount = {
-  en: (count: number) => `${count} ${new Intl.PluralRules('en-US').select(count) === 'one' ? 'Sub Card' : 'Sub Cards'}`,
+  en: (count: number) => `${count} ${englishPlural(count, 'Sub Card', 'Sub Cards')}`,
   ru: (count: number) => `Sub Cards: ${count}`,
 };
 
@@ -52,7 +56,7 @@ const text = defineText({
   journeyReadonly: 'Journey sets this card’s dependencies — separate editing is unavailable.',
   sourceReadonly: 'This source is read-only.',
   cycle: (names: string) => `This dependency creates a cycle: ${names}.`,
-  changeNotSaved: 'Change not saved — check the catalog message above.',
+  changeNotSaved: 'Could not confirm the change. Check the dependencies and try again.',
   saveDependenciesFailed: 'Could not save dependencies.',
   dependencies: (title: string) => `Dependencies: ${title}`,
   closeDependencies: 'Close dependencies section',
@@ -60,7 +64,7 @@ const text = defineText({
   removeDependency: (title: string) => `Remove dependency: ${title}`,
   removeDependencyHint: 'This card will stop waiting on that one',
   noIncoming: 'No incoming dependencies.',
-  searchDependency: 'Search card for dependency',
+  searchDependency: 'Find a prerequisite',
   findCard: 'Find card',
   cancelAdd: 'Cancel adding',
   addCard: 'Add card',
@@ -75,7 +79,7 @@ const text = defineText({
   historyFailed: 'Could not load history.',
   retryHistory: 'Try again',
   closeHistory: 'Close history',
-  noCreated: 'no creation entry in the journal',
+  earlierChanges: 'Earlier changes were not recorded in the journal',
   historyEmpty: 'This card’s history will start with its first change through Deckmate.',
   historyWarnings: (warnings: string) => `Journal warnings: ${warnings}`,
   loadingMore: 'Loading more…',
@@ -92,7 +96,6 @@ const text = defineText({
   orderFailed: 'Could not save the order. The reorder was cancelled.',
   emptyChoose: 'Choose a Hero or Doc Card using Select to open its Sub Cards.',
   emptyFiltered: 'No matches with these filters.',
-  emptyCreate: 'Create a New Sub Card or attach an existing one using Attach.',
   panel: 'Hero Card and Sub Cards',
   closeParent: 'Close parent card picker',
   chooseParent: 'Choose Hero or Doc Card',
@@ -148,7 +151,6 @@ const text = defineText({
   docCard: 'Doc Card',
   historyOf: (title: string) => `History: ${title}`,
   historyHeading: (title: string) => `History · ${title}`,
-  created: 'Created',
   parentDoc: 'Parent Doc Card',
   heroCardHeading: 'Hero Card',
   change: 'Change',
@@ -180,7 +182,7 @@ const text = defineText({
   journeyReadonly: 'Зависимости карточки Journey задаёт сам Journey — отдельная правка недоступна.',
   sourceReadonly: 'Источник доступен только для чтения.',
   cycle: (names: string) => `Такая зависимость образует цикл: ${names}.`,
-  changeNotSaved: 'Изменение не сохранено — проверьте сообщение каталога вверху.',
+  changeNotSaved: 'Не удалось подтвердить изменение. Проверьте зависимости и повторите попытку.',
   saveDependenciesFailed: 'Не удалось сохранить зависимости.',
   dependencies: (title: string) => `Зависимости: ${title}`,
   closeDependencies: 'Закрыть секцию зависимостей',
@@ -188,7 +190,7 @@ const text = defineText({
   removeDependency: (title: string) => `Убрать зависимость: ${title}`,
   removeDependencyHint: 'Карточка перестанет ждать эту',
   noIncoming: 'Нет входящих зависимостей.',
-  searchDependency: 'Поиск карточки для зависимости',
+  searchDependency: 'Поиск зависимости',
   findCard: 'Найти карточку',
   cancelAdd: 'Отменить добавление',
   addCard: 'Добавить карточку',
@@ -203,7 +205,7 @@ const text = defineText({
   historyFailed: 'Не удалось загрузить историю.',
   retryHistory: 'Повторить',
   closeHistory: 'Закрыть историю',
-  noCreated: 'записи о создании нет в журнале',
+  earlierChanges: 'Раньше изменения не записывались в журнал',
   historyEmpty: 'История этой карточки начнётся с первого изменения через Deckmate.',
   historyWarnings: (warnings: string) => `Замечания к журналу: ${warnings}`,
   loadingMore: 'Загружаем ещё…',
@@ -220,7 +222,6 @@ const text = defineText({
   orderFailed: 'Не удалось сохранить порядок. Перестановка отменена.',
   emptyChoose: 'Выберите Hero или Doc Card кнопкой «Выбрать», чтобы открыть её Sub Cards.',
   emptyFiltered: 'Нет совпадений с этими фильтрами.',
-  emptyCreate: 'Создайте Sub Card или прикрепите существующую кнопкой «Прикрепить».',
   panel: 'Hero Card и Sub Cards',
   closeParent: 'Закрыть выбор родительской карточки',
   chooseParent: 'Выбрать Hero или Doc Card',
@@ -276,7 +277,6 @@ const text = defineText({
   docCard: 'Doc Card',
   historyOf: (title: string) => `История: ${title}`,
   historyHeading: (title: string) => `История · ${title}`,
-  created: 'Создано',
   parentDoc: 'Родительская Doc Card',
   heroCardHeading: 'Hero Card',
   change: 'Изменить',
@@ -352,7 +352,7 @@ export function CardMetrics({ card, members = [], showOwner = true, compact = fa
   return <span className={'card-metrics' + (compact ? ' is-compact' : '')}>
     {(!compact || card.effort != null) && <span title={t.effort} aria-label={t.effort + ': ' + (card.effort ?? '—')}><EffortIcon size={16} />{card.effort ?? '—'}</span>}
     {card.kind !== 'doc' && <span title={priority ? t.priorityOf(priority) : t.noPriority} aria-label={priority ? t.priorityOf(priority) : t.noPriority}><span aria-hidden="true"><PriorityIcon priority={card.priority} size={16} /></span>{!compact && (priority ?? '—')}</span>}
-    {showOwner && card.owner && <span className="card-metrics-owner" title={card.owner}><CardOwnerAvatar owner={card.owner} members={members} /><span>{card.owner}</span></span>}
+    {showOwner && card.owner && <span className="card-metrics-owner" title={card.owner}><OwnerLabel owner={card.owner} members={members} label={card.owner} /></span>}
   </span>;
 }
 
@@ -408,50 +408,72 @@ export function CardDependenciesSection({ card, catalog, cardsById, disabled, wr
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
-  useEffect(() => { setAdding(false); setQuery(''); setNotice(''); setSavingId(null); }, [card.id]);
+  const searchId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const restoreAddFocus = useRef(false);
   const incoming = (card.dependsOn ?? []).map(id => cardsById.get(id)).filter((dep): dep is CatalogCard => Boolean(dep));
   const outgoing = waitingCards(card.id, catalog.cards).filter(dep => !dep.archived && !dep.deleted);
-  const canEdit = writable && !disabled && Boolean(onEdit) && card.id.startsWith('card:') && !card.journey && !card.archived && !card.deleted;
+  const editable = writable && Boolean(onEdit) && card.id.startsWith('card:') && !card.journey && !card.archived && !card.deleted;
+  const canEdit = editable && !disabled;
   const readonlyReason = !card.id.startsWith('card:')
     ? t.legacyReadonly
     : card.journey ? t.journeyReadonly
     : !writable ? t.sourceReadonly : null;
-  const existingIds = new Set(card.dependsOn ?? []);
   const queryText = query.trim().toLocaleLowerCase(languageTag);
-  const candidates = catalog.cards.filter(candidate => candidate.id !== card.id && !candidate.archived && !candidate.deleted
-    && !existingIds.has(candidate.id)
-    && (!queryText || [candidate.title, candidate.owner ?? ''].join(' ').toLocaleLowerCase(languageTag).includes(queryText))).slice(0, 8);
+  const candidates = useMemo(() => {
+    if (!adding || !editable) return [];
+    const existingIds = new Set(card.dependsOn ?? []);
+    return catalog.cards.filter(candidate => candidate.id !== card.id && !candidate.archived && !candidate.deleted
+      && !existingIds.has(candidate.id)
+      && (!queryText || [candidate.title, candidate.owner ?? ''].join(' ').toLocaleLowerCase(languageTag).includes(queryText)))
+      .slice(0, 8).map(candidate => ({ candidate, cycle: dependencyCycle(catalog.cards, card.id, [...existingIds, candidate.id]) }));
+  }, [adding, editable, card.id, card.dependsOn, catalog.cards, queryText, languageTag]);
+
+  function cycleReason(cycle: string[]) { return t.cycle(cycle.map(id => cardsById.get(id)?.title ?? id).join(' → ')); }
+
+  function closeSearch() {
+    restoreAddFocus.current = true;
+    setAdding(false); setQuery(''); setNotice('');
+  }
+  useLayoutEffect(() => {
+    if (adding || disabled || savingId || !restoreAddFocus.current) return;
+    restoreAddFocus.current = false;
+    moveFocus(addButton.current, { preventScroll: true });
+  }, [adding, disabled, savingId]);
 
   async function apply(target: CatalogCard, next: string[]) {
-    if (!onEdit || savingId) return;
+    if (!onEdit || !canEdit || savingId) return false;
     const cycle = dependencyCycle(catalog.cards, target.id, next);
     if (cycle) {
-      const names = cycle.map(id => cardsById.get(id)?.title ?? id).join(' → ');
-      setNotice(t.cycle(names));
-      return;
+      setNotice(cycleReason(cycle));
+      return false;
     }
     setSavingId(target.id); setNotice('');
     try {
-      const saved = await onEdit(({ action: 'set-card-dependencies', cardId: target.id, sourceHash: target.sourceHash, dependsOn: next }));
+      const saved = await onEdit({ action: 'set-card-dependencies', cardId: target.id, sourceHash: target.sourceHash, dependsOn: next });
       if (!saved) setNotice(t.changeNotSaved);
+      return saved;
     } catch (error) {
       setNotice(failureMessage(error, t.saveDependenciesFailed));
+      return false;
     } finally {
       setSavingId(null);
     }
   }
 
-  function addDependency(dependency: CatalogCard) {
+  async function addDependency(dependency: CatalogCard) {
     const next = [...(card.dependsOn ?? []), dependency.id]
       .sort((first, second) => (cardsById.get(first)?.title ?? first).localeCompare(cardsById.get(second)?.title ?? second, languageTag));
-    setQuery(''); setAdding(false);
-    void apply(card, next);
+    if (await apply(card, next)) closeSearch();
+    else moveFocus(searchInput.current);
   }
 
+  const feedback = notice && <p className="card-dependencies-notice" role="status">{notice}</p>;
   return <section className="card-dependencies" aria-label={t.dependencies(card.title)}>
     <div className="card-dependencies-heading">
-      <h3 title={card.title} aria-label={t.dependencies(card.title)}>{t.dependenciesAction}</h3>
-      <Button type="button" variant="ghost" size="icon" aria-label={t.closeDependencies} onClick={onClose}><X size={15} /></Button>
+      <h3 className="panel-title" title={card.title} aria-label={t.dependencies(card.title)}>{t.dependenciesAction}<span className="card-section-subject">{card.title}</span></h3>
+      <Button type="button" variant="ghost" size="icon" aria-label={t.closeDependencies} title={t.closeDependencies} onClick={onClose}><X size={16} aria-hidden="true" /></Button>
     </div>
     {readonlyReason && <p className="card-dependencies-note">{readonlyReason}</p>}
     <div className="card-dependencies-group">
@@ -460,23 +482,27 @@ export function CardDependenciesSection({ card, catalog, cardsById, disabled, wr
         {incoming.map(dependency => <div key={dependency.id} className="card-dependencies-row">
           <DependencyStateBadge card={dependency} />
           <button type="button" className="dependency-card-title" disabled={disabled} onClick={() => onOpen(dependency)}>{dependency.title}</button>
-          <Button type="button" variant="ghost" size="icon" disabled={!canEdit || savingId !== null} aria-label={t.removeDependency(dependency.title)}
-            title={canEdit ? t.removeDependencyHint : readonlyReason ?? ''} onClick={() => void apply(card, (card.dependsOn ?? []).filter(id => id !== dependency.id))}><X size={13} /></Button>
+          {/* 2026-11-22: a section that explains why editing is unavailable shows no remove control at all; a disabled
+              cross looked like a working one, and its reason lived in a tooltip touch screens never show. */}
+          {!readonlyReason && <Button type="button" variant="ghost" size="icon" disabled={!canEdit || savingId !== null} aria-label={t.removeDependency(dependency.title)}
+            title={t.removeDependencyHint} onClick={() => void apply(card, (card.dependsOn ?? []).filter(id => id !== dependency.id))}><X size={13} /></Button>}
         </div>)}
-        {!incoming.length && <p className="card-dependencies-empty">{t.noIncoming}</p>}
+        {!incoming.length && <EmptyState compact className="card-dependencies-empty" message={t.noIncoming} />}
       </div>
-      {canEdit && (adding
-        ? <div className="card-dependencies-search">
-          <Search size={14} /><span className="visually-hidden">{t.searchDependency}</span>
-          <input type="search" value={query} disabled={savingId !== null} onChange={event => setQuery(event.target.value)} placeholder={t.findCard} autoFocus />
-          <Button type="button" variant="ghost" size="icon" aria-label={t.cancelAdd} onClick={() => { setAdding(false); setQuery(''); }}><X size={13} /></Button>
-        </div>
-        : <div className="card-dependencies-add"><Button type="button" variant="ghost" size="sm" disabled={savingId !== null} onClick={() => setAdding(true)}><Plus size={13} />{t.addCard}</Button></div>)}
-      {adding && <div className="card-dependencies-results">
-        {candidates.map(candidate => <button key={candidate.id} type="button" className="card-dependencies-option" disabled={savingId !== null} onClick={() => addDependency(candidate)}>
+      {editable && (adding
+        ? <><label className="card-dependencies-search-label" htmlFor={searchId}>{t.searchDependency}</label>
+          <div className="card-dependencies-search control-well"><Search size={14} aria-hidden="true" />
+            <input id={searchId} ref={searchInput} type="search" value={query} readOnly={!canEdit || savingId !== null} onChange={event => { setQuery(event.target.value); setNotice(''); }} placeholder={t.findCard} autoFocus />
+            <Button type="button" variant="ghost" size="icon" aria-label={t.cancelAdd} disabled={!canEdit || savingId !== null} onClick={closeSearch}><X size={13} /></Button>
+          </div>{feedback}</>
+        : <div className="card-dependencies-add"><Button ref={addButton} type="button" variant="ghost" size="sm" disabled={!canEdit || savingId !== null} onClick={() => { setAdding(true); setNotice(''); }}><Plus size={13} />{t.addCard}</Button></div>)}
+      {editable && adding && <div className="card-dependencies-results">
+        {candidates.map(({ candidate, cycle }) => <button key={candidate.id} type="button" className="card-dependencies-option" disabled={!canEdit || savingId !== null} aria-disabled={cycle ? true : undefined}
+          onClick={() => { if (cycle) moveFocus(searchInput.current); else void addDependency(candidate); }}>
           <strong>{candidate.title}</strong><small>{candidate.kind !== 'task' || !candidate.state ? kindLabel(candidate.kind, lang) : stateLabel(candidate.state, lang)}</small>
+          {cycle && <span className="card-dependencies-cycle">{cycleReason(cycle)}</span>}
         </button>)}
-        {!candidates.length && <p className="card-dependencies-empty">{t.noResults}</p>}
+        {!candidates.length && <EmptyState compact className="card-dependencies-empty" message={t.noResults} />}
       </div>}
     </div>
     <div className="card-dependencies-group">
@@ -485,78 +511,75 @@ export function CardDependenciesSection({ card, catalog, cardsById, disabled, wr
         {outgoing.map(waiter => <div key={waiter.id} className="card-dependencies-row">
           <DependencyStateBadge card={waiter} />
           <button type="button" className="dependency-card-title" disabled={disabled} onClick={() => onOpen(waiter)}>{waiter.title}</button>
-          <Button type="button" variant="ghost" size="icon" disabled={!canEdit || savingId !== null} aria-label={t.removeWait(waiter.title)}
-            title={canEdit ? t.removeWaitHint : readonlyReason ?? ''} onClick={() => void apply(waiter, (waiter.dependsOn ?? []).filter(id => id !== card.id))}><X size={13} /></Button>
+          {!readonlyReason && <Button type="button" variant="ghost" size="icon" disabled={!canEdit || savingId !== null} aria-label={t.removeWait(waiter.title)}
+            title={t.removeWaitHint} onClick={() => void apply(waiter, (waiter.dependsOn ?? []).filter(id => id !== card.id))}><X size={13} /></Button>}
         </div>)}
-        {!outgoing.length && <p className="card-dependencies-empty">{t.noOutgoing}</p>}
+        {!outgoing.length && <EmptyState compact className="card-dependencies-empty" message={t.noOutgoing} />}
       </div>
     </div>
-    {notice && <p className="card-dependencies-notice" role="status">{notice}</p>}
+    {!adding && feedback}
   </section>;
 }
 
-interface CardHistoryState {
+interface CardHistoryState extends CardHistoryPage {
   status: 'loading' | 'ready' | 'error';
   error: string | null;
-  events: DeckActivityEvent[];
-  nextCursor: string | null;
-  warnings: string[];
-  created: CardHistoryCreated | null;
   requestCursor: string | null;
 }
 
-/** Diff row with clickable card names in Hero changes and comma-separated lists. */
-function HistoryDetailLine({ detail, titlePattern, titlesById, disabled, onOpenById }: {
-  detail: string; titlePattern: RegExp | null; titlesById: ReadonlyMap<string, string>; disabled: boolean; onOpenById: (cardId: string) => void;
-}) {
-  // Match names as substrings, leaving field labels and commas as plain text.
-  const parts = titlePattern ? detail.split(titlePattern) : [detail];
-  if (parts.length < 2) return <li>{detail}</li>;
-  return <li>{parts.map((part, index) => part && <Fragment key={index}>
-    {titlesById.has(part)
-      ? <button type="button" disabled={disabled} onClick={() => onOpenById(titlesById.get(part)!)}>{part}</button>
-      : part}
-  </Fragment>)}</li>;
+type HistoryLink = (card: ActivityReference, key?: number) => ReactNode;
+
+function HistoryChangeRow({ line, link, groupStart, children }: { line: HistoryLine; link: HistoryLink; groupStart: boolean; children: ReactNode }) {
+  return <li tabIndex={-1} className={'card-history-change' + (groupStart ? ' is-group-start' : '')}>
+    <span className="card-history-glyph" aria-hidden="true">{'state' in line
+      ? <span className={'card-history-dot status-' + statusClass(line.state ?? '')} /> : <line.icon size={14} />}</span>
+    <div><span className="card-history-phrase">{line.label && <span className="card-history-label">{line.label}: </span>}
+      {line.parts.map((part, i) => typeof part === 'string' ? part : link(part, i))}</span>
+      {'reason' in line && line.reason && <p className="card-history-reason"><span className="card-history-label">{line.reason.label}: </span>{line.reason.text}</p>}
+      {children}
+    </div>
+  </li>;
 }
 
-const escapedPattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-
-/** Only unambiguous card names can become links in History. */
-export function uniqueCardTitles(cards: readonly CatalogCard[]): Map<string, string> {
-  const byTitle = new Map<string, string[]>();
-  for (const card of cards) byTitle.set(card.title, [...(byTitle.get(card.title) ?? []), card.id]);
-  const unique = new Map<string, string>();
-  for (const [title, ids] of byTitle) if (ids.length === 1) unique.set(title, ids[0]);
-  return unique;
+function HistoryRelatedCards({ related, link }: { related: HistoryRelated; link: HistoryLink }) {
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
+  return <div className="card-history-related">
+    <button className="card-history-disclosure" type="button" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(!expanded)}>
+      <ChevronDown size={14} aria-hidden="true" />{related.label}
+    </button>
+    <ul id={listId} hidden={!expanded}>{expanded && related.cards.map(ref => <li key={ref.id}>{link(ref)}</li>)}
+      {expanded && related.remainder && <li>{related.remainder}</li>}
+    </ul>
+  </div>;
 }
 
-/** Match longer card names first so "Card 1" cannot consume the start of "Card 11". */
-function detailTitlePattern(titlesById: ReadonlyMap<string, string>): RegExp | null {
-  if (!titlesById.size) return null;
-  const alternatives = [...titlesById.keys()].sort((first, second) => second.length - first.length).map(escapedPattern);
-  return new RegExp('(' + alternatives.join('|') + ')', 'gu');
+function HistoryCaption({ newest, format }: { newest: CardHistoryEvent; format: ReturnType<typeof historyFormatter> }) {
+  const date = new Date(newest.at), author = format.author(newest.actorMemberId);
+  const AuthorIcon = author.kind === 'agent' ? Bot : UserRound;
+  return <p className="card-history-caption">{author.kind && <><AuthorIcon size={14} aria-hidden="true" /><span className="visually-hidden">{author.kindLabel}: </span></>}
+    <span>{author.name}{' · '}<time dateTime={newest.at} title={format.fullTime.format(date)}>{format.time.format(date)}</time></span>
+  </p>;
 }
 
-/**
- * Card History uses the earliest journal entry for Created and lists events newest first, with cursor pagination.
- * The journal is written only to the test copy. Deck passes source explicitly; the default is sandbox.
- */
-export function CardHistorySection({ card, source = 'sandbox', refreshKey, disabled, titlesById, onOpenById, onClose }: {
-  card: CatalogCard; source?: DataSource; refreshKey: string; disabled: boolean;
-  titlesById: ReadonlyMap<string, string>; onOpenById: (cardId: string) => void; onClose: () => void;
+export function CardHistorySection({ card, catalog, source = 'sandbox', refreshKey, disabled, onOpenById, onClose }: {
+  card: CatalogCard; catalog: HistoryCatalog; source?: DataSource; refreshKey: string; disabled: boolean;
+  onOpenById: (cardId: string) => void; onClose: () => void;
 }) {
   const t = useText(text);
   const lang = useLang();
-  const historyDayFormat = useMemo(() => new Intl.DateTimeFormat(locale(lang), { day: 'numeric', month: 'long', year: 'numeric' }), [lang]);
-  const historyTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale(lang), { hour: '2-digit', minute: '2-digit' }), [lang]);
-  const historyFullFormat = useMemo(() => new Intl.DateTimeFormat(locale(lang), { dateStyle: 'full', timeStyle: 'long' }), [lang]);
-  const titlePattern = useMemo(() => detailTitlePattern(titlesById), [titlesById]);
-  const [state, setState] = useState<CardHistoryState>({ status: 'loading', error: null, events: [], nextCursor: null, warnings: [], created: null, requestCursor: null });
+  const format = useMemo(() => historyFormatter(lang, catalog), [lang, catalog]);
+  const [state, setState] = useState<CardHistoryState>({ status: 'loading', error: null, events: [], nextCursor: null, warnings: [], requestCursor: null });
+  const days = useMemo(() => groupHistoryDays(state.events), [state.events]);
+  const feedId = useId();
   const requestNumber = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const retryFocused = useRef(false);
+  const feed = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreFocus = useRef<{ button: HTMLButtonElement; rowCount: number } | null>(null);
   // 2026-11-07: a catalog reindex (refresh) refetches the first page in the background and merges it into the
   // loaded list, so older pages and the scroll position survive the constant reindexing while an agent works.
   const load = useCallback(async (cursor: string | null, refresh = false) => {
@@ -571,23 +594,24 @@ export function CardHistorySection({ card, source = 'sandbox', refreshKey, disab
     if (cursor) parameters.set('cursor', cursor);
     try {
       const response = await fetch(`/api/card-activity?${parameters}`, { signal: active.signal, cache: 'no-store' });
-      const result = await response.json() as CardHistoryResponse & { message?: string };
+      const result = await response.json() as CardHistoryPage & { message?: string };
       if (!response.ok) throw new Error(result?.message ?? textNow(text).historyLoad(response.status));
       if (!result || !Array.isArray(result.events) || !Array.isArray(result.warnings)
         || (result.nextCursor !== null && typeof result.nextCursor !== 'string')
-        || (result.created !== null && (typeof result.created !== 'object' || typeof result.created.at !== 'string'))) {
+        || !result.events.every(event => event && Array.isArray(event.changes) && Array.isArray(event.cards) && typeof event.headline === 'boolean')) {
         throw new Error(textNow(text).invalidHistory);
       }
       if (active.signal.aborted || request !== requestNumber.current) return;
       setState(previous => {
         if (refresh && previous.events.length > 0) {
-          const merged = [...new Map([...result.events, ...previous.events].map(event => [event.id, event])).values()];
-          return { ...previous, status: 'ready', error: null, events: merged, warnings: [...new Set([...previous.warnings, ...result.warnings])], created: result.created };
+          const refreshed = new Set(result.events.map(event => event.id));
+          const merged = [...result.events, ...previous.events.filter(event => !refreshed.has(event.id))];
+          return { ...previous, status: 'ready', error: null, events: merged, warnings: [...new Set([...previous.warnings, ...result.warnings])] };
         }
         const combined = cursor === null ? result.events : [...new Map([...previous.events, ...result.events].map(event => [event.id, event])).values()];
         return { status: 'ready', error: null, events: combined, nextCursor: result.nextCursor,
           warnings: [...new Set([...(cursor === null ? [] : previous.warnings), ...result.warnings])],
-          created: cursor === null ? result.created : previous.created, requestCursor: cursor };
+          requestCursor: cursor };
       });
     } catch (error) {
       if (active.signal.aborted || request !== requestNumber.current) return;
@@ -610,57 +634,57 @@ export function CardHistorySection({ card, source = 'sandbox', refreshKey, disab
   }, [load, refreshKey, state.status]);
   const current = state;
   const loading = current.status === 'loading';
+  useLayoutEffect(() => {
+    if (loading || !moreFocus.current) return;
+    const { button, rowCount } = moreFocus.current;
+    moreFocus.current = null;
+    // 2026-11-18: the last page removes the pager. Continue from the first added change, not the document root.
+    if (document.activeElement !== button && (button.isConnected || document.activeElement !== document.body)) return;
+    const firstAdded = feed.current?.querySelectorAll<HTMLElement>('.card-history-change')[rowCount];
+    moveFocus(current.error ? retryButton.current : firstAdded ?? moreButton.current ?? historyHeading.current);
+  }, [loading, current.error]);
   useEffect(() => {
     if (!current.error && retryFocused.current) {
       retryFocused.current = false;
       moveFocus(historyHeading.current, { preventScroll: true });
     }
   }, [current.error]);
-  let previousDay = '';
+  const today = localIsoDate();
+  const missingStart = current.nextCursor === null && current.events.length > 0 && !current.events.some(event => event.changes.some(change => change.field === 'created'));
+  const link: HistoryLink = (ref, key) => disabled ? <span key={key}>{ref.title}</span> : <a key={key} href={cardLink(shortReference('c', ref.id), source)} onClick={event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault(); onOpenById(ref.id);
+  }}>{ref.title}</a>;
   return <section className="card-history" aria-label={t.historyOf(card.title)} aria-busy={loading}>
     <div className="card-history-heading">
-      <h3 ref={historyHeading} tabIndex={-1} title={card.title} aria-label={t.historyHeading(card.title)}>{t.historyAction}</h3>
-      <Button type="button" variant="ghost" size="icon" aria-label={t.closeHistory} onClick={onClose}><X size={15} /></Button>
+      <h3 className="panel-title" ref={historyHeading} tabIndex={-1} title={card.title} aria-label={t.historyHeading(card.title)}>{t.historyAction}<span className="card-section-subject">{card.title}</span></h3>
+      <Button type="button" variant="ghost" size="icon" aria-label={t.closeHistory} title={t.closeHistory} onClick={onClose}><X size={16} aria-hidden="true" /></Button>
     </div>
-    {current.status === 'ready' && <p className="card-history-created">
-      <strong>{t.created}</strong>
-      {current.created
-        ? <><time dateTime={current.created.at} title={historyFullFormat.format(new Date(current.created.at))}>{historyDayFormat.format(new Date(current.created.at))}</time><span>{current.created.actor}</span></>
-        : <span>{t.noCreated}</span>}
-    </p>}
-    <div className="card-history-feed">
-      {current.events.map(event => {
-        const date = new Date(event.at);
-        const day = historyDayFormat.format(date);
-        const dayHeading = day !== previousDay ? day : null;
-        previousDay = day;
-        return <Fragment key={event.id}>
-          {dayHeading && <h4 className="card-history-day">{dayHeading}</h4>}
-          <article className="card-history-event">
-            <time dateTime={event.at} title={historyFullFormat.format(date)}>{historyTimeFormat.format(date)}</time>
-            <div className="card-history-event-body">
-              <ActivityAttribution event={event} source={source} cardId={card.id} /><p>{event.summary}</p>
-              {event.details.length > 0 && <ul className="card-history-details">
-                {event.details.slice(0, 8).map((detail, index) => <HistoryDetailLine key={index} detail={detail} titlePattern={titlePattern} titlesById={titlesById} disabled={disabled} onOpenById={onOpenById} />)}
-              </ul>}
-            </div>
-          </article>
-        </Fragment>;
-      })}
+    <div className="card-history-feed" ref={feed}>
+      {days.map(day => <div key={day.key}>
+        <h4 className="card-history-day" id={feedId + day.key}>{format.dayLabel(day.key, today)}</h4>
+        <ol aria-labelledby={feedId + day.key}>{day.groups.flatMap(group => group.map((event, index) => {
+          const { lines, related } = format.event(event, card.id);
+          // 2026-11-18: key by event inside the day, so extending a group keeps its disclosure and keyboard focus.
+          return <Fragment key={event.id}>{lines.map((line, i) => <HistoryChangeRow key={i} line={line} link={link} groupStart={index === 0 && i === 0}>
+            {i === lines.length - 1 && <>{related && <HistoryRelatedCards related={related} link={link} />}
+              {index === group.length - 1 && <HistoryCaption newest={group[0]} format={format} />}</>}
+          </HistoryChangeRow>)}</Fragment>;
+        }))}</ol>
+      </div>)}
     </div>
-    {current.status === 'ready' && current.events.length === 0 && <p className="card-history-empty">{t.historyEmpty}</p>}
+    {missingStart && <p className="card-history-earlier">{t.earlierChanges}</p>}
+    {current.status === 'ready' && current.events.length === 0 && <EmptyState compact className="card-history-empty" message={t.historyEmpty} />}
     {current.warnings.length > 0 && <p className="card-history-warning">{t.historyWarnings(current.warnings.join(' '))}</p>}
-    {loading && <p className="card-history-loading" role="status"><LoaderCircle size={12} className="spin" />{current.events.length ? t.loadingMore : t.loadingHistory}</p>}
+    {loading && <p className="card-history-loading" role="status"><LoaderCircle size={12} className="spin" aria-hidden="true" />{current.events.length ? t.loadingMore : t.loadingHistory}</p>}
     {current.error && <div className="card-history-error" role="alert"><p>{current.error}</p><Button ref={retryButton} type="button" variant="outline" size="sm" disabled={loading} onClick={() => { retryFocused.current = document.activeElement === retryButton.current; void load(current.requestCursor); }}>{t.retryHistory}</Button></div>}
-    {current.nextCursor && current.status === 'ready' && <div className="card-history-more"><Button type="button" variant="outline" size="sm" disabled={disabled || loading} onClick={() => void load(current.nextCursor)}>{t.showMore}</Button></div>}
+    {current.nextCursor && !current.error && <div className="card-history-more"><Button ref={moreButton} type="button" variant="outline" size="sm" disabled={disabled} aria-disabled={loading || undefined} onClick={event => {
+      if (document.activeElement === event.currentTarget) {
+        moreFocus.current = { button: event.currentTarget, rowCount: feed.current?.querySelectorAll('.card-history-change').length ?? 0 };
+      }
+      void load(current.nextCursor);
+    }}>{t.showMore}</Button></div>}
   </section>;
-}
-
-interface CardHistoryResponse {
-  events: DeckActivityEvent[];
-  nextCursor: string | null;
-  warnings: string[];
-  created: CardHistoryCreated | null;
 }
 
 interface DragBaseline { heroId: string; sourceHash: string; manifestHash: string; ids: string[] }
@@ -886,14 +910,13 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
     setDependenciesOpen(true);
     if (target.id !== card.id) onOpen(target);
   }
-  const titlesById = useMemo(() => uniqueCardTitles(catalog.cards), [catalog.cards]);
   const openCardById = useCallback((cardId: string) => {
     const target = cardsById.get(cardId);
     if (target) onOpen(target);
   }, [cardsById, onOpen]);
   let emptyMessage = t.emptyChoose;
   if (activeChildren.length) emptyMessage = t.emptyFiltered;
-  else if (canContainChildren) emptyMessage = t.emptyCreate;
+  else if (canContainChildren) emptyMessage = t.noSubCards;
 
   function openList() {
     if (interacting) return;
@@ -923,12 +946,12 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
     </div>
     {(hero || canContainChildren) && parentActive ? <FamilyCardRow card={familyParent} parent current={openedId === familyParent.id}
       catalog={catalog} lookups={lookups} handPositions={handPositions.get(familyParent.id)} family={activeChildren}
-      disabled={interacting} writable={writable} onOpen={onOpen} /> : <p className="card-family-parent-empty">{currentHasChildren ? t.hasOwnChildren : t.noParentChosen}</p>}
+      disabled={interacting} writable={writable} onOpen={onOpen} /> : <EmptyState compact className="card-family-parent-empty" message={currentHasChildren ? t.hasOwnChildren : t.noParentChosen} />}
     {parentPicker ? <div className="card-family-parent-slot">{parentPicker}</div> : <div className="card-family-subcards-slot">
     {/* Title and search stay left; add, attach, and filter controls stay right. */}
     <div className="card-family-heading">
       <div className="card-family-heading-title"><h2>{t.subCardsHeading}</h2>
-        <Button type="button" variant="ghost" size="icon" title={t.findSubCards} aria-label={t.findSubCards} aria-expanded={searchOpen} aria-controls={searchId} disabled={interacting} onClick={() => { setSearchOpen(!searchOpen); if (searchOpen) setSearch(''); }}><Search size={16} /></Button>
+        <Button type="button" variant="ghost" size="icon" className="control-disclosure" title={t.findSubCards} aria-label={t.findSubCards} aria-expanded={searchOpen} aria-controls={searchId} disabled={interacting} onClick={() => { setSearchOpen(!searchOpen); if (searchOpen) setSearch(''); }}><Search size={16} /></Button>
       </div>
       <div className="card-family-actions">
         {(writable || composerMounted) && <Button type="button" variant="outline" size="icon" title={composerMounted ? t.toggleComposer : creationReason} aria-label={t.newSubCard} data-new-subcard aria-pressed={creating}
@@ -936,14 +959,14 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
           onClick={event => { newTrigger.current = event.currentTarget; toggleComposer(); }}><Plus size={16} /></Button>}
         {writable && <Button type="button" variant="outline" size="icon" className="card-family-secondary" title={canContainChildren ? t.attachSubCards : creationReason} aria-label={t.attachSubCards} disabled={interacting || !canContainChildren} onClick={onAttach}><Link2 size={16} /></Button>}
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="icon" className={'card-family-secondary' + (manualOrder ? '' : ' is-active')} title={t.changeOrder + ' · ' + orderLabels[orderOption.key]} aria-label={t.changeOrder} disabled={interacting}><ArrowDownUp size={16} /></Button></DropdownMenu.Trigger>
+          <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="icon" className={'card-family-secondary control-disclosure' + (manualOrder ? '' : ' is-on')} title={t.changeOrder + ' · ' + orderLabels[orderOption.key]} aria-label={t.changeOrder} disabled={interacting}><ArrowDownUp size={16} /></Button></DropdownMenu.Trigger>
           <DropdownMenu.Portal><DropdownMenu.Content className="dropdown card-family-order-menu" align="end" sideOffset={6} collisionPadding={12}>
             {orderItems}
           </DropdownMenu.Content></DropdownMenu.Portal>
         </DropdownMenu.Root><Button type="button" variant="outline" size="icon" title={onlyOpen ? t.showAll : t.onlyOpen} aria-label={t.onlyOpen} aria-pressed={onlyOpen} disabled={interacting} onClick={() => setOnlyOpen(!onlyOpen)}><Filter size={16} /></Button>
         <Button type="button" variant="outline" size="icon" className="card-family-secondary" title={t.openList} aria-label={t.openList} disabled={interacting || !canContainChildren} onClick={openList}><ArrowUpRight size={16} /></Button>
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="icon" className={'card-family-overflow' + (manualOrder ? '' : ' is-active')} title={t.moreActions} aria-label={t.moreActions} disabled={interacting}><Ellipsis size={16} /></Button></DropdownMenu.Trigger>
+          <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="icon" className={'card-family-overflow control-disclosure' + (manualOrder ? '' : ' is-on')} title={t.moreActions} aria-label={t.moreActions} disabled={interacting}><Ellipsis size={16} /></Button></DropdownMenu.Trigger>
           <DropdownMenu.Portal><DropdownMenu.Content className="dropdown card-family-menu" align="end" sideOffset={6} collisionPadding={12}>
             {writable && <DropdownMenu.Item className="dropdown-item" disabled={!canContainChildren} onSelect={onAttach}><Link2 size={16} />{t.attachSubCards}</DropdownMenu.Item>}
             <DropdownMenu.Sub><DropdownMenu.SubTrigger className="dropdown-item"><ArrowDownUp size={16} />{t.changeOrder}</DropdownMenu.SubTrigger>
@@ -962,7 +985,7 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
     </div>}
     <div className="card-family-cards-slot" hidden={creating}>
     {composerMounted && creationDirty && <p className="card-family-draft-hint" role="status">{t.draftSaved}</p>}
-    {searchOpen && <label className="card-family-search" id={searchId}><Search size={14} /><span className="visually-hidden">{t.searchSubCards}</span><input ref={searchInput} type="search" value={search} disabled={interacting} onChange={event => setSearch(event.target.value)} placeholder={t.findSubCard} /></label>}
+    {searchOpen && <label className="card-family-search control-well" id={searchId}><Search size={14} /><span className="visually-hidden">{t.searchSubCards}</span><input ref={searchInput} type="search" value={search} disabled={interacting} onChange={event => setSearch(event.target.value)} placeholder={t.findSubCard} /></label>}
     {onlyOpen && <p className="card-family-filter-hint">{t.onlyOpenShown}</p>}
     {writable && onReorder && (filtered || !manualOrder) && <p className="card-family-reorder-hint">{filtered ? t.reorderFiltered : t.reorderManual}</p>}
     {awaitingCatalog && <div className="card-family-reorder-notice card-family-refresh-notice" role="status">
@@ -1006,22 +1029,24 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
       </SortableContext>
       {createPortal(<DragOverlay dropAnimation={null} adjustScale={false} zIndex={140} style={{ pointerEvents: 'none' }}>{draggedCard && <div className="card-family-drag-overlay" aria-hidden="true"><FamilyCardRow card={draggedCard} catalog={catalog} lookups={lookups} handPositions={handPositions.get(draggedCard.id)} disabled writable={false} onOpen={onOpen} /></div>}</DragOverlay>, document.body)}
     </DndContext>
-    {shown.length === 0 && <p className="card-family-empty">{emptyMessage}</p>}
+    {shown.length === 0 && (canContainChildren && !activeChildren.length
+      ? <EmptyState className="card-family-empty" message={emptyMessage} action={writable ? { label: t.attachSubCards, onClick: onAttach, disabled: interacting } : undefined} />
+      : <EmptyState compact className="card-family-empty" message={emptyMessage} />)}
     </div>
     </div>}
     {/* History stays below the family to keep family controls together. */}
     {!parentPicker && <>
       <div className="card-family-card-tools">
         <DependencyGate card={card} cardsById={cardsById} disabled={disabled} onReveal={revealDependencies} />
-        <Button type="button" variant="ghost" size="sm" aria-pressed={dependenciesOpen} disabled={interacting}
+        <Button type="button" className="control-toggle" variant="ghost" size="sm" aria-pressed={dependenciesOpen} disabled={interacting}
           title={t.dependenciesTitle} onClick={() => { const next = !dependenciesOpen; setDependenciesOpen(next); if (next) setHistoryOpen(false); }}><Link2 size={14} />{t.dependenciesAction}</Button>
-        <Button type="button" variant="ghost" size="sm" aria-pressed={historyOpen} disabled={interacting}
+        <Button type="button" className="control-toggle" variant="ghost" size="sm" aria-pressed={historyOpen} disabled={interacting}
           title={t.historyTitle} onClick={() => { const next = !historyOpen; setHistoryOpen(next); if (next) setDependenciesOpen(false); }}><HistoryIcon size={14} />{t.historyAction}</Button>
       </div>
-      {dependenciesOpen && <CardDependenciesSection card={card} catalog={catalog} cardsById={cardsById} disabled={disabled || pending} writable={writable}
+      {dependenciesOpen && <CardDependenciesSection key={card.id} card={card} catalog={catalog} cardsById={cardsById} disabled={disabled || pending} writable={writable}
         onEdit={onEdit} onOpen={onOpen} onClose={() => setDependenciesOpen(false)} />}
-      {historyOpen && <CardHistorySection card={card} source={source} refreshKey={catalog.indexedAt} disabled={disabled}
-        titlesById={titlesById} onOpenById={openCardById} onClose={() => setHistoryOpen(false)} />}
+      {historyOpen && <CardHistorySection key={`${card.id}:${lang}`} card={card} catalog={catalog} source={source} refreshKey={catalog.indexedAt} disabled={disabled}
+        onOpenById={openCardById} onClose={() => setHistoryOpen(false)} />}
     </>}
     {ownerCard && onEdit && <CardQuickSettings key={ownerCard.id} card={catalog.cards.find(candidate => candidate.id === ownerCard.id) ?? ownerCard} catalog={catalog} source={source}
       tab={settingsTab} onTabChange={setSettingsTab} anchor={ownerTrigger.current} disabled={pending || !writable} onEdit={onEdit} onClose={closeOwner} />}
@@ -1059,7 +1084,7 @@ function FamilyCardRow({ card, catalog, lookups, handPositions, current, parent,
   const effort = parent && card.kind === 'hero' ? cardHeroEffort(card, { cards: family }) : card.effort;
   const deck = catalog.decks.find(deck => deck.id === card.deckId);
   const deckName = card.deckId ? deck?.title ?? t.deckUnavailable : t.noDeck;
-  const waiting = (card.dependsOn ?? []).filter(id => lookups.cardById.get(id)?.state !== 'done').map(id => lookups.cardById.get(id)?.title ?? id);
+  const waiting = openDependencies(card.dependsOn, lookups.cardById).map(dependency => dependency.title);
   const blocked = visualState === 'blocked';
   let state = card.kind === 'task' && card.state && card.state !== 'not-started' ? stateLabel(card.state, lang) : '';
   if (blocked) state = t.blocked;
@@ -1071,12 +1096,13 @@ function FamilyCardRow({ card, catalog, lookups, handPositions, current, parent,
     data-kind={card.kind} data-state={card.state ?? undefined} data-progress-state={visualState} onPointerDown={onPointerDown}>
     <div className="card-family-row-main">
       <div className="card-family-row-title">
-        <CardValueHint text={card.title} measure=".card-family-row-open > strong"><button type="button" className="card-family-row-open" disabled={disabled}
+        <div className="card-family-row-labels"><CardValueHint text={card.title} measure=".card-family-row-open > strong"><button type="button" className="card-family-row-open" disabled={disabled}
           onClick={() => onOpen(card)} aria-current={current ? 'true' : undefined} aria-label={label} title={label}>
           {parent && <span className="card-family-hero-icon" aria-hidden="true">{card.kind === 'doc' ? <NotebookText size={12} /> : <Crown size={12} />}</span>}
           <strong>{card.version && <small>{card.version}</small>}<TagTitlePrefix tags={card.tags} definitions={catalog.projectTags} />{card.title}</strong>
         </button></CardValueHint>
         {remainingTags.length > 0 && <div className="card-family-row-tags"><CardTags tags={remainingTags} definitions={catalog.projectTags} compact maxVisible={2} /></div>}
+        </div>
         <div className="card-family-row-actions">
           {!card.owner && writable && onOwner && <Button type="button" variant="ghost" size="icon" className="card-family-assign-owner" disabled={disabled}
             title={t.assignOwner(card.title, t.unassigned)} aria-label={t.assignOwner(card.title, t.unassigned)} onClick={event => onOwner(card, event.currentTarget)}><UserRound size={14} /></Button>}
@@ -1171,7 +1197,7 @@ export function CardFamilyPopover({ hero, children: allChildren, disabled, membe
   }}>
     <DropdownMenu.Trigger asChild><button ref={trigger} type="button" className="card-family-trigger" disabled={unavailable} aria-label={t.parentStrip(hero.title)}>
       <span className="card-material-glare" aria-hidden="true" />
-      <span className="card-family-trigger-label"><TagTitlePrefix tags={hero.tags} definitions={projectTags} /><span>{hero.title}</span></span>
+      <span className="card-family-trigger-label"><TagTitlePrefix tags={hero.tags} definitions={projectTags} /><span title={hero.title}>{hero.title}</span></span>
     </button></DropdownMenu.Trigger>
     <DropdownMenu.Portal><DropdownMenu.Content className="card-family-popover" side={side} align="start" sideOffset={6} collisionPadding={12} aria-label={t.subCardsOf(hero.title)}>
       <DropdownMenu.Arrow className="card-family-popover-arrow" width={12} height={7} />
@@ -1180,7 +1206,7 @@ export function CardFamilyPopover({ hero, children: allChildren, disabled, membe
       <div className="card-family-popover-list">{children.map(card => <DropdownMenu.Item key={card.id} className="card-family-popover-row" data-kind={card.kind} data-state={card.state ?? undefined} onSelect={() => select(card)}>
         <strong><TagTitlePrefix tags={card.tags} definitions={projectTags} />{card.title}</strong><span>{card.state === 'done' && <Check size={12} />}{card.state ? stateLabel(card.state, lang) : (card.kind === 'doc' ? t.docCard : kindLabel(card.kind, lang))}</span><CardTags tags={card.tags} definitions={projectTags} compact /><CardMetrics card={card} members={members} />
       </DropdownMenu.Item>)}</div>
-      {!children.length && <p className="card-family-empty">{t.noSubCards}</p>}
+      {!children.length && <EmptyState compact className="card-family-empty" message={t.noSubCards} />}
     </DropdownMenu.Content></DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }

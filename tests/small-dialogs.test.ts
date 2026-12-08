@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -162,7 +162,7 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
     expect(details.counter[1]).toBe('tabular-nums');
     expect(details.counter[2]).toBe(true);
     expect(details.fields[0]).toBeGreaterThan(0);
-    // 2026-11-10: the Foil Rule — recessed fields are 2px (--control-radius) rectangles (was 4px), probed as a token.
+    // 2026-11-10: the Foil Rule — recessed fields are --control-radius rectangles (4px since 2026-12-07), probed as a token.
     expect(details.fields.slice(1)).toEqual([details.fields[4], 'none', true, details.fields[4]]);
     expect(details.focusInside).toBe(true);
   });
@@ -206,6 +206,17 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
     expect(details.keycaps).toMatchObject({ height: '22px', color: 'rgb(205, 200, 220)', background: 'none', name: 'Slash', label: '/' });
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(`!document.querySelector('.shortcuts-panel')`);
+  });
+
+  it('moves focus to the requested shortcut section without changing the page URL', async () => {
+    await open('shortcuts', { screens: ['app', 'cards'] }, 375);
+    const result = await page.evaluate(`(() => {
+      const url = location.href;
+      document.querySelector('.shortcuts-panel-jump button:last-child').click();
+      return { id: document.activeElement.id, unchanged: location.href === url,
+        visible: document.activeElement.getBoundingClientRect().top >= document.querySelector('.shortcuts-panel-body').getBoundingClientRect().top };
+    })()`);
+    expect(result).toEqual({ id: 'shortcuts-group-bulk', unchanged: true, visible: true });
   });
 
   it('shows Command and accessible words on an emulated Mac in either theme', async () => {
@@ -277,8 +288,8 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
           expect(part.top).toBeGreaterThanOrEqual(before.panel.top);
           expect(part.bottom).toBeLessThanOrEqual(before.panel.bottom);
         }
-        expect(before.close.width).toBeGreaterThanOrEqual(44);
-        expect(before.close.height).toBeGreaterThanOrEqual(44);
+        expect(before.close.width).toBeGreaterThanOrEqual(touchTargetPx);
+        expect(before.close.height).toBeGreaterThanOrEqual(touchTargetPx);
         expect(before.body.top).toBeGreaterThanOrEqual(before.head.bottom);
         expect(before.body.bottom).toBeLessThanOrEqual(before.foot.top);
         expect(before.body.scrollHeight).toBeGreaterThan(before.body.clientHeight);

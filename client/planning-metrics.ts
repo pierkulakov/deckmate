@@ -34,6 +34,16 @@ export function formatPlanningDate(iso: string, lang?: Lang): string {
   return new Intl.DateTimeFormat(locale(lang), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(dayTimestamp(iso)));
 }
 
+/**
+ * 2026-11-28: the whole-number share a counter shows. Rounding alone read 1 of 214 done as 0% and 213 of 214 as 100%,
+ * so any finished work is at least 1% and anything unfinished at most 99%.
+ */
+export function donePercent(done: number, total: number): number {
+  if (total <= 0 || done <= 0) return 0;
+  if (done >= total) return 100;
+  return Math.min(99, Math.max(1, Math.round(done / total * 100)));
+}
+
 export function metrics(cards: readonly CatalogCard[]) {
   const taskCards = cards.filter(card => card.kind === 'task' && !card.archived && !card.deleted);
   const estimated = taskCards.filter(card => typeof card.effort === 'number' && Number.isFinite(card.effort));
@@ -44,7 +54,7 @@ export function metrics(cards: readonly CatalogCard[]) {
     effort: estimated.reduce((sum, card) => sum + card.effort!, 0),
     doneEffort: estimated.filter(card => card.state === 'done').reduce((sum, card) => sum + card.effort!, 0),
     unestimated: taskCards.length - estimated.length,
-    percent: taskCards.length ? Math.round(done / taskCards.length * 100) : 0,
+    percent: donePercent(done, taskCards.length),
   };
 }
 
@@ -84,11 +94,4 @@ export function monthStart(iso: string, offset = 0): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** ISO 8601 week number: weeks start on Monday, week 1 holds the year's first Thursday. */
-export function isoWeek(iso: string): number {
-  const date = new Date(dayTimestamp(iso));
-  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
-  const yearStart = new Date(date);
-  yearStart.setUTCMonth(0, 1);
-  return Math.ceil(((date.getTime() - yearStart.getTime()) / millisecondsPerDay + 1) / 7);
-}
+export { isoWeek } from '../src/iso-week.ts';

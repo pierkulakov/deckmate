@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { shortReference } from '../src/references.ts';
 import { recordDecision } from '../src/open-questions.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -32,11 +32,33 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     }
     await delay(70);
   }
-  async function key(key: string, code = key) {
-    const virtualKey = { Escape: 27, Enter: 13, Tab: 9, Space: 32, ArrowDown: 40, KeyW: 87 }[code];
-    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: virtualKey,
+  async function key(key: string, code = key, modifiers = 0) {
+    const virtualKey = { Escape: 27, Enter: 13, Tab: 9, Space: 32, ArrowDown: 40, ArrowRight: 39, KeyW: 87 }[code];
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode: virtualKey,
       ...(type === 'keyDown' && (key === 'Enter' || key === ' ') ? { text: key === 'Enter' ? '\r' : ' ' } : {}) });
     await delay(100);
+  }
+  async function tap(selector: string) {
+    const point = await page.callFunction(`selector => { const b = document.querySelector(selector).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }`, selector);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  async function holdZeroTimers() {
+    await page.evaluate(`(() => {
+      const schedule = window.setTimeout, cancel = window.clearTimeout, tasks = new Map();
+      window.setTimeout = (callback, timeout, ...args) => {
+        if (timeout !== 0 || typeof callback !== 'function') return schedule(callback, timeout, ...args);
+        const id = schedule(() => {}, 0);
+        tasks.set(id, () => callback(...args));
+        return id;
+      };
+      window.clearTimeout = id => { tasks.delete(id); cancel(id); };
+      window.finishZeroTimers = () => {
+        window.setTimeout = schedule; window.clearTimeout = cancel;
+        delete window.finishZeroTimers;
+        for (const task of tasks.values()) task();
+      };
+    })()`);
   }
   async function openReview() {
     if (!await page.evaluate(`Boolean(document.querySelector('.card-review-menu'))`)) await click('.card-state-review');
@@ -222,28 +244,14 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await requestChanges();
     await until(`document.activeElement === document.querySelector('.journey-return-reason input') && document.body.style.pointerEvents === 'none'`);
     // 2026-11-10: hold the close tasks so the next pointer action precedes focus restoration on every runner.
-    await page.evaluate(`(() => {
-      const schedule = window.setTimeout, cancel = window.clearTimeout, tasks = new Map();
-      window.setTimeout = (callback, timeout, ...args) => {
-        if (timeout !== 0 || typeof callback !== 'function') return schedule(callback, timeout, ...args);
-        const id = schedule(() => {}, 0);
-        tasks.set(id, () => callback(...args));
-        return id;
-      };
-      window.clearTimeout = id => { tasks.delete(id); cancel(id); };
-      window.finishReturnClose = () => {
-        window.setTimeout = schedule; window.clearTimeout = cancel;
-        delete window.finishReturnClose;
-        for (const task of tasks.values()) task();
-      };
-    })()`);
+    await holdZeroTimers();
     try {
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 });
       await until(`!document.querySelector('.journey-return')`);
       await openReview();
       await until(`document.activeElement === document.querySelector('.card-review-menu')`);
       await page.evaluate(`(() => {
-        window.finishReturnClose();
+        window.finishZeroTimers();
         return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       })()`);
       expect(await page.evaluate(`document.activeElement === document.querySelector('.card-review-menu')`)).toBe(true);
@@ -254,7 +262,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await key('Escape');
       await until(`document.activeElement === document.querySelector('.card-state-review')`);
     } finally {
-      await page.evaluate('window.finishReturnClose?.()');
+      await page.evaluate('window.finishZeroTimers?.()');
     }
   });
 
@@ -293,10 +301,12 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
 
   it('Play starts and stops work without reassigning; Space keeps its two-step assignment outside Review', async () => {
     await render({ state: 'not-started', owner: 'Leo Park' });
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-state-play .lucide-play'))`)).toBe(true);
     await click('.card-state-play');
     expect(await page.evaluate('window.firstBatch.requests[0]')).toMatchObject({ action: 'set-card-state', state: 'started' });
     expect(await page.evaluate(`document.querySelector('.card-state-play').getAttribute('aria-pressed')`)).toBe('true');
     expect(await page.evaluate(`document.querySelector('.card-state-play').title`)).toBe('Stop work · return to planned');
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-state-play .lucide-pause'))`)).toBe(true);
     await click('.card-state-play');
     expect(await page.evaluate('window.firstBatch.requests[1]')).toMatchObject({ action: 'set-card-state', state: 'not-started' });
     await page.evaluate(`document.querySelector('.card-preview-title').focus()`);
@@ -402,6 +412,17 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     }
   });
 
+  // 2026-12-07: a disabled button showed no reason and dropped focus to the page when pressed.
+  it('names why a Hero with open Task Sub Cards takes no done mark and keeps the mark focusable', async () => {
+    await render({ kind: 'hero', state: null, family: true });
+    const mark = '.card-preview-hero-mark button';
+    expect(await page.evaluate(`(() => { const button = document.querySelector('${mark}'); return [button.disabled, button.getAttribute('aria-disabled'), button.title]; })()`))
+      .toEqual([false, 'true', 'Done when its Task Sub Cards are accepted: 0 of 1']);
+    await click(mark);
+    expect(await page.evaluate(`document.activeElement === document.querySelector('${mark}')`)).toBe(true);
+    expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
+  });
+
   it('keeps tags visible above ID, opens their full section and restores keyboard focus', async () => {
     await render({ tags: 20 });
     expect(await page.evaluate(`Boolean(document.querySelector('.card-preview-relations, .card-preview-sheet .card-indicators'))`)).toBe(false);
@@ -474,21 +495,33 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.evaluate('window.firstBatch.failHistory(true)');
     await click('.card-history-more button');
     await until(`Boolean(document.querySelector('.card-history-error button'))`);
-    expect(await page.evaluate(`document.querySelectorAll('.card-history-event').length`)).toBe(1);
+    expect(await page.evaluate(`document.querySelectorAll('.card-history-change').length`)).toBe(1);
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-history-earlier'))`)).toBe(false);
     await page.evaluate('window.firstBatch.failHistory(false); window.firstBatch.holdHistory()');
     await click('.card-history-error button');
     expect(await page.evaluate(`document.querySelector('.card-history-error button').disabled`)).toBe(true);
     await page.evaluate('window.firstBatch.finishHistory()');
-    await until(`document.querySelectorAll('.card-history-event').length === 2`);
+    await until(`document.querySelectorAll('.card-history-change').length === 2`);
     expect(await page.evaluate('window.firstBatch.historyCursors')).toEqual([null, 'older', 'older']);
+    expect(await page.evaluate(`document.activeElement === document.querySelector('.card-history-heading h3')`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('.card-history-caption time').dateTime`)).toBe('2026-11-10T10:04:00Z');
+    await click('.card-history-disclosure');
+    await page.evaluate(`document.querySelector('.card-history-related a').focus(); window.firstBatch.refreshCatalog()`);
+    await until(`document.querySelectorAll('.card-history-change').length === 3`);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('.card-history-phrase'), row => row.innerText)`)).toEqual(['Bookmarked', 'Description updated', 'Card created']);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('.card-history-caption time'), time => time.dateTime)`)).toEqual(['2026-11-10T10:06:00Z']);
+    expect(await page.evaluate(`document.activeElement.matches('.card-history-related a') && !document.querySelector('.card-history-more')`)).toBe(true);
   });
 
   it('limits the overview title and exposes the whole title without changing the editor', async () => {
     await render({ title: 'Очень длинное название карточки '.repeat(20) });
     await until(`Boolean(document.querySelector('.card-preview-title-toggle'))`);
-    expect(await page.evaluate(`document.querySelector('.card-preview-title').getBoundingClientRect().height`)).toBeLessThanOrEqual(107);
+    expect(await page.evaluate(`document.querySelector('.card-preview-title-toggle').getBoundingClientRect().top >= document.querySelector('.card-preview-title').getBoundingClientRect().bottom`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('.card-preview-title').getBoundingClientRect().height`)).toBeLessThanOrEqual(112);
     await click('.card-preview-title-toggle');
-    expect(await page.evaluate(`document.querySelector('.card-preview-title').getBoundingClientRect().height`)).toBeGreaterThan(107);
+    expect(await page.evaluate(`document.querySelector('.card-preview-title').getBoundingClientRect().height`)).toBeGreaterThan(112);
+    await page.evaluate(`window.firstBatch.updateCard({ title: 'Short title' })`);
+    await until(`!document.querySelector('.card-preview-title-toggle')`);
   });
 
   it('keeps the preview chrome compact and the reading title full-width on a narrow Russian screen', async () => {
@@ -508,11 +541,11 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
           focusedShell: Boolean(reading.closest('.card-focus-mode')), contentTop: reading.getBoundingClientRect().top };
       })()`);
       expect(layout.rail).toBe(36);
-      expect(layout.railRadius).toBe('2px');
+      expect(layout.railRadius).toBe('4px');
       expect(layout.close).toBe('Закрыть карточку');
       expect(layout.title).toBeGreaterThanOrEqual(layout.reading - 33);
       expect(layout.editHeight).toBe(30);
-      expect(layout.editRadius).toBe('2px');
+      expect(layout.editRadius).toBe('4px');
       expect(layout.overflow).toBe(false);
       expect(layout.focusedShell).toBe(true);
       expect(layout.contentTop).toBeLessThanOrEqual(300);
@@ -572,7 +605,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
           const rect = label.getBoundingClientRect(), iconRect = icon.getBoundingClientRect(), textRect = text.getBoundingClientRect();
           const style = getComputedStyle(label), range = document.createRange();
           range.selectNodeContents(text);
-          return { text: label.textContent, icon: icon.classList.contains('lucide-file-text'), hiddenIcon: icon.getAttribute('aria-hidden'),
+          return { text: label.textContent, icon: icon.classList.contains('lucide-notebook-text'), hiddenIcon: icon.getAttribute('aria-hidden'),
             weight: style.fontWeight, muted: style.color === getComputedStyle(tools.querySelector('button')).color,
             aligned: Math.abs(iconRect.top + iconRect.height / 2 - textRect.top - textRect.height / 2) < 1,
             oneLine: range.getClientRects().length === 1, fits: rect.left >= 0 && rect.right <= tools.getBoundingClientRect().left
@@ -610,6 +643,8 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
   });
 
   it('pins tags, Edit, save status and the blocker warning while the text scrolls', async () => {
+    // 2026-12-07: a window lower than 880px scrolls the whole sheet instead; an earlier case may have cleared the override.
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     const markdown = Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1} keeps the card text going past the window.`).join(String.fromCharCode(10).repeat(2));
     await render({ markdown, tags: 1, dependencies: true });
     const measure = () => page.evaluate(`(() => {
@@ -643,6 +678,96 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       return [status.classList.contains('is-calm'), status.title, status.textContent]; })()`)).toEqual([true, 'Saved to file', 'Saved to file']);
   });
 
+  it('gives the text most of a low window: the dock scrolls with it and only the band stays at the bottom', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1219, height: 640, deviceScaleFactor: 1, mobile: false });
+    try {
+      const markdown = Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1} keeps the card text going past the window.`).join(String.fromCharCode(10).repeat(2));
+      // The one fixture card keeps the reading place an earlier case scrolled to; a reader wheel ends that restore and
+      // a return to the top forgets it, so this card opens as a fresh one would.
+      await render({ markdown, tags: 1, dependencies: true, journey: true });
+      await page.evaluate(`(() => { const reader = document.querySelector('.card-preview-scroll'); reader.dispatchEvent(new WheelEvent('wheel')); reader.scrollTop = 0; })()`);
+      await delay(60);
+      await render({ markdown, tags: 1, dependencies: true, journey: true });
+      await waitForLayout(page.evaluate, '.card-preview-sheet');
+      const measure = () => page.evaluate(`(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const sheet = box('.card-preview-sheet'), panels = box('.card-preview-panels'), band = box('.card-preview-material-band');
+        const scroller = document.querySelector('.card-preview-scroll'), port = scroller.getBoundingClientRect();
+        const shown = selector => { const r = box(selector); return r.top >= sheet.top && r.bottom <= band.top; };
+        // 2026-12-07: the band spans the sheet edge to edge and the scroll area, with its scrollbar, ends at the band.
+        return { text: Math.round(Math.min(panels.bottom, band.top) - Math.max(panels.top, sheet.top)), bandGap: Math.round(sheet.bottom - band.bottom),
+          bandEdges: [band.left - sheet.left, sheet.right - band.right, band.top - port.bottom].map(Math.round),
+          scrollTop: scroller.scrollTop, end: scroller.scrollHeight - scroller.clientHeight, focused: document.activeElement === document.querySelector('.card-preview-title'),
+          dockBelow: box('.card-preview-dock').top >= band.top, shown: ['.card-content-edit-action', '.card-id-chip', '.card-preview-tags'].map(shown) };
+      })()`);
+      const top = await measure();
+      expect(top.text).toBeGreaterThanOrEqual(300);
+      expect(top.bandGap).toBe(0);
+      expect(top.bandEdges).toEqual([0, 0, 0]);
+      expect(top.dockBelow).toBe(true);
+      expect([top.scrollTop, top.focused]).toEqual([0, true]);
+      const centre = await page.evaluate(`(() => { const r = document.querySelector('.card-preview-panels').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 120 }; })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...centre });
+      for (let step = 0; step < 30; step++) await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...centre, deltaX: 0, deltaY: 400 });
+      await until(`(s => s.scrollTop >= s.scrollHeight - s.clientHeight - 1)(document.querySelector('.card-preview-scroll'))`);
+      const end = await measure();
+      expect(end.shown).toEqual([true, true, true]);
+      expect(end.bandGap).toBe(0);
+      expect(end.bandEdges).toEqual([0, 0, 0]);
+      expect(await page.evaluate(`document.querySelector('.card-preview-panels').hasAttribute('data-more-below')`)).toBe(false);
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+  });
+
+  it('brings a question about the state into view when a low window has scrolled past its place', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1219, height: 640, deviceScaleFactor: 1, mobile: false });
+    try {
+      const markdown = Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1} keeps the card text going past the window.`).join(String.fromCharCode(10).repeat(2));
+      await render({ markdown, dependencies: true, state: 'not-started', owner: 'Maya Chen' });
+      await waitForLayout(page.evaluate, '.card-preview-sheet');
+      await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop = 900`);
+      await until(`document.querySelector('.card-preview-scroll').scrollTop > 600`);
+      await page.evaluate(`document.querySelector('.card-preview-title').focus({ preventScroll: true })`);
+      await key(' ', 'Space');
+      await until(`Boolean(document.querySelector('.dependency-warning'))`);
+      expect(await page.evaluate(`(() => { const port = document.querySelector('.card-preview-scroll').getBoundingClientRect(), box = document.querySelector('.dependency-warning').getBoundingClientRect();
+        return box.top >= port.top - 1 && box.bottom <= port.bottom + 1; })()`)).toBe(true);
+      expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
+      await click('.dependency-warning-actions button:first-child');
+      // The next case opens this card as a fresh one: a reader wheel ends the restore and the top forgets the place.
+      await page.evaluate(`(() => { const reader = document.querySelector('.card-preview-scroll'); reader.dispatchEvent(new WheelEvent('wheel')); reader.scrollTop = 0; })()`);
+      await delay(60);
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+  });
+
+  it('keeps the draft being typed in view when a conflict notice arrives in a low window', async () => {
+    // The deck's own rows above the card leave the sheet about this tall in a 1219×640 window.
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1219, height: 480, deviceScaleFactor: 1, mobile: false });
+    try {
+      const markdown = 'Проверить освещение и материалы модели.\n\n'.repeat(12);
+      await render({ lang: 'ru', theme: 'light', markdown, journey: true });
+      await click('.card-content-edit-action');
+      await page.evaluate(`(() => { const text = document.querySelector('.card-edit-text'); text.focus(); text.setSelectionRange(text.value.length, text.value.length); })()`);
+      await page.send('Input.insertText', { text: ' Проверка.' });
+      await page.callFunction(`body => window.firstBatch.updateCard({ markdown: body })`, 'Сверить силуэт.\n\n' + markdown);
+      await until(`Boolean(document.querySelector('.card-content-conflict summary'))`);
+      await waitForLayout(page.evaluate, '.card-edit-text, .card-content-conflict');
+      expect(await page.evaluate(`(() => {
+        const text = document.querySelector('.card-edit-text'), field = text.getBoundingClientRect();
+        const port = document.querySelector('.card-preview-panels').getBoundingClientRect(), dock = document.querySelector('.card-preview-dock').getBoundingClientRect();
+        return [document.activeElement === text, field.top >= port.top - 1, field.bottom <= Math.min(port.bottom, dock.top) + 1];
+      })()`)).toEqual([true, true, true]);
+      await click('.card-content-conflict-actions button');
+      await until(`document.querySelector('.card-edit-save').textContent === 'Записать мой текст'`);
+      await click('.card-edit-save');
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+  });
+
   it('distinguishes saved file text from unsaved and browser-stashed drafts', async () => {
     await render({ lang: 'ru' });
     expect(await page.evaluate(`document.querySelector('.card-content-save-status').textContent`)).toBe('Сохранено в файле');
@@ -651,12 +776,92 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await until(`document.querySelector('.card-content-save-status').textContent.includes('несохранённый')`);
     await key('Escape');
     expect(await page.evaluate(`document.querySelector('.card-draft-banner').textContent`)).toContain('Черновик в этом браузере');
+    expect(await page.evaluate(`document.querySelector('.card-draft-banner-actions button:last-child').textContent`)).toBe('Удалить черновик');
     await click('.card-draft-banner-actions button');
     await click('.card-edit-save');
     await until(`document.querySelector('.card-content-save-status')?.textContent === 'Сохранено в файле'`);
     expect(await page.evaluate('window.firstBatch.requests[0].action')).toBe('update-card-content');
     await until(`document.activeElement === document.querySelector('.card-content-edit-action')`);
     expect(await page.evaluate(`getComputedStyle(document.activeElement).outlineStyle`)).toBe('none');
+  });
+
+  it('explains the title requirement before saving and keeps a separate write warning after correction', async () => {
+    await render({ lang: 'ru' });
+    await click('.card-content-edit-action');
+    await page.send('Input.insertText', { text: 'Правка ' });
+    await page.evaluate(`window.firstBatch.failEdit('unconfirmed')`);
+    await click('.card-edit-save');
+    await until(`Boolean(document.querySelector('.card-content-notice'))`);
+    const warning = await page.evaluate(`document.querySelector('.card-content-notice').textContent`);
+    await page.evaluate(`document.querySelector('.card-edit-text').focus(); document.querySelector('.card-edit-text').select()`);
+    await page.send('Input.insertText', { text: '\nТекст без названия' });
+    expect(await page.evaluate(`(() => {
+      const field = document.querySelector('.card-edit-text');
+      return field.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent);
+    })()`)).toContain('Введите название в первой строке.');
+    expect(await page.evaluate(`document.querySelector('.card-edit-save').disabled`)).toBe(true);
+    await key('Enter', 'Enter', 2);
+    await page.evaluate(`document.querySelector('.card-edit-text').setSelectionRange(0, 0)`);
+    await page.send('Input.insertText', { text: 'Паром' });
+    await until(`!document.querySelector('.card-edit-save').disabled && !document.querySelector('.card-edit-title-hint')`);
+    expect(await page.evaluate(`document.querySelector('.card-content-notice').textContent`)).toBe(warning);
+    expect(await page.evaluate('window.firstBatch.requests.length')).toBe(1);
+  });
+
+  it('keeps keyboard suggestions, their reset action and formatting inside the focused editor dialog', async () => {
+    await render();
+    await click('.card-preview-focus');
+    await until(`document.activeElement.matches('.card-focus-mode textarea')`);
+    await page.send('Input.insertText', { text: '/' });
+    await until(`Boolean(document.querySelector('.card-focus-mode [role="listbox"]'))`);
+    await key('ArrowDown');
+    expect(await page.evaluate(`(() => {
+      const field = document.activeElement, list = document.getElementById(field.getAttribute('aria-controls'));
+      const chosen = document.getElementById(field.getAttribute('aria-activedescendant'));
+      return list.contains(chosen) && chosen.getAttribute('aria-selected') === 'true' && chosen.textContent.includes('Heading 2');
+    })()`)).toBe(true);
+    await key('Enter');
+    await until(`document.activeElement.value?.startsWith('## ')`);
+    await page.send('Input.insertText', { text: '/zzzzz' });
+    await until(`Boolean(document.querySelector('.editor-command-menu .ui-empty button'))`);
+    expect(await page.evaluate(`document.querySelector('.editor-command-footer').textContent`)).not.toContain('insert');
+    await key('Tab');
+    expect(await page.evaluate(`document.activeElement.textContent`)).toBe('Show all commands');
+    await key('Enter');
+    await until(`document.activeElement.matches('.card-edit-text') && Boolean(document.querySelector('[role="listbox"] [role="option"]'))`);
+    expect(await page.evaluate(`document.activeElement.value`)).toBe('## /Review the work\n\nCard text remains visible.');
+    await key('Escape');
+    expect(await page.evaluate(`document.activeElement.matches('.card-edit-text')`)).toBe(true);
+    await key('ArrowRight', 'ArrowRight', 8);
+    expect(await page.evaluate(`document.activeElement.selectionEnd - document.activeElement.selectionStart`)).toBe(1);
+    await until(`Boolean(document.querySelector('.card-focus-mode [role="toolbar"]'))`);
+    await key('Tab');
+    expect(await page.evaluate(`document.activeElement.getAttribute('aria-label')`)).toBe('Bold');
+    await key('Enter');
+    await until(`document.activeElement.matches('.card-edit-text') && document.activeElement.value.includes('**R**')`);
+    expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
+  });
+
+  it('uses Enter on media buttons without submitting the card and returns the caret to the insertion', async () => {
+    await render();
+    await click('.card-content-edit-action');
+    const paste = () => page.evaluate(`(() => {
+      const data = new DataTransfer(); data.items.add(new File(['file'], 'ferry.png', { type: 'image/png' }));
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    })()`);
+    await paste();
+    await until(`document.activeElement.matches('.editor-media-insert input')`);
+    await key('Enter');
+    expect(await page.evaluate(`document.activeElement.matches('.editor-media-insert input')`)).toBe(true);
+    await key('Tab'); await key('Enter');
+    const link = '![ferry.png](<img/ferry.png>)';
+    await until(`document.activeElement.matches('.card-edit-text') && !document.querySelector('.editor-media-insert')`);
+    expect(await page.evaluate(`document.activeElement.value.slice(0, document.activeElement.selectionEnd)`)).toBe(link);
+    await paste(); await until(`document.activeElement.matches('.editor-media-insert input')`);
+    await key('Tab'); await key('Tab'); await key('Enter');
+    await until(`document.activeElement.matches('.card-edit-text') && !document.querySelector('.editor-media-insert')`);
+    expect(await page.evaluate(`document.activeElement.value`)).toBe(link + 'Review the work\n\nCard text remains visible.');
+    expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
   });
 
   it.each([false, true])('keeps a %s stashed text draft editable and saves after unrelated manifest refreshes', async stashed => {
@@ -719,7 +924,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.send('Input.insertText', { text: 'Human draft ' });
     const draft = await page.evaluate(`document.querySelector('.card-edit-text').value`);
     await page.evaluate(`window.firstBatch.updateCard({ title: 'External title', markdown: 'External body.' })`);
-    await until(`document.querySelector('.card-content-conflict-columns > section:last-child pre')?.textContent === ${JSON.stringify('External title\n\nExternal body.')}`);
+    await until(`document.querySelector('.card-content-conflict textarea[readonly]')?.value === ${JSON.stringify('External title\n\nExternal body.')}`);
     expect(await page.evaluate(`document.querySelector('.card-edit-text').value`)).toBe(draft);
     expect(await page.evaluate(`document.querySelector('.card-edit-save').disabled`)).toBe(true);
     expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
@@ -736,6 +941,142 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await until(`document.querySelector('.card-edit-text')?.value === ${JSON.stringify('External title\n\nExternal body.')}`);
     expect(await page.evaluate(`Boolean(document.querySelector('.card-content-conflict'))`)).toBe(false);
     await click('.card-edit-link.is-cancel');
+  });
+
+  it('moves a draft onto a revision that changed only the frontmatter and saves it under the new hash', async () => {
+    await render();
+    await click('.card-content-edit-action');
+    await page.send('Input.insertText', { text: 'Human ' });
+    const draft = await page.evaluate(`document.querySelector('.card-edit-text').value`);
+    await page.evaluate(`window.firstBatch.updateCard({ state: 'started', owner: 'Build Agent' })`);
+    const seen = new Set<string>();
+    const deadline = Date.now() + 600;
+    while (Date.now() < deadline) {
+      seen.add(await page.evaluate(`JSON.stringify([Boolean(document.querySelector('.card-content-conflict')), document.querySelectorAll('[role="alert"]').length])`));
+      await delay(20);
+    }
+    expect([...seen]).toEqual(['[false,0]']);
+    expect(await page.evaluate(`document.querySelector('.card-edit-text').value`)).toBe(draft);
+    expect(await page.evaluate(`document.querySelector('.card-edit-save').disabled`)).toBe(false);
+    await click('.card-edit-save');
+    await until(`!document.querySelector('.card-edit-text')`);
+    expect(await page.evaluate('window.firstBatch.requests')).toEqual([{
+      action: 'update-card-content', cardId: 'card:preview', title: 'Human Review the work',
+      markdown: 'Card text remains visible.', sourceHash: 'card-hash-refreshed', manifestHash: 'manifest-hash',
+    }]);
+  });
+
+  it('repeats a save refused for a frontmatter-only revision once the draft has moved onto it', async () => {
+    await render();
+    await click('.card-content-edit-action');
+    await page.send('Input.insertText', { text: 'Human ' });
+    await page.evaluate(`window.firstBatch.failEdit('conflict-once')`);
+    await click('.card-edit-save');
+    await until(`!document.querySelector('.card-edit-text')`);
+    expect(await page.evaluate('window.firstBatch.requests.map(request => request.sourceHash)')).toEqual(['card-hash', 'card-hash-refreshed']);
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-content-conflict, .card-content-notice'))`)).toBe(false);
+    await until(`document.querySelector('.card-preview-title')?.textContent === 'Human Review the work'`);
+  });
+
+  it('opens the text with the caret after the clicked block, never in the title', async () => {
+    await render({ markdown: 'Keep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget.' });
+    async function press(selector: string, index: number) {
+      const point = await page.callFunction(`(selector, index) => {
+        const box = document.querySelectorAll(selector)[index].getBoundingClientRect();
+        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 };
+      }`, selector, index);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await until(`document.activeElement.matches('.card-edit-text')`);
+    }
+    const typed = async () => {
+      await page.send('Input.insertText', { text: ' +' });
+      const value = await page.evaluate(`document.activeElement.value`);
+      await page.evaluate(`document.activeElement.setSelectionRange(0, document.activeElement.value.length)`);
+      await page.send('Input.insertText', { text: 'Review the work\n\nKeep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget.' });
+      await click('.card-edit-link.is-cancel');
+      await until(`Boolean(document.querySelector('.card-content-edit-action'))`);
+      return value;
+    };
+    await press('.card-preview-document p', 1);
+    expect(await typed()).toBe('Review the work\n\nKeep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget. +');
+    await press('.card-preview-document h2', 0);
+    expect(await typed()).toBe('Review the work\n\nKeep it within budget.\n\n## Check +\n\nThe **asset** must keep it within budget.');
+    await press('.card-preview-document p', 0);
+    expect(await typed()).toBe('Review the work\n\nKeep it within budget. +\n\n## Check\n\nThe **asset** must keep it within budget.');
+    await click('.card-title-edit');
+    await until(`document.activeElement.matches('.card-edit-text')`);
+    expect(await page.evaluate(`document.activeElement.selectionStart`)).toBe('Review the work'.length);
+    await click('.card-edit-link.is-cancel');
+  });
+
+  it('finds a clicked block by an ending that closes its line, not by the same words inside another paragraph', async () => {
+    const markdown = 'Run the Check before release; nothing is Done yet.\n\n## Check\n\n- Done';
+    await render({ markdown });
+    for (const [selector, expected] of [['.card-preview-document h2', markdown.replace('## Check', '## Check +')], ['.card-preview-document li', markdown + ' +']] as const) {
+      const point = await page.callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
+        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; }`, selector);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await until(`document.activeElement.matches('.card-edit-text')`);
+      await page.send('Input.insertText', { text: ' +' });
+      expect(await page.evaluate(`document.activeElement.value`)).toBe('Review the work\n\n' + expected);
+      await page.evaluate(`document.activeElement.setSelectionRange(0, document.activeElement.value.length)`);
+      await page.send('Input.insertText', { text: 'Review the work\n\n' + markdown });
+      await click('.card-edit-link.is-cancel');
+      await until(`Boolean(document.querySelector('.card-content-edit-action'))`);
+    }
+  });
+
+  it('counts the caret after a clicked block in a file with two-character line breaks', async () => {
+    await render({ markdown: 'Keep it within budget.\r\n\r\n## Check\r\n\r\nThe **asset** must keep it within budget.' });
+    const point = await page.evaluate(`(() => { const box = document.querySelectorAll('.card-preview-document p')[1].getBoundingClientRect();
+      return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    await until(`document.activeElement.matches('.card-edit-text')`);
+    await page.send('Input.insertText', { text: ' +' });
+    expect(await page.evaluate(`document.activeElement.value`)).toBe('Review the work\n\nKeep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget. +');
+    await page.evaluate(`document.activeElement.setSelectionRange(0, document.activeElement.value.length)`);
+    await page.send('Input.insertText', { text: 'Review the work\n\nKeep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget.' });
+    await click('.card-edit-link.is-cancel');
+    await until(`Boolean(document.querySelector('.card-content-edit-action'))`);
+  });
+
+  it('shows the empty-text prompt when the body holds only open questions', async () => {
+    await render({ markdown: '## Open questions\n\n- Which light colour fits the ferry? @maya' });
+    expect(await page.evaluate(`document.querySelector('.card-preview-document .card-content-empty')?.textContent`)).toBe('Add a card description in Markdown using Edit.');
+    expect(await page.evaluate(`Boolean(document.querySelector('.card-preview-document .markdown'))`)).toBe(false);
+  });
+
+  it('leaves room to merge text on a phone with the file comparison open and Save still blocked', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      const markdown = 'Проверить освещение и материалы модели.\n\n'.repeat(40);
+      await render({ lang: 'ru', markdown });
+      await click('.card-content-edit-action');
+      await page.send('Input.insertText', { text: 'Проверка: ' });
+      await page.callFunction(`body => window.firstBatch.updateCard({ markdown: body })`, 'Сверить силуэт.\n\n' + markdown);
+      await until(`Boolean(document.querySelector('.card-content-conflict summary'))`);
+      await click('.card-content-conflict summary');
+      await waitForLayout(page.evaluate, '.card-edit-text, .card-content-conflict details');
+      expect(await page.evaluate(`document.querySelector('.card-edit-text').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(144);
+      expect(await page.evaluate(`document.querySelector('.card-content-conflict-actions button').offsetHeight`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`document.querySelector('.card-content-conflict textarea').value`)).toContain('Сверить силуэт.');
+      await page.evaluate(`document.querySelector('.card-edit-text').focus(); document.activeElement.setSelectionRange(0,0)`);
+      await page.send('Input.insertText', { text: 'Сверить силуэт — ' });
+      await key('Enter', 'Enter', 2);
+      expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
+      expect(await page.evaluate(`document.querySelector('.card-edit-save').disabled`)).toBe(true);
+      await click('.card-content-conflict-actions button');
+      await until(`document.querySelector('.card-edit-save').textContent === 'Записать мой текст'`);
+      await click('.card-edit-save');
+      expect(await page.evaluate('window.firstBatch.requests[0].title')).toBe('Сверить силуэт — Проверка: Review the work');
+    } finally {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
   });
 
   it.each(['light', 'dark'])('shows keyboard focus on the scrolling questions panel in %s', async theme => {
@@ -866,7 +1207,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await click('.open-question-answer-action');
     await page.send('Input.insertText', { text: 'Keep my answer' });
     expect(await page.evaluate(`document.querySelector('.card-content-edit-action').disabled`)).toBe(true);
-    expect(await page.evaluate(`document.querySelector('.card-questions-panel-heading button').disabled`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('[id$="-questions"] .card-panel-head button').disabled`)).toBe(true);
     await key('Escape');
     await key('Escape');
     await click('.card-content-edit-action');
@@ -880,7 +1221,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await until(`document.querySelector('.catalog-results').hasAttribute('inert')`);
     await click(`.open-question-${form}-action`);
     await page.send('Input.insertText', { text: 'Keep this draft' });
-    await until(`document.querySelector('.card-questions-panel-heading button').disabled`);
+    await until(`document.querySelector('[id$="-questions"] .card-panel-head button').disabled`);
     const point = await page.evaluate(`(() => {
       const box = document.querySelector('.catalog-results').getBoundingClientRect();
       return { x: box.right - 10, y: box.top + 40 };
@@ -960,7 +1301,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     try {
       await render({ kind: 'task', lang: 'ru', theme: 'dark', people: 2 });
-      expect(await page.evaluate(`(() => { const button = document.querySelector('.card-preview-questions-shortcut'); return button.getBoundingClientRect().height >= 44 && button.textContent.includes('Вопросы и решения'); })()`)).toBe(true);
+      expect(await page.evaluate(`(() => { const button = document.querySelector('.card-preview-questions-shortcut'); return button.getBoundingClientRect().height >= ${touchTargetPx} && button.textContent.includes('Вопросы и решения'); })()`)).toBe(true);
       await click('.card-preview-questions-shortcut');
       await click('.open-question-ask-action');
       expect(await page.evaluate(`getComputedStyle(document.querySelector('.open-question-ask .open-question-answer-footer')).position`)).toBe('sticky');
@@ -968,7 +1309,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
         const panel = document.querySelector('.card-related-slot').getBoundingClientRect();
         const footer = document.querySelector('.open-question-ask .open-question-answer-footer').getBoundingClientRect();
         const buttons = [...document.querySelectorAll('.open-question-ask .open-question-answer-buttons button')].map(button => button.getBoundingClientRect());
-        return { visible: footer.bottom <= panel.bottom + 1 && footer.top >= panel.top, touch: buttons.every(button => button.height >= 44), overflow: document.documentElement.scrollWidth > innerWidth };
+        return { visible: footer.bottom <= panel.bottom + 1 && footer.top >= panel.top, touch: buttons.every(button => button.height >= ${touchTargetPx}), overflow: document.documentElement.scrollWidth > innerWidth };
       })()`);
       expect(layout).toEqual({ visible: true, touch: true, overflow: false });
       if (process.env.DECKMATE_QUESTION_SHOTS) {
@@ -1023,7 +1364,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
             together: Math.abs(buttons[0].top - buttons[1].top) < 1, right: Math.abs(buttons[1].right - footer.right) < 1,
             overflow: document.documentElement.scrollWidth > innerWidth };
         })()`);
-        expect(geometry.heights.every((height: number) => height >= 44)).toBe(true);
+        expect(geometry.heights.every((height: number) => height >= touchTargetPx)).toBe(true);
         expect(geometry.gap).toBeGreaterThanOrEqual(8);
         expect(geometry.together && geometry.right && !geometry.overflow).toBe(true);
       }
@@ -1055,7 +1396,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       const before = await page.callFunction(`selector => {
         const button = document.querySelector(selector), style = getComputedStyle(button);
         window.questionSaveButton = button;
-        return { background: style.backgroundColor, color: style.color, opacity: style.opacity };
+        return { background: style.backgroundColor, color: style.color, opacity: style.opacity, box: button.getBoundingClientRect().toJSON() };
       }`, selector);
       await page.evaluate('window.firstBatch.holdEdit()');
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
@@ -1069,7 +1410,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
         const samples = [], start = performance.now();
         function sample() {
           const button = document.querySelector(selector), style = getComputedStyle(button);
-          samples.push({ background: style.backgroundColor, color: style.color, opacity: style.opacity, transition: style.transition,
+          samples.push({ background: style.backgroundColor, color: style.color, opacity: style.opacity, transition: style.transition, box: button.getBoundingClientRect().toJSON(),
             disabled: button.disabled, same: button === window.questionSaveButton, animation: Boolean(button.querySelector('.spin')) });
           if (performance.now() - start < 700) requestAnimationFrame(sample); else resolve(samples);
         }
@@ -1078,8 +1419,12 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       expect(before.opacity).toBe('1');
       expect(samples.length).toBeGreaterThan(2);
       expect(samples.every((sample: Record<string, unknown>) => sample.background === before.background && sample.color === before.color
-        && sample.opacity === '1' && sample.transition === 'none' && sample.disabled && sample.same && !sample.animation)).toBe(true);
-      expect(await page.evaluate(`document.querySelector('.open-question-${form} [role="status"]').textContent`)).toBe(lang === 'ru' ? 'Записываю…' : 'Saving…');
+        && sample.opacity === '1' && sample.transition === 'none' && sample.disabled && sample.same && !sample.animation),
+        JSON.stringify({ before, first: samples[0], last: samples.at(-1) })).toBe(true);
+      // 2026-12-07: the label and its saving state share one width, so the footer keeps its wrapping and the button stays
+      // under the pointer that pressed it.
+      for (const sample of samples) expect(sample.box).toEqual(before.box);
+      expect(await page.evaluate(`document.querySelector('.open-question-${form} [role="status"]').textContent`)).toBe(lang === 'ru' ? 'Запись…' : 'Saving…');
       expect(await page.evaluate('window.firstBatch.requests.length')).toBe(1);
       await page.evaluate('window.firstBatch.finishEdit()');
       await until(`!document.querySelector('.open-question-${form}')`);
@@ -1562,8 +1907,145 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await click('.card-preview-action-rail button[aria-controls$="-dependencies"]');
     expect(await page.evaluate(`Boolean(document.querySelector('.card-related-slot .card-dependencies'))`)).toBe(true);
     await click('.card-preview-action-rail button:last-child');
-    await until(`Boolean(document.querySelector('.card-related-slot .card-history-event'))`);
+    await until(`Boolean(document.querySelector('.card-related-slot .card-history-change'))`);
     expect(await page.evaluate('window.firstBatch.requests')).toEqual([]);
+  });
+
+  it('dismisses the empty Hand hint for a keyboard-opened menu until the pointer re-enters', async () => {
+    await render();
+    const hand = await page.evaluate(`(() => { const r = document.querySelector('.card-preview-hand').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const move = (x: number, y: number) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await move(0, 0); await move(hand.x, hand.y);
+    await until(`Boolean(document.querySelector('.card-hand-tooltip'))`);
+    expect(await page.evaluate(`document.querySelector('.card-hand-hint-actions').innerText`)).toBe('Click — add to my Hand');
+    await page.evaluate(`document.querySelector('.card-preview-more').focus()`);
+    await key('ArrowDown');
+    await until(`document.activeElement?.getAttribute('role') === 'menuitem'`);
+    expect(await page.evaluate(`document.querySelector('.card-hand-tooltip')`)).toBe(null);
+    await key('Escape'); await move(hand.x + 1, hand.y); await delay(320);
+    expect(await page.evaluate(`document.querySelector('.card-hand-tooltip')`)).toBe(null);
+    await move(0, 0); await move(hand.x, hand.y);
+    await until(`Boolean(document.querySelector('.card-hand-tooltip'))`);
+    await move(0, 0);
+  });
+
+  it('keeps a short editable title at least 44px high on touch', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await render({ kind: 'task' });
+      expect(await page.evaluate(`document.querySelector('.card-title-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
+    } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await page.send('Emulation.clearDeviceMetricsOverride'); }
+  });
+
+  it.each(['en', 'ru'])('keeps the Hero dock hittable and the panel and personal Hand commands named on touch (%s)', async lang => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await render({ kind: 'hero', lang, people: 2 });
+      await page.evaluate(`window.firstBatch.updateCard({ deckId: 'work', handMemberIds: ['lee'] })`);
+      await until(`Boolean(document.querySelector('.card-preview-journey'))`);
+      const dock = await page.evaluate(`(() => { const dock = document.querySelector('.card-preview-dock');
+        const status = dock.querySelector('.card-content-save-status');
+        const buttons = [...dock.querySelectorAll('.card-preview-questions-shortcut, .card-id-chip, .card-preview-journey, .card-content-edit-action')];
+        return { status: status.clientWidth, misses: buttons.flatMap(b => { const r = b.getBoundingClientRect(), target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height >= ${touchTargetPx} && b.contains(target) ? [] : [{ name: b.textContent, height: r.height, hit: target?.closest('button')?.className }]; }) };
+      })()`);
+      expect(dock.status).toBeGreaterThanOrEqual(14);
+      expect(dock.misses).toEqual([]);
+      await tap('.card-preview-journey'); await until(`Boolean(document.querySelector('.card-journey-dialog'))`); await key('Escape');
+      const rail = await page.evaluate(`Array.from(document.querySelectorAll('.card-preview-action-rail button'), b => b.innerText.trim())`);
+      expect(rail).toEqual(lang === 'ru' ? ['Свойства', 'Вложения', 'Зависимости', 'Вопросы и решения', 'История'] : ['Properties', 'Attachments', 'Dependencies', 'Questions and decisions', 'History']);
+      const trigger = '.card-preview-more', menu = '.card-more-menu';
+      const action = `${menu} [role="menuitem"]:has(.hand-icon)`;
+      const menuFocused = `document.querySelector('${menu}')?.contains(document.activeElement)`;
+      for (const mode of ['add', 'remove'] as const) {
+        if (mode === 'remove') {
+          await page.evaluate(`window.firstBatch.updateCard({ handMemberIds: ['maya', 'lee'] })`);
+          await until(`!document.querySelector('${menu}') && !document.querySelector('${trigger}').disabled`);
+        }
+        await tap(trigger);
+        await until(`Boolean(document.querySelector('${action}')) && ${menuFocused}`);
+        if (mode === 'remove') {
+          await page.evaluate(`(() => {
+            window.finishZeroTimers();
+            return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          })()`);
+          expect(await page.evaluate(`Boolean(${menuFocused})`)).toBe(true);
+        }
+        const label = await page.evaluate(`document.querySelector('${action} > span').textContent`);
+        expect(label).toBe((lang === 'ru' ? { add: 'Добавить в свой Hand', remove: 'Убрать из своего Hand' } : { add: 'Add to my Hand', remove: 'Remove from my Hand' })[mode]);
+        // 2026-11-18: let the next tap reopen the menu before the first close can restore focus.
+        if (mode === 'add') await holdZeroTimers();
+        await tap(action);
+        await until(`window.firstBatch.requests.at(-1)?.change?.mode === '${mode}'`);
+        expect(await page.evaluate('window.firstBatch.requests.at(-1).change')).toEqual({ kind: 'hand', memberId: 'maya', mode });
+      }
+    } finally {
+      await page.evaluate('window.finishZeroTimers?.()');
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await page.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  it('keeps panel targets valid when closed and describes an attachment failure until Retry succeeds', async () => {
+    await page.evaluate(`window.workingFetch = window.fetch; window.fetch = (...args) => String(args[0]).includes('/api/attachments?') ? Promise.resolve(Response.json({}, { status: 503 })) : window.workingFetch(...args)`);
+    try {
+      await render({ kind: 'doc', lang: 'ru' });
+      const attachment = '.card-preview-action-rail button[aria-controls$="-attachments"]';
+      await until(`Boolean(document.querySelector('${attachment}').getAttribute('aria-describedby'))`);
+      expect(await page.evaluate(`(() => { const button = document.querySelector('${attachment}'), status = document.getElementById(button.getAttribute('aria-describedby'));
+        return [button.getAttribute('aria-label'), status.getAttribute('role'), status.textContent, [...document.querySelectorAll('.card-preview-action-rail [aria-controls]')].every(b => !!document.getElementById(b.getAttribute('aria-controls'))), document.querySelector('.attachments-panel') === null]; })()`)).toEqual(['Вложения', 'status', 'Не удалось проверить вложения. Откройте панель для повтора.', true, true]);
+      await click(attachment);
+      await page.evaluate('window.fetch = window.workingFetch');
+      await click('.attachments-message button');
+      await until(`!document.querySelector('${attachment}').hasAttribute('aria-describedby')`);
+      expect(await page.evaluate(`document.querySelector('.card-panel-error')`)).toBe(null);
+      await key('Escape');
+    } finally { await page.evaluate('window.fetch = window.workingFetch; delete window.workingFetch'); }
+  });
+
+  it('accepts a drop on the next card while the previous card is still reading its file', async () => {
+    await render();
+    const rail = '.card-preview-action-rail button[aria-controls$="-attachments"]';
+    const drop = (name: string) => page.callFunction(`name => {
+      const transfer = new DataTransfer(); transfer.items.add(new File(['%PDF-1.5'], name, { type: 'application/pdf' }));
+      document.querySelector('.attachments-panel').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
+    }`, name);
+    await click(rail);
+    await until(`Boolean(document.querySelector('.attachments-panel[aria-busy="false"]'))`);
+    await page.evaluate(`window.readFile = FileReader.prototype.readAsDataURL; FileReader.prototype.readAsDataURL = function(file) {
+      if (file.name === 'first.pdf') window.finishFirst = () => readFile.call(this, file);
+      else readFile.call(this, file);
+    }`);
+    try {
+      await drop('first.pdf');
+      await until(`typeof window.finishFirst === 'function'`);
+      await page.evaluate(`window.firstBatch.updateCard({ id: 'card:next', title: 'Next card' })`);
+      await until(`document.activeElement.matches('.card-preview-title') && document.activeElement.textContent === 'Next card'`);
+      await click(rail);
+      await until(`Boolean(document.querySelector('.attachments-panel[aria-busy="false"]'))`);
+      await drop('next.pdf');
+      await until(`window.firstBatch.requests.some(x => x.action === 'upload-attachment' && x.cardId === 'card:next')`);
+    } finally {
+      await page.evaluate(`FileReader.prototype.readAsDataURL = window.readFile; window.finishFirst?.()`);
+    }
+    await until(`window.firstBatch.requests.some(x => x.action === 'upload-attachment' && x.cardId === 'card:preview')`);
+    expect(await page.evaluate(`window.firstBatch.requests.map(x => [x.cardId, x.fileName])`)).toEqual([['card:next', 'next.pdf'], ['card:preview', 'first.pdf']]);
+  });
+
+  it('includes the full-title control in the first layout of a new long card', async () => {
+    await render();
+    const frame = await page.evaluate(`new Promise(resolve => {
+      const old = document.querySelector('.card-preview-title');
+      const observer = new MutationObserver(() => {
+        if (old.isConnected) return;
+        observer.disconnect();
+        resolve({ long: !!document.querySelector('.card-preview-title-toggle'), title: document.activeElement === document.querySelector('.card-preview-title') });
+      });
+      observer.observe(document.querySelector('.card-preview'), { childList: true, subtree: true });
+      window.firstBatch.updateCard({ id: 'card:long', title: 'A long heading '.repeat(40) });
+    })`);
+    expect(frame).toEqual({ long: true, title: true });
   });
 
   // 2026-11-10: the card's sections open as one full-height column beside its icon rail,

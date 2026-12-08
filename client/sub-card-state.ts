@@ -2,6 +2,7 @@
 // A second mapping of card states to visual states would be a defect; keep this module the only source.
 // It also owns a Sub Card's weight, shared by the Hero's effort total and the progress strip's step lengths (2026-11-09).
 import type { CatalogCard } from '../src/catalog-contracts.ts';
+import { openDependencies } from '../src/dependency-contracts.ts';
 import { defineText, type Lang } from './i18n.ts';
 import { stateLabel } from './locales/common.ts';
 
@@ -14,10 +15,10 @@ const text = defineText({
   blocked: 'заблокировано зависимостью',
 });
 
-/** The state a Sub Card shows in progress views: accepted, or blocked while any dependency is not done. */
+/** The state a Sub Card shows in progress views: accepted, or blocked while an open dependency remains (2026-11-09). */
 export function subCardVisualState(card: CatalogCard, cardsById: ReadonlyMap<string, CatalogCard>): SubCardVisualState {
   if (card.state === 'done') return 'accepted';
-  if ((card.dependsOn ?? []).some(id => cardsById.get(id)?.state !== 'done')) return 'blocked';
+  if (openDependencies(card.dependsOn, cardsById).length > 0) return 'blocked';
   if (card.state === 'started') return 'working';
   if (card.state === 'review') return 'review';
   return 'planned';

@@ -8,6 +8,7 @@ import { createManagedMarkdown, replaceProjectMarkdown } from './native-cards.ts
 import { capturePlanningStatistics, isRunExpired, validatePlanningDetails, zonedRunClock } from './run-model.ts';
 import { readOptionalPlanning } from './planning-files.ts';
 import { defineText, serverText } from './i18n.ts';
+import { assertNoGitMergeConflict, GitMergeConflictError } from './git-merge-conflict.ts';
 
 const text = defineText({ invalid: 'Invalid planning history; existing observations were preserved.' },
   { invalid: 'Некорректная история планирования; существующие наблюдения сохранены.' });
@@ -20,24 +21,30 @@ const digest = (bytes: Buffer | null) => bytes ? createHash('sha256').update(byt
 /** Append-only machine observations; reading never creates or repairs files (2026-11-05). */
 export async function readPlanningHistory(root: string): Promise<HistorySource> {
   const bytes = await readOptionalPlanning(root, planningHistoryPath);
-  const points: Record<string, PlanningHistoryPoint[]> = {};
-  if (!bytes) return { bytes, points, warnings: [] };
+  if (!bytes) return { bytes, points: {}, warnings: [] };
   try {
     if (bytes.length > 16 * 1024 * 1024) throw new Error('limit');
     const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    assertNoGitMergeConflict(content, planningHistoryPath);
     if (!/^---\r?\nschema: 1\r?\n---\r?\n/u.test(content)) throw new Error('schema');
+    const plans = new Map<string, Map<string, PlanningHistoryPoint>>();
     for (const line of content.split(/\r?\n/u)) {
       if (!line.startsWith('- ')) continue;
       const observation = JSON.parse(line.slice(2)) as Observation;
       if (!observation || typeof observation.plan !== 'string' || !/^(run|milestone):[a-z0-9][a-z0-9-]{0,79}$/u.test(observation.plan)) throw new Error('plan');
       validatePlanningDetails({ history: [observation] });
       const { plan, date, tasks, done, effort, doneEffort } = observation;
-      const history = points[plan] ??= [];
-      if (history.some(point => point.date === date)) throw new Error('duplicate date');
-      history.push({ date, tasks, done, effort, doneEffort });
+      let history = plans.get(plan);
+      if (!history) plans.set(plan, history = new Map());
+      // 2026-11-22: union merges retain both observations; the last value wins without rewriting history.
+      history.set(date, { date, tasks, done, effort, doneEffort });
     }
+    const points = Object.fromEntries([...plans].map(([plan, history]) => [plan, [...history.values()]]));
     return { bytes, points, warnings: [] };
-  } catch { return { bytes, points: {}, warnings: [`${planningHistoryPath}: ${serverText(text).invalid}`] }; }
+  } catch (error) {
+    const warning = error instanceof GitMergeConflictError ? error.message : `${planningHistoryPath}: ${serverText(text).invalid}`;
+    return { bytes, points: {}, warnings: [warning] };
+  }
 }
 
 function observations(view: CatalogView, history: Record<string, PlanningHistoryPoint[]>, now: Date) {

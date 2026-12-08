@@ -4,7 +4,7 @@ import type { CatalogCard, CatalogMember, CatalogView } from '../../src/catalog-
 import { localIsoDate } from '../../src/catalog-hand.ts';
 import { openDependencies } from '../../src/dependency-contracts.ts';
 import type { CardTileLookups } from '../card-tile-equality.ts';
-import { currentLang, defineText, formatNumber, locale, useLang, useText, type Lang } from '../i18n.ts';
+import { currentLang, defineText, englishPlural, formatNumber, locale, russianPlural, useLang, useText, type Lang } from '../i18n.ts';
 import { stateLabel } from '../locales/common.ts';
 import { workdaysUntil } from '../planning-metrics.ts';
 import { runLabel } from '../run-label.ts';
@@ -18,16 +18,16 @@ type RunPhase = 'past' | 'current' | 'future' | 'unknown';
 const text = defineText({
   past: 'past', current: 'current', future: 'future', unknown: 'not in registry',
   overdue: 'overdue', today: 'today',
-  workdays: (count: number) => `${new Intl.NumberFormat(locale('en')).format(count)} working ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'day' : 'days'}`,
+  workdays: (count: number) => `${new Intl.NumberFormat(locale('en')).format(count)} working ${englishPlural(count, 'day', 'days')}`,
   unknownRun: (id: string) => `Run ${id} · not in registry`,
   run: (label: string, start: string, end: string, phase: string) => `${label} · ${start} – ${end} · ${phase}`,
   hands: (members: string) => 'Hands: ' + members,
   inHand: (member: string, slot: string) => `In ${member}’s Hand, ${slot}`,
   noSlot: 'no slot',
   slot: (number: string) => 'slot ' + number,
-  milestone: (title: string, date: string, total: number, acceptedState: string, accepted: string) => `Milestone: ${title} · ${date} · ${new Intl.NumberFormat(locale('en')).format(total)} ${new Intl.PluralRules(locale('en')).select(total) === 'one' ? 'card' : 'cards'} · ${acceptedState} ${accepted}`,
+  milestone: (title: string, date: string, total: number, acceptedState: string, accepted: string) => `Milestone: ${title} · ${date} · ${new Intl.NumberFormat(locale('en')).format(total)} ${englishPlural(total, 'card', 'cards')} · ${acceptedState} ${accepted}`,
   unknownMilestone: (id: string) => `Milestone ${id} · not in registry`,
-  dependencies: (incoming: string, open: string, outgoing: string) => `Dependencies: incoming ${incoming} (${open} open), outgoing ${outgoing}`,
+  dependencies: (incoming: number, open: number, outgoing: number) => `Dependencies: incoming ${formatNumber(incoming, 0, 'en')} (${formatNumber(open, 0, 'en')} open), outgoing ${formatNumber(outgoing, 0, 'en')}`,
   cardProperties: 'Card properties',
   deleted: 'In Trash',
   due: (date: string, label: string) => `Due: ${date} · ${label}`,
@@ -38,7 +38,11 @@ const text = defineText({
 }, {
   past: 'прошлый', current: 'текущий', future: 'будущий', unknown: 'нет в реестре',
   overdue: 'просрочен', today: 'сегодня',
-  workdays: (count: number) => `${new Intl.NumberFormat(locale('ru')).format(count)} рабочих дней`,
+  workdays: (count: number) => {
+    // The noun follows the numeral, so its Russian form follows the count.
+    const formatted = new Intl.NumberFormat(locale('ru')).format(count);
+    return `${formatted} ${russianPlural(count, 'рабочий день', 'рабочих дня', 'рабочих дней')}`;
+  },
   unknownRun: (id: string) => `Run ${id} · нет в реестре`,
   run: (label: string, start: string, end: string, phase: string) => `${label} · ${start} – ${end} · ${phase}`,
   hands: (members: string) => 'Hand: ' + members,
@@ -47,7 +51,7 @@ const text = defineText({
   slot: (number: string) => 'слот ' + number,
   milestone: (title: string, date: string, total: number, acceptedState: string, accepted: string) => `Milestone: ${title} · ${date} · карточек: ${new Intl.NumberFormat(locale('ru')).format(total)} · ${acceptedState} ${accepted}`,
   unknownMilestone: (id: string) => `Milestone ${id} · нет в реестре`,
-  dependencies: (incoming: string, open: string, outgoing: string) => `Зависимости: вход ${incoming} (не закрыто ${open}), выход ${outgoing}`,
+  dependencies: (incoming: number, open: number, outgoing: number) => `Зависимости: вход ${formatNumber(incoming, 0, 'ru')} (${formatNumber(open, 0, 'ru')} ${russianPlural(open, 'незакрытая зависимость', 'незакрытые зависимости', 'незакрытых зависимостей')}), выход ${formatNumber(outgoing, 0, 'ru')}`,
   cardProperties: 'Свойства карточки',
   deleted: 'В корзине',
   due: (date: string, label: string) => `Срок: ${date} · ${label}`,
@@ -198,7 +202,7 @@ export function CardIndicators({ card, lookups, members, catalog, currentMemberI
   const milestoneTitle = milestone
     ? t.milestone(milestone.title, formatDate(milestone.date), milestoneCounts?.total ?? 0, stateLabel('done', lang).toLocaleLowerCase(locale(lang)), formatNumber(milestoneCounts?.accepted ?? 0, 0, lang))
     : t.unknownMilestone(card.milestone ?? '');
-  const gateTitle = t.dependencies(formatNumber(incoming.length, 0, lang), formatNumber(incomingOpen, 0, lang), formatNumber(outgoing.length, 0, lang));
+  const gateTitle = t.dependencies(incoming.length, incomingOpen, outgoing.length);
   const dueLabel = card.dueDate && due ? t.due(formatDate(card.dueDate), due.label) : '';
   const Gate = onDependencies ? 'button' : 'span';
 

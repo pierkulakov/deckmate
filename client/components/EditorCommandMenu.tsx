@@ -1,11 +1,12 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { Bold, Italic, Strikethrough, Hash, Smile, Image, Code, Heading1, Heading2, Heading3, Link, List, ListOrdered, Minus, Quote, SquareCheck, Table2, UserRound, type LucideIcon } from 'lucide-react';
 import type { CatalogView } from '../../src/catalog-contracts.ts';
-import { editorPastedCardLink, getEditorOptions, getEditorTrigger, insertEditorCommand, measureEditorCaret, type EditorCommand } from '../editor-commands.ts';
+import { editorCaretMirror, editorPastedCardLink, getEditorOptions, getEditorTrigger, insertEditorCommand, type EditorCommand } from '../editor-commands.ts';
 import { formatEditorSelection, moveEditorLines, type EditorFormat, type EditorReplacement } from '../editor-formatting.ts';
 import { CardOwnerAvatar } from './CardQuickSettings.tsx';
 import { EditorMediaInsert } from './EditorMediaInsert.tsx';
+import { cardFocusPortal } from './CardFocusMode.tsx';
 import { cardIcons } from './CatalogCardTile.tsx';
 import { TagBadge } from './CardTags.tsx';
 import { EmptyState } from './EmptyState.tsx';
@@ -31,6 +32,8 @@ const text = defineText({
   primaryKeys: 'Ctrl/⌘',
   newTag: 'Keep typing and finish with a space. To assign a tag, select it in Properties.',
   noMedia: 'There are no images or videos in the text yet. Paste a file or drag it into the field.',
+  noCommands: 'No matching commands.',
+  showCommands: 'Show all commands',
   choose: (keys: string) => `${keys} select`,
   insert: (enter: string, tab: string) => `${enter} / ${tab} insert`,
   close: (escape: string) => `${escape} close`,
@@ -52,6 +55,8 @@ const text = defineText({
   primaryKeys: 'Ctrl/⌘',
   newTag: 'Продолжайте ввод и завершите пробелом. Чтобы назначить тег, выберите его в свойствах.',
   noMedia: 'В тексте ещё нет картинок и видео. Вставьте файл из буфера или перетащите его в поле.',
+  noCommands: 'Подходящих команд нет.',
+  showCommands: 'Показать все команды',
   choose: (keys: string) => `${keys} выбор`,
   insert: (enter: string, tab: string) => `${enter} / ${tab} вставить`,
   close: (escape: string) => `${escape} закрыть`,
@@ -74,12 +79,15 @@ interface MenuPosition { left: number; top?: number; bottom?: number; width: num
 
 export interface EditorCommandHandle { insert: (markdown: string) => void; focus: () => void }
 
-export function EditorCommandMenu({ value, onChange, catalog, disabled, label: textLabel, maxLength = 201002, ref }: {
+export function EditorCommandMenu({ id, value, onChange, catalog, disabled, label: textLabel, describedBy, invalid, maxLength = 201002, ref }: {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   catalog: CatalogView;
   disabled: boolean;
   label?: string;
+  describedBy?: string;
+  invalid?: boolean;
   maxLength?: number;
   ref?: Ref<EditorCommandHandle>;
 }) {
@@ -87,12 +95,14 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
   const t = useText(text);
   const lang = useLang();
   const menuRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
   const [position, setPosition] = useState<MenuPosition | null>(null);
+  const reposition = useRef<(() => void) | null>(null);
   const [mediaRequest, setMediaRequest] = useState<{ files: File[]; start: number; end: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const menuId = useId();
@@ -127,9 +137,11 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
     if (!active && !formatting) { setPosition(null); return; }
     const textarea = textareaRef.current;
     if (!textarea) return;
+    const mirror = editorCaretMirror(textarea);
+    let frame = 0;
     function updatePosition() {
+      frame = 0;
       if (!textarea) return;
-      const caret = measureEditorCaret(textarea);
       const box = textarea.getBoundingClientRect();
       let visibleTop = Math.max(0, box.top);
       let visibleBottom = Math.min(window.innerHeight, box.bottom);
@@ -139,6 +151,7 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
         visibleTop = Math.max(visibleTop, bounds.top);
         visibleBottom = Math.min(visibleBottom, bounds.bottom);
       }
+      const caret = mirror.measure(box);
       if (caret.top + caret.height < visibleTop || caret.top > visibleBottom) { setPosition(null); return; }
       const width = Math.min(formatting ? 190 : 360, window.innerWidth - 16);
       const below = window.innerHeight - caret.top - caret.height - 12;
@@ -148,17 +161,20 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
       setPosition({ left: Math.max(8, Math.min(caret.left, window.innerWidth - width - 8)),
         ...(openAbove ? { bottom: window.innerHeight - caret.top + 4 } : { top: Math.max(8, caret.top + caret.height + 4) }), width, maxHeight });
     }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(updatePosition); };
+    reposition.current = schedule;
     updatePosition();
-    const observer = new ResizeObserver(updatePosition);
+    const observer = new ResizeObserver(schedule);
     observer.observe(textarea);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
     return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
+      observer.disconnect(); mirror.dispose(); cancelAnimationFrame(frame); reposition.current = null;
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
     };
-  }, [active, formatting, value, selection, options.length]);
+  }, [active, formatting]);
+  useLayoutEffect(() => reposition.current?.(), [value, selection, options.length]);
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -209,6 +225,22 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
     setMediaRequest({ files: media, ...selection });
   }
 
+  function leaveEditor(event: FocusEvent<HTMLElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && (next === textareaRef.current || menuRef.current?.contains(next) || toolbarRef.current?.contains(next))) return;
+    setFocused(false);
+    setDismissed(false);
+  }
+
+  function returnFromPopup(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const backTab = event.key === 'Tab' && event.shiftKey && event.target === event.currentTarget.querySelector('button');
+    if (!backTab && event.key !== 'Escape') return;
+    event.preventDefault(); event.stopPropagation();
+    moveFocus(textareaRef.current);
+    if (!backTab) setDismissed(true);
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (disabled || mediaRequest) return;
     if (event.nativeEvent.isComposing) return;
@@ -223,15 +255,20 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
       applyReplacement(moveEditorLines(value, { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }, event.key === 'ArrowUp' ? -1 : 1));
       return;
     }
-    if (!active || !position || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!position || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Tab' && !event.shiftKey) {
+      const popupAction = toolbarRef.current?.querySelector('button') ?? menuRef.current?.querySelector<HTMLButtonElement>('.ui-empty button');
+      if (popupAction) { event.preventDefault(); event.stopPropagation(); moveFocus(popupAction); return; }
+    }
+    if (!active) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       setDismissed(true);
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    } else if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
       event.stopPropagation();
-      if (options.length) setSelected((selectedIndex + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+      setSelected((selectedIndex + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
     } else if ((event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) && options[selectedIndex]) {
       event.preventDefault();
       event.stopPropagation();
@@ -240,19 +277,31 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
   }
 
   const visible = active && position !== null;
+  const hasSuggestions = visible && options.length > 0;
+  const portal = position ? cardFocusPortal(textareaRef.current) : undefined;
   const labels = { card: t.cards, member: t.members, command: t.commands, tag: t.projectTags, emoji: t.emoji, media: t.media };
   const label = trigger ? labels[trigger.kind] : t.commands;
   const emptyMessage = trigger?.kind === 'media' ? t.noMedia : undefined;
+  function clearQuery() {
+    if (!trigger) return;
+    const start = selection.start - trigger.query.length;
+    applyReplacement({ value: value.slice(0, start) + value.slice(selection.start), start, end: start });
+  }
+  let empty = <EmptyState message={emptyMessage} />;
+  if (trigger?.query.trim()) {
+    empty = trigger.kind === 'command' ? <EmptyState className="editor-command-empty" message={t.noCommands} action={{ label: t.showCommands, onClick: clearQuery }} />
+      : <EmptyState variant="filtered" onReset={clearQuery} />;
+  }
   const { up, down, enter, tab, escape, moveUp, moveDown } = useMemo(() => ({
     up: formatShortcut({ key: 'ArrowUp' }), down: formatShortcut({ key: 'ArrowDown' }),
     enter: formatShortcut({ key: 'Enter' }), tab: formatShortcut({ key: 'Tab' }), escape: formatShortcut({ key: 'Escape' }),
     moveUp: formatShortcut({ key: 'ArrowUp', modifiers: ['alt'] }), moveDown: formatShortcut({ key: 'ArrowDown', modifiers: ['alt'] }),
   }), [lang]);
   return <>
-    <textarea ref={textareaRef} className={'card-edit-text' + (dragging ? ' is-dragging-media' : '')} aria-label={textLabel ?? t.defaultLabel} autoFocus spellCheck={false}
-      value={value} maxLength={maxLength} disabled={disabled} readOnly={Boolean(mediaRequest)} role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
-      aria-expanded={visible} aria-controls={visible ? menuId : undefined}
-      aria-activedescendant={visible && options.length ? `${menuId}-${selectedIndex}` : undefined}
+    <textarea ref={textareaRef} id={id} className={'card-edit-text' + (dragging ? ' is-dragging-media' : '')} aria-label={textLabel ?? t.defaultLabel} autoFocus spellCheck={false}
+      value={value} maxLength={maxLength} disabled={disabled} readOnly={Boolean(mediaRequest)} aria-autocomplete="list" aria-haspopup="listbox"
+      aria-describedby={[describedBy, hasSuggestions && `${menuId}-help`].filter(Boolean).join(' ') || undefined} aria-invalid={invalid || undefined}
+      aria-controls={visible ? menuId : undefined} aria-activedescendant={hasSuggestions ? `${menuId}-${selectedIndex}` : undefined}
       onChange={event => { setDismissed(false); readSelection(event.currentTarget); onChange(event.currentTarget.value); }}
       onPaste={event => {
         if (mediaRequest) { event.preventDefault(); return; }
@@ -263,25 +312,27 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
       }}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); event.dataTransfer.dropEffect = 'copy'; } }}
       onDragLeave={() => setDragging(false)}
-      onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); setDragging(false); requestMedia(Array.from(event.dataTransfer.files)); } }}
+      onDrop={event => {
+        if (event.dataTransfer.files.length) event.preventDefault();
+        setDragging(false);
+        // 2026-11-16: the open insert dialog owns the pending files; replacing them would desync its per-file path state.
+        if (!mediaRequest) requestMedia(Array.from(event.dataTransfer.files));
+      }}
       onSelect={event => readSelection(event.currentTarget)} onKeyDown={handleKeyDown}
-      onFocus={event => { setFocused(true); readSelection(event.currentTarget); }} onBlur={event => {
-        if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.editor-format-toolbar')) return;
-        setFocused(false); setDismissed(false);
-      }} />
+      onFocus={event => { setFocused(true); readSelection(event.currentTarget); }} onBlur={leaveEditor} />
     {mediaRequest && <EditorMediaInsert files={mediaRequest.files} disabled={disabled}
       onCancel={() => { setMediaRequest(null); moveFocus(textareaRef.current); }}
       onInsert={markdown => {
         applyReplacement({ value: value.slice(0, mediaRequest.start) + markdown + value.slice(mediaRequest.end), start: mediaRequest.start + markdown.length, end: mediaRequest.start + markdown.length });
         setMediaRequest(null);
       }} />}
-    {formatting && position && createPortal(<div className="editor-format-toolbar" role="toolbar" aria-label={t.formatSelection}
+    {formatting && position && createPortal(<div ref={toolbarRef} className="editor-format-toolbar" role="toolbar" aria-label={t.formatSelection} onBlur={leaveEditor} onKeyDown={returnFromPopup}
       style={{ left: position.left, top: position.top, bottom: position.bottom }} onPointerDown={event => event.preventDefault()}>
       {formats.map(({ id, label: formatLabel, shortcut, Icon }) => <button key={id} type="button" title={`${t[formatLabel]} · ${shortcutDisplay(shortcut, formatShortcut(shortcut, 'windows').display.replace(/^Ctrl/u, t.primaryKeys))}`} aria-label={t[formatLabel]} onClick={() => formatSelection(id)}><Icon size={16} /></button>)}
-    </div>, document.body)}
-    {visible && createPortal(<div ref={menuRef} className="editor-command-menu" style={position} onPointerDown={event => event.preventDefault()}>
+    </div>, portal ?? document.body)}
+    {visible && createPortal(<div ref={menuRef} className="editor-command-menu" style={position} onPointerDown={event => event.preventDefault()} onBlur={leaveEditor} onKeyDown={returnFromPopup}>
       <div className="editor-command-heading">{label}<span>{options.length}</span></div>
-      <div id={menuId} role="listbox" aria-label={label} className="editor-command-options">
+      <div id={menuId} role={hasSuggestions ? 'listbox' : 'group'} aria-label={label} className="editor-command-options">
         {options.map((option, index) => {
           const Icon = option.cardKind ? cardIcons[option.cardKind] : commandIcons[option.icon];
           const isTag = trigger?.kind === 'tag';
@@ -295,21 +346,15 @@ export function EditorCommandMenu({ value, onChange, catalog, disabled, label: t
             <span className={option.cardKind ? 'editor-command-deck' : 'editor-command-detail'}>{detail}</span>
           </button>;
         })}
-        {!options.length && (trigger?.query.trim()
-          ? <EmptyState variant="filtered" onReset={() => {
-              if (!trigger) return;
-              applyReplacement({ value: value.slice(0, selection.start - trigger.query.length) + value.slice(selection.start),
-                start: selection.start - trigger.query.length, end: selection.start - trigger.query.length });
-            }} />
-          : <EmptyState message={emptyMessage} />)}
+        {!options.length && empty}
         {!options.length && trigger?.kind === 'tag' && <EmptyState message={t.newTag} />}
       </div>
-      <div className="editor-command-footer">
-        <span role="group" aria-label={t.choose(`${up.name}, ${down.name}`)}>{t.choose(`${up.display}${down.display}`)}</span>
-        <span role="group" aria-label={t.insert(enter.name, tab.name)}>{t.insert(enter.display, tab.display)}</span>
+      <div id={`${menuId}-help`} className="editor-command-footer">
+        {hasSuggestions && <><span role="group" aria-label={t.choose(`${up.name}, ${down.name}`)}>{t.choose(`${up.display}${down.display}`)}</span>
+          <span role="group" aria-label={t.insert(enter.name, tab.name)}>{t.insert(enter.display, tab.display)}</span></>}
         <span role="group" aria-label={t.close(escape.name)}>{t.close(escape.display)}</span>
         <span role="group" aria-label={t.moveLines(moveUp.name, moveDown.name)}>{t.moveLines(moveUp.display, moveDown.display)}</span>
       </div>
-    </div>, document.body)}
+    </div>, portal ?? document.body)}
   </>;
 }

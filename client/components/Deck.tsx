@@ -1,24 +1,25 @@
-import { defineText, formatNumber, locale, textNow, useLang, useText } from '../i18n.ts';
-import { ReservedText } from '../ReservedText.tsx';
-import { moveFocus } from '../focus.ts';
+import { defineText, englishPlural, formatNumber, russianPlural, textNow, useLang, useText } from '../i18n.ts';
+import { ReservedGroup, ReservedSlot, ReservedText } from '../ReservedText.tsx';
+import { moveFocus, showKeyboardFocus } from '../focus.ts';
 import { copyText } from '../clipboard.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
 import { readStoredValue } from '../storage.ts';
 import { navigateTabs } from '../tab-navigation.ts';
 import { useEscapeToClose } from '../useEscapeToClose.ts';
 import { useDesktopDirty } from '../desktop-bridge.ts';
-import { Fragment, lazy, startTransition, useCallback, useDeferredValue, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LazySection } from './LazySection.tsx';
 import type { ComponentProps, CSSProperties, FormEvent, ReactNode, RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { DndContext, DragOverlay, KeyboardSensor, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useDndContext, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import type { AutoScrollOptions, CollisionDetection, DragStartEvent, DragEndEvent, DragOverEvent, KeyboardCoordinateGetter } from '@dnd-kit/core';
-import { Activity, Archive, ArrowDown, ArrowUp, BookOpen, Box, Braces, Bug, ChevronDown, ChevronRight, CircleCheck, Copy, Ellipsis, Eye, Flag, Gamepad2, GripVertical, Hourglass, Image, Inbox, Layers, ListChecks, LoaderCircle, Palette, Pencil, Plus, Route, ScrollText, Search, SlidersHorizontal, Swords, Trash2, UsersRound, Volume2, X } from 'lucide-react';
+import { Activity, Archive, ArrowDown, ArrowUp, BookOpen, Box, Braces, Bug, ChevronDown, ChevronRight, CircleCheck, Copy, Ellipsis, Eye, Flag, Gamepad2, GripVertical, Hourglass, Image, Inbox, Layers, ListChecks, LoaderCircle, Palette, Pencil, Plus, Route, ScrollText, SlidersHorizontal, Swords, Trash2, UsersRound, Volume2, X } from 'lucide-react';
 import type { CatalogCard, CatalogDeck, CatalogDeckZone, CatalogSpace, CatalogView, CardKind, CardPriority, DeckKind, DeckStyle, SpaceKind } from '../../src/catalog-contracts.ts';
 import { catalogHandPositions } from '../../src/catalog-hand.ts';
+import { completeDeckManualOrder } from '../../src/catalog-manual-order.ts';
 import { defaultDeckKind, deckCanBeInbox } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { useCatalog } from '../useCatalog.ts';
@@ -26,13 +27,16 @@ import { catalogStore, withCatalogFormHash } from '../catalog-store.ts';
 import type { BulkChange } from '../../src/bulk-contracts.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { StatusBadge, statusClass } from './StatusMenu.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
+import { HeldLayer, HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
+import { CatalogSearch } from './ui/catalog-search.tsx';
 import { Button } from './ui/button.tsx';
 import { SelectionToolbar, useCardSelection } from './CardSelection.tsx';
 import { CardParentPicker, type ParentPromotionRequest } from './CardParentPicker.tsx';
 import { CardFamilyPanel, CardFamilyPopover, SubCardProgress } from './CardFamily.tsx';
 import { buildCatalogLookups, familyChildren } from '../catalog-lookups.ts';
 import type { CatalogLookups } from '../catalog-lookups.ts';
-import { cardTileData } from '../card-tile-equality.ts';
+import { tileProjector, type TileProjection } from '../card-tile-equality.ts';
 import { defaultCardOrdering, groupAndSortCards, laneOrderOf, readOrdering, sameOrdering, serializeOrdering, writeOrdering, type CardGroup, type CardOrderKey, type CardOrdering as CardOrderingValue, type OrderingContext } from '../catalog-ordering.ts';
 import { CardOrdering } from './CardOrdering.tsx';
 import { CardFilterBar, type CardFilter } from './CardFilterBar.tsx';
@@ -47,7 +51,7 @@ import { DeckTypePicker } from './DeckTypePicker.tsx';
 import { DeckAutomation, type DeckAutomationSettings } from './DeckAutomation.tsx';
 import { DeckGuardians } from './DeckGuardians.tsx';
 import { useCardLayoutMotion } from '../useCardLayoutMotion.ts';
-import { VirtualCardGrid, virtualCardNavigationEntries } from './VirtualCardGrid.tsx';
+import { VirtualCardGrid, cardGridRow, virtualCardNavigationEntries } from './VirtualCardGrid.tsx';
 import { ArrowDownUp, Hash, History, Info, Sparkles } from 'lucide-react';
 import { CardOwnerAvatar, CardQuickSettings } from './CardQuickSettings.tsx';
 import { memberForOwner } from './CardOwnerAvatar.tsx';
@@ -63,7 +67,7 @@ import { CardIndicators } from './CardIndicators.tsx';
 import { CardTransferContext, CatalogCardTile, cardIcons, emptyCards, taskStateIcons, useCardTransferDrag } from './CatalogCardTile.tsx';
 import { OpenQuestionsBadge } from './CardMetrics.tsx';
 import { DependencyStateWarning, dependencyConflicts, type DependencyConflict } from './DependencyWarning.tsx';
-import { ConfirmStrip } from './ConfirmStrip.tsx';
+import { ConfirmStrip, useConfirmStrip } from './ConfirmStrip.tsx';
 import type { CatalogMember } from '../../src/catalog-contracts.ts';
 import '../deck-workbench.css';
 import '../deck-cover.css';
@@ -77,9 +81,10 @@ import '../card-scope.css';
 import '../project-templates.css';
 import { deckArt, type DeckArt } from '../deck-art.ts';
 import { captureCardTransfer, cardTransferRequest, cardTransferTargetIssue, type CardTransferBaseline } from '../card-transfer.ts';
+import { usePanelExit } from '../usePanelExit.ts';
 import { CardDragFace, CardDragTabs, CardDropDeckPicker, CardGroupDropSurface, CardHeroPromotionConfirmation, captureCardDragPreview, cardDragText, type CardDragPreview } from './CardDragPresentation.tsx';
 import { useText as useCardDragText } from '../i18n.ts';
-import { BULK_SHORTCUTS, listenForHoveredCardShortcuts, matchShortcut, resolveCardShortcutAction, shortcutTargetBlocked, type HoveredCardShortcut, type CardQuickSettingsTab, type ShortcutScreen } from '../keyboard-shortcuts.ts';
+import { listenForHoveredCardShortcuts, matchDeckShortcut, resolveCardShortcutAction, type HoveredCardShortcut, type CardQuickSettingsTab, type ShortcutScreen } from '../keyboard-shortcuts.ts';
 import type { CardReviewFocus, CardReviewRequest, CardStateAction } from '../card-state-actions.ts';
 import { ShortcutsHelp } from './ShortcutsHelp.tsx';
 import { DeckHeaderHint } from './DeckHeaderHint.tsx';
@@ -90,15 +95,21 @@ import { attachmentFileUrl } from '../attachments.ts';
 import { DecodedImage } from './DecodedImage.tsx';
 import '../deck-panels.css';
 import { useDeckTransition } from '../useDeckTransition.ts';
+import { useDeckEntrance } from '../useDeckEntrance.ts';
+import { useCachedContent } from '../useCachedContent.ts';
+import { useScrollQuiet } from '../scroll-quiet.ts';
+import { cardReadingScroller, useScrollportFitHeight } from '../scrollport-fit.ts';
+import { useCatalogStickyLayout } from '../catalog-sticky-layout.ts';
+import { WorkbenchPanel } from './WorkbenchPanel.tsx';
 import { ProjectPulseStrip } from './ProjectPulse.tsx';
 import { navigateToPlanning } from '../planning-navigation.ts';
-import { preparedResource, preload } from '../prepared-resource.ts';
-import { afterFirstScreen, browserWarmupEnvironment, WarmupQueue, warmupInputAbort } from '../first-screen-warmup.ts';
+import { preparedNavigation, preparedSection, preload, type PreparedResource } from '../prepared-resource.ts';
+import { WorkspaceWarmup, warmupInputAbort } from '../first-screen-warmup.ts';
+import { previewResource, journeyResource } from '../opening-resources.ts';
+import { InitialScreenPart } from '../opening-ready.ts';
 
-const previewResource = preparedResource(() => import('./CardPreview.tsx').then(module => ({ default: module.CardPreview })));
-const journeyResource = preparedResource(() => import('./JourneyEditor.tsx').then(module => ({ default: module.JourneyEditor })));
-const CardPreview = lazy(previewResource.load);
-const JourneyTemplatePanel = lazy(journeyResource.load);
+const CardPreview = preparedSection(previewResource);
+const JourneyTemplatePanel = preparedSection(journeyResource);
 
 const number = (value: number) => formatNumber(value);
 
@@ -139,7 +150,8 @@ const text = defineText({
   select: "Select",
   noEffort: "No effort set",
   checklistDone: "Completed checklist items",
-  changeUnconfirmed: "Change not confirmed. Check the catalog message and try again.",
+  rowDetails: (title: string, tags: number) => tags ? `Row details: ${title}. Tags: ${formatNumber(tags, 0, 'en')}` : `Row details: ${title}`,
+  changeUnconfirmed: "Change not confirmed. See the error message in Decks and try again.",
   saveFailed: "Could not save the change. Try again.",
   reopenRequired: "Reopen the card before starting work.",
   cardTags: "Card tags",
@@ -148,7 +160,11 @@ const text = defineText({
   keepFiles: "Files are kept.",
   trashSubCards: " Sub Cards, including archived ones, will also move to Trash.",
   partialLinks: "Some links were not saved. Check the source changes and refresh the remaining selection.",
-  deleteFailed: "Deck was not deleted. Check the catalog message above the deck list.",
+  deleteFailed: 'The deck could not be deleted. Reopen the confirmation to try again.',
+  deleteBlocked: (deck: string) => `“${deck}” cannot be deleted yet.`,
+  removeJourneys: (names: string[]) => `First delete ${names.length === 1 ? 'the Journey template' : 'these Journey templates'}: ${names.map(name => `“${name}”`).join(', ')}.`,
+  retargetJourneys: (names: string[]) => `Choose another target deck for the linked steps in ${names.map(name => `“${name}”`).join(', ')}.`,
+  close: 'Close', discardForm: 'Discard the unsaved changes?', keepEditing: 'Keep editing', discardChanges: 'Discard changes',
   unwatch: "Unwatch deck",
   watch: "Watch deck",
   decks: "Decks",
@@ -169,21 +185,21 @@ const text = defineText({
   spaceDecks: "Space decks",
   closeDeck: "Close deck",
   deckSettings: "Deck settings",
-  deckWatch: "Deck subscription",
   importCsv: "Import CSV",
   deleteDeck: "Delete deck",
   deleteSpace: "Delete space",
   deleteSpaceConfirm: (title: string) => `Delete the space “${title}”? It has no decks.`,
-  spaceHasDecks: "Move or delete this space's decks first",
+  spaceHasDecks: "Move or delete this space’s decks first",
   spaceReadOnly: "This source is read-only",
   spaceRemoved: "This space was removed. Close the form and choose another space.",
   delete: "Delete",
   showAllCards: "Show all cards",
   showMyCards: "Show only my cards",
-  searchDeck: "Search…",
+  searchDeck: "Search this deck…",
   updating: "Updating",
   deckSearchLabel: "Search decks by title, description, or space",
   searchDecks: "Search decks…",
+  deckSearchHelp: 'Try another deck title, description or space name.',
   clearDeckSearch: "Clear deck search",
   clearSearch: "Clear search",
   refresh: "Refresh",
@@ -225,16 +241,25 @@ const text = defineText({
   scopeTrackHelp: "Select cards in any deck and choose Add to Track.",
   scopeNoMatchesTitle: "No matching cards",
   scopeNoMatchesHelp: "Nothing here fits the current search and filters.",
+  scopeReadHelp: "Try again. If the catalog still won’t load, open Details for the error message.",
   searchScopeCards: "Filter cards…",
   zone: "Zone",
   noSpaces: "No spaces yet.",
   createSpaceHelp: "Create the first space, then add decks to it.",
   sandboxSpaceHelp: "Open the test copy to create a space.",
-  noDeckMatches: "No decks found. Change the query or clear search.",
   emptySpace: "This space has no decks.",
   deckTitle: "Deck title",
-  spaceToMove: ". Space to move",
-  shelfDecks: (count: number) => `${number(count)} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'deck' : 'decks'}`,
+  closeDetails: 'Close details',
+  coverInbox: (title: string) => `${title}, Inbox`,
+  coverInstructions: (enter: string, space: string, escape: string) => `${enter} opens the deck. To move it, press ${space}, choose a position with the arrow keys, then press ${space} to drop or ${escape} to cancel.`,
+  coverSlot: (space: string, index: number, total: number) => `“${space}”, position ${number(index)} of ${number(total)}`,
+  coverLift: (deck: string, slot: string) => `Picked up “${deck}”. ${slot}.`,
+  coverTarget: (deck: string, slot: string) => `Move “${deck}” to ${slot}.`,
+  coverDrop: (deck: string, slot: string) => `Dropped “${deck}” at ${slot}.`,
+  coverCancel: (deck: string, slot: string) => `Move cancelled. “${deck}” stays at ${slot}.`,
+  coverOutside: (deck: string) => `No drop position for “${deck}”.`,
+  afterDeck: (title: string) => `After “${title}”`,
+  shelfDecks: (count: number) => `${number(count)} ${englishPlural(count, 'deck', 'decks')}`,
   closeForm: "Close form",
   newTrack: "New track",
   title: "Title",
@@ -302,8 +327,9 @@ const text = defineText({
   labelMinimal: "Minimal",
   deckCounts: (open: number, accepted: number) => `Open tasks and other cards: ${number(open)}; done tasks: ${number(accepted)}`,
   deckProgress: (accepted: number, tasks: number) => `${number(accepted)} of ${number(tasks)} tasks accepted`,
-  openCount: (count: number) => `Open tasks and other cards: ${number(count)}`,
-  acceptedCount: (count: number) => `Done tasks: ${number(count)}`,
+  openPlate: 'Open tasks and other cards',
+  acceptedPlate: 'Accepted tasks',
+  reviewPlate: 'Tasks in review',
   reviewCount: (count: number) => `Tasks in review: ${number(count)}`,
   effortProgress: (done: string, total: string, missing: number) => `Effort: ${done} of ${total} done; ${number(missing)} unestimated`,
   selectGroup: (title: string) => `Select group: ${title}`,
@@ -325,28 +351,28 @@ const text = defineText({
   searchScope: (title: string) => `Deck “${title}”`,
   dropTarget: (title: string) => `Target: ${title}`,
   dropEnd: (title: string) => `Drag ended at “${title}”.`,
-  moveToSpace: (title: string) => `Move to space ${title}`,
   configureSpace: (title: string) => `Configure space ${title}`,
   configureDeck: (title: string) => `Configure deck ${title}`,
   beforeDeck: (title: string) => `Before “${title}”`,
-  cardsCount: (count: number) => `${number(count)} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards'}`,
-  cardWord: (count: number): string => new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards',
-  deckResults: (shown: number, total: number) => `${number(shown)} of ${number(total)} ${new Intl.PluralRules(locale('en')).select(total) === 'one' ? 'deck' : 'decks'}`,
-  foundDecks: (shown: number, total: number) => `Found ${number(shown)} of ${number(total)} ${new Intl.PluralRules(locale('en')).select(total) === 'one' ? 'deck' : 'decks'}`,
-  trackProgress: (done: number, total: number) => `${number(done)} of ${number(total)} ${new Intl.PluralRules(locale('en')).select(total) === 'one' ? 'task' : 'tasks'} done · a track connects cards across decks`,
+  cardsCount: (count: number) => `${number(count)} ${englishPlural(count, 'card', 'cards')}`,
+  cardWord: (count: number): string => englishPlural(count, 'card', 'cards'),
+  deckResults: (shown: number, total: number) => `${number(shown)} of ${number(total)} ${englishPlural(total, 'deck', 'decks')}`,
+  foundDecks: (shown: number, total: number) => `Found ${number(shown)} of ${number(total)} ${englishPlural(total, 'deck', 'decks')}`,
+  deckMatches: (shown: number, total: number) => `${number(shown)} of ${number(total)}`,
+  trackProgress: (done: number, total: number) => `${number(done)} of ${number(total)} ${englishPlural(total, 'task', 'tasks')} done · a track connects cards across decks`,
   sourceWarnings: (count: number) => `Source warnings: ${number(count)}`,
   // 2026-11-09: the inventory under the project name sets each number apart in Geist Mono, so the nouns are separate keys.
-  sourceDocuments: (count: number) => `Markdown ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'document' : 'documents'}`,
-  sourceDocs: 'Doc Cards',
+  sourceDocuments: (count: number) => `Markdown ${englishPlural(count, 'document', 'documents')}`,
+  sourceDocs: 'Doc',
   transferCount: (count: number) => count === 1 ? 'Move the card to' : `Move ${number(count)} cards to`,
   defaultDeckType: (kind: string) => `Default deck type: ${kind}`,
   deleteDeckConfirm: (title: string, count: number) => {
     let consequence = '';
     if (count > 0) {
-      const cards = new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : `${number(count)} cards`;
+      const cards = englishPlural(count, 'card', `${number(count)} cards`);
       consequence = ` Its ${cards} will move to “No deck”.`;
     }
-    return `Delete deck “${title}”?${consequence} Deck Journeys prevent deletion.`;
+    return `Delete deck “${title}”?${consequence}`;
   },
 }, {
   iconDeck: "Колода",
@@ -384,8 +410,9 @@ const text = defineText({
   deselect: "Снять выбор",
   select: "Выбрать",
   noEffort: "Оценка не задана",
-  checklistDone: "Выполненные пункты чеклиста",
-  changeUnconfirmed: "Изменение не подтверждено. Проверьте сообщение каталога и повторите действие.",
+  checklistDone: "Выполненные пункты чек-листа",
+  rowDetails: (title: string, tags: number) => tags ? `Сведения о карточке «${title}». Тегов: ${formatNumber(tags, 0, 'ru')}` : `Сведения о карточке «${title}»`,
+  changeUnconfirmed: "Изменение не подтверждено. Прочитайте сообщение об ошибке в Decks и повторите действие.",
   saveFailed: "Не удалось сохранить изменение. Повторите действие.",
   reopenRequired: "Откройте карточку снова, прежде чем начинать работу.",
   cardTags: "Теги карточки",
@@ -394,7 +421,11 @@ const text = defineText({
   keepFiles: "Файлы сохраняются.",
   trashSubCards: " В корзину также попадут Sub Cards, включая архивные.",
   partialLinks: "Не все связи сохранены. Проверьте изменения источника и обновите оставшийся выбор.",
-  deleteFailed: "Колода не удалена. Причина — в сообщении каталога над списком колод.",
+  deleteFailed: 'Не удалось удалить колоду. Чтобы повторить попытку, снова откройте подтверждение.',
+  deleteBlocked: (deck: string) => `Колоду «${deck}» пока нельзя удалить.`,
+  removeJourneys: (names: string[]) => `Сначала удалите ${names.length === 1 ? 'шаблон' : 'шаблоны'} Journey: ${names.map(name => `«${name}»`).join(', ')}.`,
+  retargetJourneys: (names: string[]) => `Выберите другую колоду для связанных шагов Journey: ${names.map(name => `«${name}»`).join(', ')}.`,
+  close: 'Закрыть', discardForm: 'Сбросить несохранённые изменения?', keepEditing: 'Продолжить правку', discardChanges: 'Сбросить изменения',
   unwatch: "Не наблюдать за колодой",
   watch: "Наблюдать за колодой",
   decks: "Колоды",
@@ -415,7 +446,6 @@ const text = defineText({
   spaceDecks: "Колоды пространства",
   closeDeck: "Закрыть колоду",
   deckSettings: "Настройки колоды",
-  deckWatch: "Наблюдение за колодой",
   importCsv: "Импорт CSV",
   deleteDeck: "Удалить колоду",
   deleteSpace: "Удалить пространство",
@@ -426,10 +456,11 @@ const text = defineText({
   delete: "Удалить",
   showAllCards: "Показать все карточки",
   showMyCards: "Показать только мои карточки",
-  searchDeck: "Поиск…",
+  searchDeck: "Поиск в колоде…",
   updating: "Обновление",
   deckSearchLabel: "Поиск колод по названию, описанию или пространству",
   searchDecks: "Поиск колод…",
+  deckSearchHelp: 'Попробуйте другое название колоды, описание или название пространства.',
   clearDeckSearch: "Сбросить поиск колод",
   clearSearch: "Сбросить поиск",
   refresh: "Обновить",
@@ -471,22 +502,25 @@ const text = defineText({
   scopeTrackHelp: "Выберите карточки в любой колоде и нажмите «Добавить в трек».",
   scopeNoMatchesTitle: "Подходящих карточек нет",
   scopeNoMatchesHelp: "Под текущие поиск и фильтры здесь ничего не подходит.",
+  scopeReadHelp: "Повторите попытку. Если каталог по-прежнему не загружается, откройте подробности, чтобы прочитать сообщение об ошибке.",
   searchScopeCards: "Фильтр карточек…",
   zone: "Зона",
   noSpaces: "Пространств пока нет.",
   createSpaceHelp: "Создайте первое пространство и добавьте в него колоды.",
   sandboxSpaceHelp: "Откройте тестовую копию, чтобы создать пространство.",
-  noDeckMatches: "Колоды не найдены. Измените запрос или сбросьте поиск.",
   emptySpace: "В пространстве нет колод.",
   deckTitle: "Название колоды",
-  spaceToMove: ". Пробел — перенести",
-  shelfDecks: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    let form = 'колод';
-    if (rule === 'one') form = 'колода';
-    else if (rule === 'few') form = 'колоды';
-    return `${number(count)} ${form}`;
-  },
+  closeDetails: 'Закрыть сведения',
+  coverInbox: (title: string) => `${title}, Inbox`,
+  coverInstructions: (enter: string, space: string, escape: string) => `${enter} открывает колоду. Чтобы переместить её, нажмите ${space.toLowerCase()} и выберите место стрелками. Нажмите ${space.toLowerCase()} ещё раз, чтобы поставить колоду, или ${escape} для отмены.`,
+  coverSlot: (space: string, index: number, total: number) => `«${space}», место ${number(index)} из ${number(total)}`,
+  coverLift: (deck: string, slot: string) => `Вы подняли колоду «${deck}». ${slot}.`,
+  coverTarget: (deck: string, slot: string) => `Новое место для колоды «${deck}»: ${slot}.`,
+  coverDrop: (deck: string, slot: string) => `Вы поставили колоду «${deck}»: ${slot}.`,
+  coverCancel: (deck: string, slot: string) => `Перенос отменён. Колода «${deck}» остаётся на месте: ${slot}.`,
+  coverOutside: (deck: string) => `Место для колоды «${deck}» не выбрано.`,
+  afterDeck: (title: string) => `После «${title}»`,
+  shelfDecks: (count: number) => `${number(count)} ${russianPlural(count, 'колода', 'колоды', 'колод')}`,
   closeForm: "Закрыть форму",
   newTrack: "Новый трек",
   title: "Название",
@@ -515,8 +549,8 @@ const text = defineText({
   dragImage: "Потяните картинку вверх или вниз",
   moveDeck: "Переместить колоду",
   position: "Позиция",
-  moveSpaceUp: "Переместить space выше",
-  moveSpaceDown: "Переместить space ниже",
+  moveSpaceUp: "Переместить пространство выше",
+  moveSpaceDown: "Переместить пространство ниже",
   beforeSpace: (title: string) => `Перед «${title}»`,
   atEnd: "В конец",
   save: "Сохранить",
@@ -554,8 +588,9 @@ const text = defineText({
   labelMinimal: "Минимум",
   deckCounts: (open: number, accepted: number) => `Открытые задачи и обычные карточки: ${number(open)}; принятые задачи: ${number(accepted)}`,
   deckProgress: (accepted: number, tasks: number) => `Принято задач: ${number(accepted)} из ${number(tasks)}`,
-  openCount: (count: number) => `Открытые задачи и обычные карточки: ${number(count)}`,
-  acceptedCount: (count: number) => `Принятые задачи: ${number(count)}`,
+  openPlate: 'Открытые задачи и другие карточки',
+  acceptedPlate: 'Принятые задачи',
+  reviewPlate: 'Задачи на приёмке',
   reviewCount: (count: number) => `Задач на приёмке: ${number(count)}`,
   effortProgress: (done: string, total: string, missing: number) => `Оценка: принято ${done} из ${total}; без оценки ${number(missing)}`,
   selectGroup: (title: string) => `Выбрать группу: ${title}`,
@@ -577,41 +612,35 @@ const text = defineText({
   searchScope: (title: string) => `Колода «${title}»`,
   dropTarget: (title: string) => `Цель: ${title}`,
   dropEnd: (title: string) => `Перетаскивание завершено у «${title}».`,
-  moveToSpace: (title: string) => `Переместить в пространство ${title}`,
   configureSpace: (title: string) => `Настроить пространство ${title}`,
   configureDeck: (title: string) => `Настроить колоду ${title}`,
   beforeDeck: (title: string) => `Перед «${title}»`,
   cardsCount: (count: number) => `Карточек: ${number(count)}`,
-  cardWord: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    if (rule === 'one') return 'карточка';
-    return rule === 'few' ? 'карточки' : 'карточек';
-  },
-  deckResults: (shown: number, total: number) => `${number(shown)} из ${number(total)} колод`,
-  foundDecks: (shown: number, total: number) => `Найдено ${number(shown)} из ${number(total)} колод`,
-  trackProgress: (done: number, total: number) => `${number(done)} из ${number(total)} задач принято · трек объединяет карточки из разных колод`,
+  cardWord: (count: number) => russianPlural(count, 'карточка', 'карточки', 'карточек'),
+  deckResults: (shown: number, total: number) => `${number(shown)} из ${number(total)} ${russianPlural(total, 'колоды', 'колод', 'колод')}`,
+  foundDecks: (shown: number, total: number) => `Найдено ${number(shown)} из ${number(total)} ${russianPlural(total, 'колоды', 'колод', 'колод')}`,
+  deckMatches: (shown: number, total: number) => `${number(shown)} из ${number(total)}`,
+  trackProgress: (done: number, total: number) => `${number(done)} из ${number(total)} ${russianPlural(total, 'задачи', 'задач', 'задач')} принято · трек объединяет карточки из разных колод`,
   sourceWarnings: (count: number) => `Замечания к источникам: ${number(count)}`,
   // 2026-11-06: Russian counts need a noun form that agrees with the number, not a fixed genitive plural.
-  sourceDocuments: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    if (rule === 'one') return 'Markdown-документ';
-    return rule === 'few' ? 'Markdown-документа' : 'Markdown-документов';
-  },
-  sourceDocs: 'Doc Cards',
+  sourceDocuments: (count: number) => russianPlural(count, 'Markdown-документ', 'Markdown-документа', 'Markdown-документов'),
+  sourceDocs: 'Doc',
   transferCount: (count: number) => count === 1 ? 'Перенести карточку в' : `Перенести карточки (${number(count)}) в`,
   defaultDeckType: (kind: string) => `Тип колоды по умолчанию: ${kind}`,
   deleteDeckConfirm: (title: string, count: number) => {
     let consequence = '';
     if (count === 1) consequence = ' Её карточка уйдёт в «Без колоды».';
     else if (count > 1) consequence = ` Её карточки (${number(count)}) уйдут в «Без колоды».`;
-    return `Удалить колоду «${title}»?${consequence} Journey колоды блокируют удаление.`;
+    return `Удалить колоду «${title}»?${consequence}`;
   },
 });
 
-export { prepareInitialProjectPulse as prepareInitialDeck } from './ProjectPulse.tsx';
+// 2026-11-16: exported so unit tests can check the Russian plural forms without mounting the whole catalog view.
+export { text as deckText };
+
 
 interface DeckProps {
-  onInitialReady?: () => void;
+  onInitialReady?: (stage?: 'shell') => void;
   snapshot: WorkspaceSnapshot;
   refreshKey: number;
   onEditing?: (editing: boolean) => void;
@@ -626,6 +655,9 @@ type CatalogEditor = (action: CatalogAction) => Promise<boolean>;
 type LaneSearchEntry = { key: string; title: string; ordering: CardOrderingValue };
 // 2026-11-05: useSensor memoizes by options identity; new options invalidate every draggable's context.
 const cardPointerOptions = { activationConstraint: { distance: 6 } };
+// 2026-11-16: the shelf grid's sortable sensors follow the same identity rule — inline options re-created the sensor
+// context of every deck cover on each render, including the mid-drag layout updates of a cross-space move.
+const shelfKeyboardOptions = { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] } };
 
 // 2026-11-08: by default dnd-kit autoscrolls any scrollable ancestor within 20% of its edge, so a pointer resting at the
 // window edge raced the page away under the fixed transfer targets. Every transfer target is pinned to the viewport
@@ -692,9 +724,15 @@ function CatalogSourceLine({ documents, kinds, warnings, warningsOpen, onToggleW
     [kinds.doc, { en: text.en.sourceDocs, ru: text.ru.sourceDocs }],
   ];
   return <p className="catalog-source">
-    {parts.map(([count, values], index) => <Fragment key={index}>{index > 0 && <span className="dot-separator">·</span>}<span className="catalog-source-part"><span className="catalog-source-count">{number(count)}</span> <ReservedText values={values} /></span></Fragment>)}
+    <ReservedGroup className="catalog-source-parts">{language => parts.map(([count, values], index) => <Fragment key={index}>{index > 0 && <span className="dot-separator">·</span>}<span className="catalog-source-part"><span className="catalog-source-count page-number">{number(count)}</span> {values[language]}</span></Fragment>)}</ReservedGroup>
     {warnings > 0 && <><span className="dot-separator">·</span><button type="button" className="catalog-source-warnings" aria-expanded={warningsOpen} aria-controls="catalog-source-warnings" onClick={onToggleWarnings}><ReservedText values={{ en: text.en.sourceWarnings(warnings), ru: text.ru.sourceWarnings(warnings) }} /></button></>}
   </p>;
+}
+
+/** The Decks home below its header. It unmounts while cards are shown, so each visit decides its entrance anew. */
+function GalleryBody({ loading, children }: { loading: boolean; children: ReactNode }) {
+  const cached = useCachedContent(!loading);
+  return <div className="gallery-body" {...cached} aria-busy={loading} aria-hidden={loading || undefined} inert={loading || undefined}>{children}</div>;
 }
 
 function GalleryLoading({ source }: { source: WorkspaceSnapshot['source'] }) {
@@ -714,10 +752,13 @@ function GalleryLoading({ source }: { source: WorkspaceSnapshot['source'] }) {
 
 function DeckCounts({ counts }: { counts: DeckCardCounts }) {
   const t = useText(text);
+  const plates = [
+    { kind: 'open', value: counts.open, label: t.openPlate },
+    { kind: 'review', value: counts.review, label: t.reviewPlate },
+    { kind: 'accepted', value: counts.accepted, label: t.acceptedPlate },
+  ].filter(plate => plate.value > 0 || (plate.kind === 'open' && !counts.review && !counts.accepted));
   return <span className="catalog-cover-counts" role="group" aria-label={deckCountLabel(counts)}>
-    {(counts.open > 0 || (counts.accepted === 0 && counts.review === 0)) && <span className="catalog-cover-count" title={t.openCount(counts.open)} aria-hidden="true">{number(counts.open)}</span>}
-    {counts.review > 0 && <span className="catalog-cover-count is-review" title={t.reviewCount(counts.review)} aria-hidden="true"><Eye size={12} />{number(counts.review)}</span>}
-    {counts.accepted > 0 && <span className="catalog-cover-count is-accepted" title={t.acceptedCount(counts.accepted)} aria-hidden="true">{number(counts.accepted)}</span>}
+    {plates.map(({ kind, value, label }) => <span key={kind} className={'catalog-cover-count is-' + kind} title={`${label}: ${number(value)}`} aria-hidden="true">{kind === 'review' && <Eye size={12} aria-hidden="true" />}{number(value)}</span>)}
   </span>;
 }
 
@@ -777,6 +818,35 @@ function locationCardView(query: URLSearchParams): 'cards' | 'table' | null {
   return view === 'cards' || view === 'table' ? view : null;
 }
 
+interface CatalogLocation {
+  scope: CatalogScope; openedCardId: string; trackId: string; search: string; deckSearch: string; tagFilter: string;
+  cardView: 'cards' | 'table' | null; requestedJourneyId: string | null; mineOnly: boolean; includeShelved: boolean;
+  laneSearch: LaneSearchEntry[]; order: CardOrderingValue;
+}
+
+function publishCatalogLocation(source: string, state: CatalogLocation, push = false) {
+  const url = new URL(location.href);
+  const query = url.searchParams, view = query.get('view');
+  if (view && view !== 'deck') return;
+  query.set('view', 'deck');
+  for (const name of ['deck', 'scope', 'track', 'card', 'q', 'deckQ', 'layout', 'journey', 'tag', 'mine', 'archive', 'lane']) query.delete(name);
+  query.set('catalogSource', source);
+  if (state.scope.kind === 'deck') query.set('deck', state.scope.id);
+  else if (state.scope.kind !== 'catalog') query.set('scope', state.scope.kind);
+  if (state.trackId) query.set('track', state.trackId);
+  if (state.openedCardId) query.set('card', state.openedCardId);
+  if (state.search.trim()) query.set('q', state.search.trim());
+  if (state.scope.kind === 'catalog' && state.deckSearch.trim()) query.set('deckQ', state.deckSearch.trim());
+  if (state.cardView) query.set('layout', state.cardView);
+  if (state.requestedJourneyId) query.set('journey', state.requestedJourneyId);
+  if (state.tagFilter) query.set('tag', state.tagFilter);
+  if (state.mineOnly) query.set('mine', '1');
+  if (state.includeShelved) query.set('archive', '1');
+  for (const entry of state.laneSearch) query.append('lane', JSON.stringify({ key: entry.key, title: entry.title, order: serializeOrdering(entry.ordering) }));
+  url.search = writeOrdering(query, state.order).toString();
+  if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](history.state, '', url);
+}
+
 function initialScope(query: URLSearchParams): CatalogScope {
   const deckId = query.get('deck');
   if (deckId) return { kind: 'deck', id: deckId };
@@ -794,62 +864,18 @@ function storedPanelWidth(key: string, fallback: number, minimum: number, maximu
   } catch { return fallback; }
 }
 
-type StickyLayout = Record<'--catalog-scroll-height' | '--deck-sticky-offset' | '--catalog-content-offset', string> & { toolbarSticky: string; selectionSticky: string };
-
-// 2026-11-09: the last measured layout of each view shape (deck or not, selection or not). The page renders it before its
-// first style pass, so opening or closing a deck no longer changes these inherited properties on the root right after that
-// pass; the second pass restyled the whole open deck (~2,000 elements, ~100 ms at 4x CPU). The measurement still corrects it.
-const stickyLayouts = new Map<string, StickyLayout>();
-let lastStickyLayout: StickyLayout | undefined;
-
-function stickyLayoutProps(layout: StickyLayout | undefined): { style?: Record<string, string>; 'data-toolbar-sticky'?: string; 'data-selection-sticky'?: string } {
-  if (!layout) return {};
-  const { toolbarSticky, selectionSticky, ...style } = layout;
-  return { style, 'data-toolbar-sticky': toolbarSticky, 'data-selection-sticky': selectionSticky };
-}
-
-function useCatalogStickyLayout(hasDeck: boolean, hasSelection: boolean) {
-  const root = useRef<HTMLElement>(null);
-  const toolbar = useRef<HTMLElement>(null);
-  const selection = useRef<HTMLDivElement>(null);
-  const shape = `${hasDeck}:${hasSelection}`;
-  useLayoutEffect(() => {
-    const element = root.current;
-    const scrollport = element?.closest<HTMLElement>('.workspace-main');
-    if (!element || !scrollport) return;
-    const measure = () => {
-      const viewportHeight = scrollport.clientHeight;
-      const toolbarHeight = toolbar.current?.getBoundingClientRect().height ?? 0;
-      const selectionHeight = selection.current?.getBoundingClientRect().height ?? 0;
-      // Wrapping changes pinned heights; reserve the measured space, not a guessed offset (2026-11-03).
-      const toolbarPinned = toolbarHeight > 0 && toolbarHeight < viewportHeight * .3;
-      const toolbarOffset = toolbarPinned ? toolbarHeight + 8 : 0;
-      const selectionPinned = window.innerWidth > 900 && selectionHeight > 0 && toolbarOffset + selectionHeight < viewportHeight * .4;
-      const selectionOffset = selectionPinned ? selectionHeight + 8 : 0;
-      const layout: StickyLayout = { toolbarSticky: String(toolbarPinned), selectionSticky: String(selectionPinned),
-        '--catalog-scroll-height': viewportHeight + 'px', '--deck-sticky-offset': toolbarOffset + 'px',
-        '--catalog-content-offset': toolbarOffset + selectionOffset + 'px' };
-      stickyLayouts.set(shape, layout);
-      lastStickyLayout = layout;
-      if (element.dataset.toolbarSticky !== layout.toolbarSticky) element.dataset.toolbarSticky = layout.toolbarSticky;
-      if (element.dataset.selectionSticky !== layout.selectionSticky) element.dataset.selectionSticky = layout.selectionSticky;
-      for (const name of ['--catalog-scroll-height', '--deck-sticky-offset', '--catalog-content-offset'] as const) {
-        if (element.style.getPropertyValue(name) !== layout[name]) element.style.setProperty(name, layout[name]);
-      }
-    };
-    const observer = new ResizeObserver(measure);
-    [scrollport, toolbar.current, selection.current].forEach(node => { if (node) observer.observe(node); });
-    measure();
-    window.addEventListener('resize', measure);
-    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
-  }, [shape]);
-  return { root, toolbar, selection, rendered: stickyLayoutProps(stickyLayouts.get(shape) ?? lastStickyLayout) };
-}
-
 // 2026-11-10: grow the reading column with wide workspaces to keep the 4K/150% proportions.
 // The v6 storage key reapplies this default instead of retaining the old narrow column.
 function defaultPreviewWidth() {
   return Math.round(Math.min(780, Math.max(420, 190 + window.innerWidth * .217)));
+}
+
+function usePanelPreference(key: string, value: number | boolean) {
+  useEffect(() => {
+    const next = String(value);
+    try { if (localStorage.getItem(key) !== next) localStorage.setItem(key, next); }
+    catch { /* Storage may be unavailable in private contexts; resizing still works (2026-11-03). */ }
+  }, [key, value]);
 }
 
 function useCatalogPanels() {
@@ -858,21 +884,54 @@ function useCatalogPanels() {
     const fallback = window.matchMedia('(max-width: 760px)').matches;
     try { const saved = readStoredValue(localStorage, 'deckmate-summary-collapsed'); return saved === null ? fallback : saved === 'true'; } catch { return fallback; }
   });
-  useEffect(() => {
-    try { localStorage.setItem('deckmate-left-panel-width-v6', String(leftPanelWidth)); localStorage.setItem('deckmate-summary-collapsed', String(summaryCollapsed)); }
-    catch { /* Storage may be unavailable in private contexts; resizing still works (2026-11-03). */ }
-  }, [leftPanelWidth, summaryCollapsed]);
+  usePanelPreference('deckmate-left-panel-width-v6', leftPanelWidth);
+  usePanelPreference('deckmate-summary-collapsed', summaryCollapsed);
   return { leftPanelWidth, summaryCollapsed, setLeftPanelWidth, setSummaryCollapsed };
 }
 
+// 2026-11-26: the sticky rail starts at the same edge as the reader. Keep its fit locally, so the first
+// reader frame can reserve the final column without laying out the new reader inside the click.
+const actionRail = (anchor: HTMLElement) => anchor.parentElement;
+function ReaderFitAnchor() {
+  const fit = useScrollportFitHeight(actionRail, '--reader-fit');
+  return <span hidden ref={fit} />;
+}
+
 function PanelResize({ label, value, minimum, maximum, direction, onChange }: { label: string; value: number; minimum: number; maximum: number; direction: number; onChange: (value: number) => void }) {
-  const start = useRef<{ pointer: number; value: number } | null>(null);
+  const gesture = useRef<{ id: number; x: number; initial: number; latest: number; layout: HTMLElement; frame: number; released: boolean } | null>(null);
   const bounded = (next: number) => Math.max(minimum, Math.min(maximum, next));
+  const clear = useCallback(() => {
+    const drag = gesture.current;
+    if (!drag) return;
+    cancelAnimationFrame(drag.frame);
+    drag.layout.style.removeProperty('--left-panel-width');
+    gesture.current = null;
+  }, []);
+  useLayoutEffect(() => clear, [clear, value]);
+  const cancelPointer = (id: number) => { if (gesture.current?.id === id && !gesture.current.released) clear(); };
   return <div className="catalog-resize-handle" role="separator" aria-orientation="vertical" aria-label={label} aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={Math.round(value)} tabIndex={0}
-    onPointerDown={event => { event.preventDefault(); start.current = { pointer: event.clientX, value }; event.currentTarget.setPointerCapture(event.pointerId); }}
-    onPointerMove={event => { if (start.current) onChange(bounded(start.current.value + (event.clientX - start.current.pointer) * direction)); }}
-    onPointerUp={event => { start.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
-    onPointerCancel={() => { start.current = null; }}
+    onPointerDown={event => {
+      const layout = event.currentTarget.closest<HTMLElement>('.catalog-content-layout');
+      if (gesture.current || event.button !== 0 || !layout) return;
+      event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
+      gesture.current = { id: event.pointerId, x: event.clientX, initial: value, latest: value, layout, frame: 0, released: false };
+    }}
+    onPointerMove={event => {
+      const drag = gesture.current;
+      if (!drag || drag.id !== event.pointerId || drag.released) return;
+      drag.latest = bounded(drag.initial + (event.clientX - drag.x) * direction);
+      if (!drag.frame) drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0; drag.layout.style.setProperty('--left-panel-width', drag.latest + 'px');
+      });
+    }}
+    onPointerUp={event => {
+      const drag = gesture.current;
+      if (!drag || drag.id !== event.pointerId || drag.released) return;
+      drag.released = true; cancelAnimationFrame(drag.frame);
+      const width = bounded(drag.initial + (event.clientX - drag.x) * direction);
+      if (width === value) clear(); else onChange(width);
+    }}
+    onPointerCancel={event => cancelPointer(event.pointerId)} onLostPointerCapture={event => cancelPointer(event.pointerId)}
     onKeyDown={event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); if (event.key === 'Home') onChange(minimum); else if (event.key === 'End') onChange(maximum); else onChange(bounded(value + (event.key === 'ArrowRight' ? 16 : -16) * direction)); }}><span className="catalog-resize-line" /></div>;
 }
 
@@ -895,12 +954,34 @@ function groupEffort(group: CardGroup, lookups: CatalogLookups) {
     description: t.effortProgress(number(done), number(total), missing) };
 }
 
+function useZoneOpener(open: boolean, disabled: boolean) {
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useLayoutEffect(() => {
+    // 2026-11-18: a save may temporarily disable or unmount the opener; Tab or a new focus destination takes precedence.
+    if (open || disabled || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (document.activeElement === document.body) moveFocus(opener.current);
+  }, [open, disabled]);
+  return { opener, requestReturn: () => { returnFocus.current = true; } };
+}
+
+function useZoneEditor(disabled: boolean) {
+  const [open, setOpen] = useState(false);
+  const { opener, requestReturn } = useZoneOpener(open, disabled);
+  function close(restoreFocus: boolean) {
+    if (restoreFocus) requestReturn();
+    setOpen(false);
+  }
+  return { open, opener, begin: () => setOpen(true), close };
+}
+
 function CardGroupHeading({ group, tagDefinitions, lookups, selectedIds, disabled, onToggleGroup, onFilter, onCreate, zone }: {
   group: CardGroup; tagDefinitions?: CatalogView['projectTags']; selectedIds: Set<string>; disabled: boolean; onToggleGroup: (ids: readonly string[]) => void;
   lookups: CatalogLookups; onFilter: (group: CardGroup) => void;
   onCreate?: () => void;
 /** Manual zone controls: rename, delete when empty, and drag to reorder. */
-  zone?: { writable: boolean; dragHandle: ReactNode; onRename: (title: string) => void; onDelete: () => void;
+  zone?: { writable: boolean; dragHandle: ReactNode; onRename: (title: string) => void; onDelete?: () => void;
     /** The delete button turned into its confirmation strip until the answer comes (2026-11-05). */
     deleteConfirm?: { onKeep: () => void; onConfirm: () => void } | null };
 }) {
@@ -908,11 +989,17 @@ function CardGroupHeading({ group, tagDefinitions, lookups, selectedIds, disable
   const ids = group.cards.map(card => card.id);
   const selectedCount = ids.filter(id => selectedIds.has(id)).length;
   const effort = groupEffort(group, lookups);
-  const [renaming, setRenaming] = useState(false);
+  const rename = useZoneEditor(disabled || !zone?.writable);
+  const deletion = useZoneOpener(Boolean(zone?.deleteConfirm), disabled || !zone?.writable);
   const [draftTitle, setDraftTitle] = useState(group.title);
-  function commitRename() {
+  function keepZone() {
+    // 2026-11-18: the strip replaces the opener; let a pointer click elsewhere keep its own focus.
+    if (document.activeElement?.closest('.catalog-zone-tools .confirm-strip')) deletion.requestReturn();
+    zone?.deleteConfirm?.onKeep();
+  }
+  function commitRename(restoreFocus: boolean) {
     const title = draftTitle.trim();
-    setRenaming(false);
+    rename.close(restoreFocus);
     if (title && title !== group.title) zone?.onRename(title);
     else setDraftTitle(group.title);
   }
@@ -931,20 +1018,24 @@ function CardGroupHeading({ group, tagDefinitions, lookups, selectedIds, disable
       ref={input => { if (input) input.indeterminate = selectedCount > 0 && selectedCount < ids.length; }}
       disabled={disabled || ids.length === 0} onChange={() => onToggleGroup(ids)} />
     </label>
-    {renaming
-      ? <input className="catalog-zone-title-input" value={draftTitle} autoFocus disabled={disabled} aria-label={t.zoneTitle(group.title)}
-          onChange={event => setDraftTitle(event.target.value)} onBlur={commitRename}
-          onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitRename(); } if (event.key === 'Escape') { event.preventDefault(); setRenaming(false); setDraftTitle(group.title); } }} />
+    {rename.open
+      ? <input className="catalog-zone-title-input control-well" value={draftTitle} autoFocus disabled={disabled} aria-label={t.zoneTitle(group.title)}
+          maxLength={120} onChange={event => setDraftTitle(event.target.value)} onBlur={() => commitRename(false)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Enter') { event.preventDefault(); commitRename(true); }
+            if (event.key === 'Escape') { event.preventDefault(); rename.close(true); }
+          }} />
       : <button type="button" className="catalog-group-filter" disabled={disabled} onClick={() => onFilter(group)} title={t.filter(group.title)}>{group.state ? <StatusBadge state={group.state} /> : <>{laneIcon}{groupLabel}</>}</button>}
-    <span className="catalog-group-count panel-count page-number">{number(group.cards.length)}</span>
+    <span className="catalog-group-count page-number">{number(group.cards.length)}</span>
   </div><span className="catalog-group-rule" aria-hidden="true" />
     {onCreate && <Button type="button" variant="outline" size="icon" className="catalog-group-add" disabled={disabled} title={t.newGroupCard(group.title)} aria-label={t.newGroupCard(group.title)} onClick={onCreate}><Plus size={14} /></Button>}
     {zone && <span className="catalog-zone-tools">
-      {zone.writable && <Button type="button" variant="ghost" size="icon" disabled={disabled} title={t.renameZone(group.title)} aria-label={t.renameZone(group.title)} onClick={() => { setDraftTitle(group.title); setRenaming(true); }}><Pencil size={13} /></Button>}
-      {zone.writable && group.cards.length === 0 && (zone.deleteConfirm
+      {zone.writable && <Button ref={rename.opener} type="button" variant="ghost" size="icon" disabled={disabled} title={t.renameZone(group.title)} aria-label={t.renameZone(group.title)} onClick={() => { setDraftTitle(group.title); rename.begin(); }}><Pencil size={13} /></Button>}
+      {zone.writable && zone.onDelete && (zone.deleteConfirm
         ? <ConfirmStrip question={t.deleteZoneConfirm(group.title)} keepLabel={t.cancel} confirmLabel={t.deleteZoneButton} danger
-            onEscape={zone.deleteConfirm.onKeep} onKeep={zone.deleteConfirm.onKeep} onConfirm={zone.deleteConfirm.onConfirm} />
-        : <Button type="button" variant="ghost" size="icon" className="is-danger" disabled={disabled} title={t.deleteZone(group.title)} aria-label={t.deleteZone(group.title)} onClick={zone.onDelete}><Trash2 size={13} /></Button>)}
+             onEscape={keepZone} onKeep={keepZone} onConfirm={zone.deleteConfirm.onConfirm} />
+         : <Button ref={deletion.opener} type="button" variant="ghost" size="icon" className="is-danger" disabled={disabled} title={t.deleteZone(group.title)} aria-label={t.deleteZone(group.title)} onClick={zone.onDelete}><Trash2 size={13} /></Button>)}
     </span>}
     {effort && <span className="catalog-group-effort" title={effort.description} aria-label={effort.description}><EffortIcon size={14} />{effort.label}</span>}
   </div>;
@@ -1066,12 +1157,8 @@ function ManualCardDrop({ cardId, enabled, deckId, zoneId, children }: { cardId:
   // Only the row moves; the droppable slots stay put, so the target under the pointer does not shift with them (2026-11-05).
   useLayoutEffect(() => {
     const target = slot.current;
-    const grid = target?.closest('.deck-grid');
-    if (!drop.isOver || !target || !grid) return;
-    // Slots are grid children, or sit one per cell in a virtualized grid: look up from the grid, not the parent.
-    const top = target.getBoundingClientRect().top;
-    const row = [...grid.querySelectorAll<HTMLElement>(':scope > .deck-card-order-slot, :scope > [data-virtual-card-cell] > .deck-card-order-slot')]
-      .filter(element => Math.abs(element.getBoundingClientRect().top - top) < 1);
+    if (!drop.isOver || !target) return;
+    const row = cardGridRow(target).map(cell => cell.firstElementChild as HTMLElement);
     const index = row.indexOf(target);
     row.forEach((element, position) => { element.dataset.orderShift = position < index ? 'before' : 'after'; });
     return () => { for (const element of row) delete element.dataset.orderShift; };
@@ -1128,25 +1215,26 @@ function ZoneDragHandle({ zoneId, title, disabled }: { zoneId: string; title: st
 /** Add Zone appears below the last zone, with inline name entry. */
 function AddZoneControl({ disabled, onAdd }: { disabled: boolean; onAdd: (title: string) => void }) {
   const t = useText(text);
-  const [open, setOpen] = useState(false);
+  const editor = useZoneEditor(disabled);
   const [title, setTitle] = useState('');
   const drop = useDroppable({ id: 'zone-end-target', disabled, data: { operation: 'zone-end' } });
+  function close() { setTitle(''); editor.close(true); }
   function submit() {
     const name = title.trim();
-    if (!name) { setOpen(false); return; }
-    onAdd(name);
-    setTitle('');
-    setOpen(false);
+    if (name) onAdd(name);
+    close();
   }
-  if (!open) return <button ref={drop.setNodeRef} type="button" className="catalog-add-zone" data-layout-follow="add-zone" disabled={disabled} onClick={() => setOpen(true)}>
+  if (!editor.open) return <button ref={node => { editor.opener.current = node; drop.setNodeRef(node); }} type="button" className="catalog-add-zone" data-layout-follow="add-zone" disabled={disabled} onClick={editor.begin}>
     <Plus size={14} aria-hidden="true" />{t.labelAddZone}
   </button>;
-  return <div className="catalog-add-zone-form" data-layout-follow="add-zone">
-    <input value={title} autoFocus maxLength={120} disabled={disabled} placeholder={t.zoneName} aria-label={t.newZoneName}
+  return <div className="catalog-add-zone-form" data-layout-follow="add-zone" onKeyDown={event => {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); }
+  }}>
+    <input className="control-well" value={title} autoFocus maxLength={120} disabled={disabled} placeholder={t.zoneName} aria-label={t.newZoneName}
       onChange={event => setTitle(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); submit(); } if (event.key === 'Escape') { event.preventDefault(); setOpen(false); setTitle(''); } }} />
+      onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }} />
     <Button type="button" size="sm" disabled={disabled || !title.trim()} onClick={submit}>{t.add}</Button>
-    <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => { setOpen(false); setTitle(''); }}>{t.cancel}</Button>
+    <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={close}>{t.cancel}</Button>
   </div>;
 }
 
@@ -1161,9 +1249,59 @@ function CardDropMode({ mode, label, current, onChange }: { mode: 'deck' | 'grou
   return <button ref={drop.setNodeRef} type="button" className="control" data-drop-mode={mode} aria-pressed={current === mode} tabIndex={-1} onClick={() => onChange(mode)}>{label}</button>;
 }
 
-function CardTransferTargets({ baseline, catalog, source, groups, laneOf, pointerDrag }: {
+// 2026-12-07: a drag cancelled with the button still down must not open the card under it on release, however long the
+// press lasts: the guard holds until that press ends (its click follows pointerup in the same task). Keyboard drags have
+// no press to wait for and keep a short window instead; a new press always releases the guard.
+function useTransferClickGuard() {
+  const pressed = useRef(false);
+  const blockedUntil = useRef(0);
+  useEffect(() => {
+    const press = () => { pressed.current = true; blockedUntil.current = 0; };
+    const lift = () => {
+      pressed.current = false;
+      if (blockedUntil.current === Infinity) window.setTimeout(() => { blockedUntil.current = 0; });
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', lift, true);
+    window.addEventListener('pointercancel', lift, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', lift, true);
+      window.removeEventListener('pointercancel', lift, true);
+    };
+  }, []);
+  return useMemo(() => ({
+    hold: () => { blockedUntil.current = pressed.current ? Infinity : Date.now() + 250; },
+    blocks: () => Date.now() < blockedUntil.current,
+  }), []);
+}
+
+// 2026-12-07: dnd-kit reports a cancel only for a drag it has rendered; a sensor cancelled in the same task as its start
+// (a browser pointercancel) leaves the transfer state behind, so a session without an active draggable ends here.
+function TransferSessionGuard({ transferring, onLost }: { transferring: boolean; onLost: () => void }) {
+  const { active } = useDndContext();
+  const lost = transferring && !active;
+  useEffect(() => { if (lost) onLost(); }, [lost, onLost]);
+  return null;
+}
+
+type CardTransferTargetsProps = {
   baseline: CardTransferBaseline; catalog: CatalogView; source: WorkspaceSnapshot['source'];
   groups: CardGroup[]; laneOf: (group: CardGroup) => GroupLane | null; pointerDrag: boolean;
+};
+
+// 2026-12-07: the dock sinks the way it rose; it keeps the last transfer on screen while its exit plays.
+function CardTransferDock({ baseline, ...props }: Omit<CardTransferTargetsProps, 'baseline'> & { baseline: CardTransferBaseline | null }) {
+  const dock = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState(baseline);
+  if (baseline && baseline !== shown) setShown(baseline);
+  const exit = usePanelExit(Boolean(baseline), dock);
+  if (!exit.mounted || !shown) return null;
+  return <CardTransferTargets {...props} baseline={shown} dock={dock} closing={exit.state === 'closed'} />;
+}
+
+function CardTransferTargets({ baseline, catalog, source, groups, laneOf, pointerDrag, dock, closing }: CardTransferTargetsProps & {
+  dock: RefObject<HTMLElement | null>; closing: boolean;
 }) {
   const t = useText(text);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 600px)').matches);
@@ -1180,7 +1318,11 @@ function CardTransferTargets({ baseline, catalog, source, groups, laneOf, pointe
   const showGroups = mobile && hasGroups && mode === 'group';
   const groupPanel = hasGroups && <CardGroupDropPanel groups={groups} baseline={baseline} laneOf={laneOf} catalogCards={catalog.cards} embedded={mobile} />;
   const { over } = useDndContext();
-  const target = over?.data.current?.operation === 'card-transfer' ? over.data.current as { deckId: string | null; spaceId: string; label: string } : null;
+  const liveTarget = over?.data.current?.operation === 'card-transfer' ? over.data.current as { deckId: string | null; spaceId: string; label: string } : null;
+  // The sinking dock still names the deck it was released over instead of falling back to the prompt.
+  const heldTarget = useRef(liveTarget);
+  useLayoutEffect(() => { if (!closing) heldTarget.current = liveTarget; });
+  const target = closing ? heldTarget.current : liveTarget;
   const targetSpace = target?.deckId ? catalog.spaces.find(space => space.id === target.spaceId)?.title : undefined;
   // Over a deck the dragged tile shrinks toward the pointer, so the lifted cover underneath stays visible.
   const overDeck = Boolean(target);
@@ -1189,7 +1331,7 @@ function CardTransferTargets({ baseline, catalog, source, groups, laneOf, pointe
     document.documentElement.classList.toggle('is-transfer-target-over', overDeck);
     return () => document.documentElement.classList.remove('is-transfer-target-over');
   }, [overDeck]);
-  return <><aside className={'card-transfer-targets' + (target ? ' has-target' : '') + (mobile ? ' is-mobile' : '')} aria-label={showGroups ? t.transferGroupMode : t.targetDeck}>
+  return <><aside ref={dock} className={'card-transfer-targets' + (target ? ' has-target' : '') + (mobile ? ' is-mobile' : '')} data-state={closing ? 'closed' : 'open'} inert={closing} aria-label={showGroups ? t.transferGroupMode : t.targetDeck}>
     <header className="card-transfer-targets-heading">
       <p className="card-transfer-destination" aria-live="polite">
         <span>{t.transferCount(baseline.cards.length)}</span>
@@ -1214,7 +1356,7 @@ function CardTransferTargets({ baseline, catalog, source, groups, laneOf, pointe
         </div>;
       })}
     </div>}
-  </aside>{!mobile && groupPanel}</>;
+  </aside>{!mobile && !closing && groupPanel}</>;
 }
 
 function DeckNeighborCover({ deck, counts, source, inbox, current, disabled, baseline, catalogCards, onOpen }: {
@@ -1239,8 +1381,9 @@ function DeckNeighborCover({ deck, counts, source, inbox, current, disabled, bas
 
 // Table View uses lanes of 34 px card rows without a visible column header.
 // Selecting everything shown stays on Ctrl+A and the selection toolbar; the column names remain for screen readers.
-function CatalogTable({ groups, transfer, lookups, members, tagDefinitions, catalog, currentMemberId, openedId, selectedIds, disabled, onOpen, onFamilyOpen, onToggle, onToggleGroup, onFilterGroup, onCreateGroup, laneOf, zoneOf, zoneDrag, manualDrop, pointerDrag }: {
+function CatalogTable({ groups, transfer, lookups, members, tagDefinitions, catalog, currentMemberId, handPositions, openedId, selectedIds, disabled, onOpen, onFamilyOpen, onToggle, onToggleGroup, onFilterGroup, onCreateGroup, laneOf, zoneOf, zoneDrag, manualDrop, pointerDrag }: {
   groups: CardGroup[]; transfer: CardTransferBaseline | null; lookups: CatalogLookups; members: CatalogMember[]; tagDefinitions?: CatalogView['projectTags']; catalog: CatalogView; currentMemberId?: string; openedId?: string; selectedIds: Set<string>; disabled: boolean;
+  handPositions: ReturnType<typeof catalogHandPositions>;
   onOpen: (card: CatalogCard, button?: HTMLButtonElement, shift?: boolean) => void; onFamilyOpen: (card: CatalogCard, button?: HTMLButtonElement) => void;
   onToggle: (id: string, shift: boolean) => void;
   onToggleGroup: (ids: readonly string[]) => void;
@@ -1253,25 +1396,43 @@ function CatalogTable({ groups, transfer, lookups, members, tagDefinitions, cata
   pointerDrag?: boolean;
 }) {
   const t = useText(text);
+  // 2026-11-18: an empty manual zone is still a destination; a header with neither lanes nor cards is not a table.
+  if (!groups.some(group => group.key !== 'all' || group.cards.length > 0)) return null;
   return <div className="deck-table-scroll"><table className="deck-table">
     <thead className="visually-hidden"><tr><th scope="col">{t.selection}</th><th scope="col">{t.labelPriority}</th><th scope="col">{t.labelEffort}</th><th scope="col">{t.card}</th><th scope="col">{t.labelTags}</th><th scope="col">{t.properties}</th></tr></thead>
     {groups.map(group => {
       const lane = laneOf(group);
       const manualTarget = lane?.kind === 'zone' ? { deckId: lane.deckId, zoneId: lane.zoneId } : undefined;
       return <CatalogTableGroup key={group.key} group={group} baseline={transfer} lane={lane} zoneDrag={zoneDrag} pointerDrag={pointerDrag} catalogCards={catalog.cards}>
-        {group.key !== 'all' && <tr className="catalog-table-group"><th colSpan={6} scope="colgroup"><CardGroupHeading group={group} tagDefinitions={catalog.projectTags} lookups={lookups} selectedIds={selectedIds} disabled={disabled} onToggleGroup={onToggleGroup} onFilter={onFilterGroup} onCreate={onCreateGroup ? () => onCreateGroup(group) : undefined} zone={zoneOf(group)} /></th></tr>}
-        {group.cards.map(card => <CatalogTableRow key={card.id} card={card} lookups={lookups} members={members} tagDefinitions={tagDefinitions} catalog={catalog} currentMemberId={currentMemberId} openedId={openedId} selectedIds={selectedIds} disabled={disabled} onOpen={onOpen} onFamilyOpen={onFamilyOpen} onToggle={onToggle} manualTarget={manualTarget} manualDrop={manualDrop} />)}
+        {group.key !== 'all' && <tr className="catalog-table-group"><th colSpan={6} scope="rowgroup"><CardGroupHeading group={group} tagDefinitions={catalog.projectTags} lookups={lookups} selectedIds={selectedIds} disabled={disabled} onToggleGroup={onToggleGroup} onFilter={onFilterGroup} onCreate={onCreateGroup ? () => onCreateGroup(group) : undefined} zone={zoneOf(group)} /></th></tr>}
+        {group.cards.map(card => <CatalogTableRow key={card.id} card={card} lookups={lookups} members={members} tagDefinitions={tagDefinitions} catalog={catalog} currentMemberId={currentMemberId} handPositions={handPositions.get(card.id)} openedId={openedId} selectedIds={selectedIds} disabled={disabled} onOpen={onOpen} onFamilyOpen={onFamilyOpen} onToggle={onToggle} manualTarget={manualTarget} manualDrop={manualDrop} />)}
       </CatalogTableGroup>;
     })}
   </table></div>;
 }
 
-/**
- * Card row: status strip · Priority 32 · Effort 50 · title 14/400 · tags 162 · status and owner on the right.
- * The title button stretches over the row, so a click anywhere opens the card and a press anywhere drags it, as on the tile.
- */
-function CatalogTableRow({ card, lookups, members, tagDefinitions, catalog, currentMemberId, openedId, selectedIds, disabled, onOpen, onFamilyOpen, onToggle, manualTarget, manualDrop }: {
+function CatalogTableDisclosure({ card, definitions, disabled, children }: {
+  card: CatalogCard; definitions?: CatalogView['projectTags']; disabled: boolean; children: ReactNode;
+}) {
+  const t = useText(text);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const count = card.tags?.length ?? 0;
+  const label = t.rowDetails(card.title, count);
+  return <><button type="button" className="control deck-table-disclose" disabled={disabled} title={label} aria-label={label}
+    aria-haspopup="dialog" aria-expanded={Boolean(anchor)} onClick={event => setAnchor(anchor ? null : event.currentTarget)}>
+    {count > 0 && <><Hash size={12} aria-hidden="true" /><span className="page-number">{number(count)}</span></>}<ChevronDown size={14} aria-hidden="true" />
+  </button>{anchor && <QuickSettingsPopover anchor={anchor} onClose={() => setAnchor(null)}>
+    <div className="deck-table-facts" onPointerDown={event => event.stopPropagation()}>
+      <header><Dialog.Title className="panel-title">{card.title}</Dialog.Title>
+        <Button type="button" variant="ghost" size="icon" data-autofocus aria-label={t.closeDetails} onClick={() => setAnchor(null)}><X size={16} aria-hidden="true" /></Button></header>
+      <CardTags tags={card.tags} definitions={definitions} />{children}
+    </div>
+  </QuickSettingsPopover>}</>;
+}
+
+function CatalogTableRow({ card, lookups, members, tagDefinitions, catalog, currentMemberId, handPositions, openedId, selectedIds, disabled, onOpen, onFamilyOpen, onToggle, manualTarget, manualDrop }: {
   card: CatalogCard; lookups: CatalogLookups; members: CatalogMember[]; tagDefinitions?: CatalogView['projectTags']; catalog: CatalogView; currentMemberId?: string; openedId?: string; selectedIds: Set<string>; disabled: boolean;
+  handPositions?: ComponentProps<typeof CardIndicators>['handPositions'];
   onOpen: (card: CatalogCard, button?: HTMLButtonElement, shift?: boolean) => void; onFamilyOpen: (card: CatalogCard, button?: HTMLButtonElement) => void;
   onToggle: (id: string, shift: boolean) => void;
   manualTarget?: { deckId: string; zoneId: string | null };
@@ -1291,6 +1452,8 @@ function CatalogTableRow({ card, lookups, members, tagDefinitions, catalog, curr
   const stateName = stateLabel(card.state ?? 'not-started', lang);
   const KindIcon = card.kind === 'doc' ? cardIcons.doc : null;
   const checked = selectedIds.has(card.id);
+  const indicators = <CardIndicators card={card} lookups={lookups} members={members} catalog={catalog} currentMemberId={currentMemberId} handPositions={handPositions} variant="table" />;
+  const progress = checklist && checklist.total > 0 ? <span className="deck-table-checklist" title={t.checklistDone}><CircleCheck size={12} aria-hidden="true" />{number(checklist.done)}/{number(checklist.total)}</span> : null;
   let actionLabel = t.open;
   if (selectedIds.size > 0) actionLabel = checked ? t.deselect : t.select;
   // Keep the slice number in the hover title so the row remains readable.
@@ -1298,19 +1461,21 @@ function CatalogTableRow({ card, lookups, members, tagDefinitions, catalog, curr
   return <tr ref={node => { transfer.setNodeRef(node); orderDrop.setNodeRef(node); }} onPointerDown={transfer.onPointerDown} data-card-transfer-enabled={transfer.enabled || undefined} data-card-transfer-source={transfer.isDragging || undefined} data-card-id={card.id}
     data-kind={card.kind} data-state={card.kind === 'task' ? statusClass(card.state ?? '') : undefined}
     className={'deck-table-row' + (checked ? ' is-multi-selected' : '') + (openedId === card.id ? ' is-opened' : '') + (orderDrop.isOver ? ' is-card-order-target' : '')}>
-    <td className="deck-table-select"><input className="deck-table-check" type="checkbox" checked={checked} disabled={disabled} aria-label={t.selectCard(card.title)} onChange={event => onToggle(card.id, Boolean((event.nativeEvent as MouseEvent).shiftKey))} /></td>
+    <td className="deck-table-select"><label onPointerDown={event => event.stopPropagation()}><input className="deck-table-check" type="checkbox" checked={checked} disabled={disabled} aria-label={t.selectCard(card.title)} onChange={event => onToggle(card.id, Boolean((event.nativeEvent as MouseEvent).shiftKey))} /></label></td>
     <td className={'deck-table-priority' + (card.priority ? '' : ' is-empty')}><span data-shortcut-property="priority"><PriorityIcon priority={card.priority} size={16} /></span></td>
     <td className={'deck-table-effort' + (effort == null ? ' is-empty' : '')}><span data-shortcut-property="effort"><EffortIcon size={16} />{effort == null ? <span className="visually-hidden">{t.noEffort}</span> : <span>{formatNumber(effort, 2, lang)}</span>}</span></td>
     <td className="deck-table-card">{parent && <CardFamilyPopover projectTags={tagDefinitions} members={members} hero={parent} children={familyChildren(lookups, parent.id)} disabled={disabled} onOpen={onFamilyOpen} />}
       {heroChildren.length > 0 ? <span className="deck-table-hero">{titleButton}<SubCardProgress cards={heroChildren} cardsById={lookups.cardById} /></span> : titleButton}
       </td>
-    <td className="deck-table-tags"><CardTags tags={card.tags} definitions={tagDefinitions} compact maxVisible={2} /></td>
-    <td className="deck-table-details"><CardIndicators card={card} lookups={lookups} members={members} catalog={catalog} currentMemberId={currentMemberId} variant="table" />
-      <OpenQuestionsBadge card={card} table />
-      {checklist && checklist.total > 0 && <span className="deck-table-checklist" title={t.checklistDone}><CircleCheck size={12} aria-hidden="true" />{number(checklist.done)}/{number(checklist.total)}</span>}
-      {StateIcon && <span className="deck-table-state" title={stateName}><StateIcon size={12} aria-hidden="true" /><span className="visually-hidden">{stateName}</span></span>}
-      {card.owner && <span className="deck-table-owner"><CardOwnerAvatar owner={card.owner} members={members} progress={checklist} /></span>}
-      {transfer.handle}</td>
+    <td className="deck-table-tags"><CardTags tags={card.tags} definitions={tagDefinitions} compact maxVisible={2} disabled={disabled} />
+      <CatalogTableDisclosure card={card} definitions={tagDefinitions} disabled={disabled}>
+        {indicators}{progress && <p>{t.checklistDone}: {progress}</p>}
+      </CatalogTableDisclosure></td>
+    <td className="deck-table-details">
+      <span className="deck-table-marks">{indicators}<OpenQuestionsBadge card={card} table />{progress}
+        {StateIcon && <span className="deck-table-state" title={stateName}><StateIcon size={12} aria-hidden="true" /><span className="visually-hidden">{stateName}</span></span>}
+        {card.owner && <span className="deck-table-owner"><CardOwnerAvatar owner={card.owner} members={members} progress={checklist} /></span>}
+      </span>{transfer.handle}</td>
   </tr>;
 }
 
@@ -1427,6 +1592,7 @@ function DeckHoveredCardActions({ ref, root, catalog, lookups, snapshot, writabl
     return listenForHoveredCardShortcuts({ root: root.current, writable, onShortcut: handleHover });
   }, [root, writable]);
 
+  const confirming = panel?.kind === 'removal' || panel?.kind === 'state';
   const removalLabel = panel?.kind === 'removal' ? { archive: t.labelArchiveCard, unarchive: t.labelUnarchiveCard, delete: t.labelMovetoTrash }[panel.action] : '';
   return <>
     {notice && !panel && <p role="alert">{t[notice]}</p>}
@@ -1434,7 +1600,7 @@ function DeckHoveredCardActions({ ref, root, catalog, lookups, snapshot, writabl
       tab={panel.tab} onTabChange={tab => setPanel({ ...panel, tab })} anchor={panel.anchor} disabled={locked || unavailable}
       onEdit={onEdit} onClose={() => { setPanel(null); setSaving(false); }} />}
     {panel?.kind === 'tags' && <QuickSettingsPopover anchor={panel.anchor} busy={busy} onClose={close}>
-      <Dialog.Title className="deck-choice-title">{t.cardTags}</Dialog.Title>
+      <Dialog.Title className="deck-choice-title dialog-title">{t.cardTags}</Dialog.Title>
       <TagSelectionList definitions={catalog.projectTags} tags={collectProjectTags(catalog.cards, catalog.projectTags)} selected={panel.card.tags ?? []} query={tagQuery} onQueryChange={setTagQuery}
         disabled={busy || stale || unavailable} onToggle={name => void save(bulk(panel, { kind: 'tags', tags: [name], mode: panel.card.tags?.includes(name) ? 'remove' : 'add' }))} />
       {stale && <p role="alert">{t.staleCard}</p>}
@@ -1445,9 +1611,10 @@ function DeckHoveredCardActions({ ref, root, catalog, lookups, snapshot, writabl
         manifestHash: panel.manifestHash, expectedParentId: panel.card.parentId, parentId: parent?.id ?? null, parentSourceHash: parent?.sourceHash ?? null })}
       onPromote={request => save({ action: 'bulk-edit-cards', manifestHash: request.manifestHash, optionsHash: request.optionsHash,
         cards: [request.child], change: { kind: 'promote-parent', ...request.candidate, deckId: request.deckId } })} />}
-    {(panel?.kind === 'removal' || panel?.kind === 'state') && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}><Dialog.Portal>
+    <Dialog.Root open={confirming} onOpenChange={open => { if (!open) close(); }}><Dialog.Portal>
       <Dialog.Overlay className="card-journey-overlay" />
-      <Dialog.Content className="card-removal-dialog" aria-busy={busy} onCloseAutoFocus={event => { event.preventDefault(); if (panel.anchor.isConnected) moveFocus(panel.anchor, { preventScroll: true }); }}
+      <HeldWhileClosing open={confirming}>
+      {(panel?.kind === 'removal' || panel?.kind === 'state') && <Dialog.Content className="card-removal-dialog" aria-busy={busy} onCloseAutoFocus={event => { event.preventDefault(); if (panel.anchor.isConnected) moveFocus(panel.anchor, { preventScroll: true }); }}
         onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
         <Dialog.Title>{panel.kind === 'removal' ? removalLabel : t.changeState}</Dialog.Title>
         <Dialog.Description>{panel.card.title}</Dialog.Description>
@@ -1460,8 +1627,8 @@ function DeckHoveredCardActions({ ref, root, catalog, lookups, snapshot, writabl
         </>}
         {panel.kind === 'state' && <DependencyStateWarning conflicts={panel.conflicts} busy={busy || stale || unavailable}
           onConfirm={() => void changeState(panel, panel.state, true)} onCancel={close} />}
-      </Dialog.Content>
-    </Dialog.Portal></Dialog.Root>}
+      </Dialog.Content>}</HeldWhileClosing>
+    </Dialog.Portal></Dialog.Root>
   </>;
 }
 
@@ -1483,27 +1650,16 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const [navigationSource, setNavigationSource] = useState(snapshot.source);
   const [scope, setScope] = useState<CatalogScope>(() => initialScope(initialQuery));
   const showCards = scope.kind !== 'catalog';
-  useEffect(() => {
-    if (!showCards || previewResource.ready()) return;
-    let queue: WarmupQueue | undefined;
-    // 2026-11-13: prepare the next card only after the useful deck paint and its travel; the gallery keeps the lazy split.
-    const cancel = afterFirstScreen(() => {
-      queue = new WarmupQueue(browserWarmupEnvironment());
-      queue.add({ key: 'card-preview', priority: 2, run: previewResource.load });
-    });
-    return () => { cancel(); queue?.dispose(); };
-  }, [showCards]);
-  useLayoutEffect(() => { if (!showCards || error || catalog) onInitialReady?.(); }, [catalog, error, showCards, onInitialReady]);
-  const composerWarmup = useRef<AbortController | null>(null);
-  useEffect(() => () => { composerWarmup.current?.abort(); composerWarmup.current = null; }, [snapshot.source]);
-  function prepareComposer() {
-    preload(composerResource);
-    if (composerWarmup.current) return;
-    const controller = new AbortController();
-    composerWarmup.current = controller;
-    void import('../warmup-controls.tsx').then(module => module.warmCardControls(snapshot.source, controller.signal))
-      .catch(() => {}).finally(() => { if (composerWarmup.current === controller) composerWarmup.current = null; });
-  }
+  const queue = useContext(WorkspaceWarmup);
+  const standalone = useRef<AbortController | null>(null);
+  const composerWarmup = queue?.mountController ?? standalone;
+  function prepareComposer() { preload(composerResource); }
+  useLayoutEffect(() => {
+    if (!onInitialReady || (!catalog && !error)) return;
+    // A linked card reports from its committed panel, and a populated gallery from its pulse strip.
+    if (initialQuery.has('card') && catalog?.cards.some(card => card.id === initialQuery.get('card'))) { onInitialReady('shell'); return; }
+    if (showCards || !catalog || !catalog.spaces.length && !catalog.decks.length && !catalog.cards.length && !catalog.documents.length) onInitialReady();
+  }, [catalog, error, showCards, initialQuery, onInitialReady]);
   const [collapsedSpaces, setCollapsedSpaces] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState(initialQuery.get('q') ?? '');
   const [includeShelved, setIncludeShelved] = useState(initialQuery.get('archive') === '1');
@@ -1522,13 +1678,18 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const [orderingChoice, setOrderingChoice] = useState(() => locationOrdering(initialQuery));
   const [orderingOpen, setOrderingOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const tagsButton = useRef<HTMLButtonElement>(null);
+  const orderingButton = useRef<HTMLButtonElement>(null);
+  const focusPanelOnOpen = useRef<'ordering' | 'tags' | null>(null);
   const [tagPick, setTagPick] = useState<TagPick>(emptyTagPick);
   const [activityOpen, setActivityOpen] = useState(false);
   const [creation, setCreation] = useState<Creation | null>(null);
   const [creationDirty, setCreationDirty] = useState(false);
   const creationManifestHash = useRef<string | null>(null);
-  const [openedCard, setOpenedCard] = useState<CatalogCard | null>(null);
-  const [openedCardId, setOpenedCardId] = useState(initialQuery.get('card') ?? '');
+  const [{ id: openedCardId, fallback, familyStep }, setReaderTarget] = useState<{ id: string; fallback?: CatalogCard; familyStep?: boolean }>(() => ({ id: initialQuery.get('card') ?? '' }));
+  const readerFit = useRef('');
+  const beforeReaderSwitch = useRef<(() => void) | null>(null);
+  const summaryHeight = useRef<number | undefined>(undefined);
   const [reviewRequest, setReviewRequest] = useState<(CardReviewRequest & { cardId: string }) | null>(null);
   const reviewSequence = useRef(0);
   const [heroReturn, setHeroReturn] = useState<HeroReturn | null>(null);
@@ -1565,19 +1726,31 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const [deckToolsOpen, setDeckToolsOpen] = useState(false);
   const [deckLinkResult, setDeckLinkResult] = useState<'deckLinkCopied' | 'deckLinkFailed' | null>(null);
   const [deletingDeck, setDeletingDeck] = useState(false);
-  const [deleteError, setDeleteError] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const closeDelete = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (deleteError) moveFocus(closeDelete.current, { preventScroll: true }); }, [deleteError]);
   const transferBaseline = useRef<CardTransferBaseline | null>(null);
-  const suppressTransferClickUntil = useRef(0);
+  const transferClickGuard = useTransferClickGuard();
   const cardKeyboardOptions = useMemo(() => ({ coordinateGetter: coverKeyboardCoordinates }), []);
   const transferSensors = useSensors(useSensor(PointerSensor, cardPointerOptions), useSensor(KeyboardSensor, cardKeyboardOptions));
   const [journeyDeckId, setJourneyDeckId] = useState<string | null>(null);
   const [requestedJourneyId, setRequestedJourneyId] = useState(initialQuery.get('journey'));
+  const [navigation] = useState(preparedNavigation);
+  const waitingForSurface = useRef<((current: CatalogView) => boolean) | null>(null);
+  const cancelSurface = useCallback(() => {
+    waitingForSurface.current = null; navigation.cancel();
+  }, [navigation]);
+  function prepareSurface(resource: PreparedResource<unknown>, available: (current: CatalogView) => boolean, commit: () => void) {
+    waitingForSurface.current = resource.ready() ? null : available;
+    navigation.run(resource, () => { waitingForSurface.current = null; commit(); });
+  }
   const panels = useCatalogPanels();
   const lastOpenedButton = useRef<HTMLButtonElement | null>(null);
+  const lockedOpener = useRef<HTMLButtonElement | null>(null);
   const creationOpener = useRef<HTMLElement | null>(null);
   const createSpaceButton = useRef<HTMLButtonElement>(null);
   const [deletedSpace, setDeletedSpace] = useState<{ id: string; index: number } | null>(null);
-  const [requestedCardFocus, setRequestedCardFocus] = useState<string | null>(null);
+  const [requestedCardFocus, setRequestedCardFocus] = useState<{ id: string; rememberOpener: boolean } | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const searchFocusPending = useRef(false);
   const pulseReturnFocus = useRef<string | null>(null);
@@ -1602,11 +1775,19 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const resolvedView = cardView ?? 'cards';
   const cards = catalog?.cards ?? emptyCards;
   const lookups = useMemo(() => buildCatalogLookups(cards, catalog?.subCardOrder), [cards, catalog?.subCardOrder]);
-  const handPositions = useMemo(() => catalog && showCards ? catalogHandPositions(catalog) : new Map<string, Record<string, number>>(), [catalog, showCards]);
-  const tileDataById = useMemo(() => new Map(catalog && showCards ? cards.map(card => [card.id, cardTileData(card, lookups, catalog)]) : []), [cards, lookups, catalog, showCards]);
+  const handPositions = useMemo(() => catalog && showCards ? catalogHandPositions(catalog) : new Map<string, Record<string, number>>(), [cards, catalog?.members, showCards]);
+  const [tileCache] = useState(() => new WeakMap<CatalogCard, TileProjection>());
+  const tileData = useMemo(() => catalog && showCards ? tileProjector(tileCache, lookups, catalog, handPositions) : null,
+    [tileCache, lookups, catalog, handPositions, showCards]);
   const activeLookups = useMemo(() => buildCatalogLookups(cards.filter(card => !card.archived && !card.deleted), catalog?.subCardOrder), [cards, catalog?.subCardOrder]);
   const deckCounts = useMemo(() => new Map([...activeLookups.cardsByDeck].map(([deckId, deckCards]) => [deckId, countDeckCards(deckCards)])), [activeLookups]);
-  const selectedCard = lookups.cardById.get(openedCardId) ?? (openedCard?.id === openedCardId ? openedCard : null);
+  // 2026-12-07: a card opened by a link, a reload or Back/Forward has no fallback; keep its last indexed version so an
+  // open editor survives its file disappearing, and a card opened by a click shows its latest text, not the clicked one.
+  const lastIndexedCard = useRef<CatalogCard | null>(null);
+  const indexedCard = lookups.cardById.get(openedCardId);
+  if (indexedCard || !openedCardId) lastIndexedCard.current = indexedCard ?? null;
+  const keptCard = lastIndexedCard.current?.id === openedCardId ? lastIndexedCard.current : fallback;
+  const selectedCard = indexedCard ?? keptCard ?? null;
   const heroReturnContext = JSON.stringify([snapshot.source, scope, trackId, search, tagFilter, mineOnly, laneSearch]);
   const returnHero = heroReturn?.context === heroReturnContext && heroReturn.subCardId === selectedCard?.id
     && selectedCard.parentId === heroReturn.heroId ? activeLookups.cardById.get(heroReturn.heroId) : undefined;
@@ -1615,6 +1796,22 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   // Journey and Attach Sub Cards use modal dialogs, which provide their own navigation barrier.
   const draftLocked = creationDirty || Boolean(journeyDeckId) || Boolean(attachmentHeroId) || membershipDirty || familyDirty || Boolean(dropDeckPicker) || Boolean(dropHeroPromotion);
   const navigationLocked = draftLocked || pending;
+  useLayoutEffect(() => cancelSurface, [cancelSurface, snapshot.source, catalog?.rootIdentity, scope, openedCardId, writable]);
+  useLayoutEffect(() => {
+    const available = waitingForSurface.current;
+    if (available && (navigationLocked || !catalog || !available(catalog))) { cancelSurface(); setRequestedJourneyId(null); }
+  }, [cancelSurface, catalog, navigationLocked]);
+  useLayoutEffect(() => {
+    const interrupt = (event: Event) => {
+      if (!waitingForSurface.current) return;
+      if (event instanceof KeyboardEvent && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); }
+      cancelSurface(); setRequestedJourneyId(null);
+    };
+    // 2026-11-26: the previous surface still owns input during a cold import. In particular Escape
+    // dismisses the request, and typing in an editor must never be interrupted by its late completion.
+    for (const type of ['keydown', 'pointerdown', 'input']) window.addEventListener(type, interrupt, true);
+    return () => { for (const type of ['keydown', 'pointerdown', 'input']) window.removeEventListener(type, interrupt, true); };
+  }, [cancelSurface]);
   useLayoutEffect(() => {
     // 2026-11-13: the last deletion replaces CatalogSpaces with the empty scene; its focus handoff must survive that unmount.
     if (!deletedSpace || navigationLocked || !catalog || catalog.spaces.some(space => space.id === deletedSpace.id)) return;
@@ -1720,8 +1917,21 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   // Manual Order is scoped to one deck: its zones and only its cards can be reordered.
   const deckScopeId = scope.kind === 'deck' ? scope.id : null;
   const manualOrdering = ordering.order === 'manual' && deckScopeId !== null;
+  const manualOrder = manualOrdering ? catalog?.deckOrder?.[deckScopeId] : undefined;
+  const emptyZoneIds = useMemo(() => {
+    if (!manualOrder?.zones?.length) return new Set<string>();
+    // 2026-11-18: deletion concerns the shared deck, including shelved cards and the implicit tail of its first zone.
+    const { zoneOrder } = completeDeckManualOrder(lookups.cardsByDeck.get(deckScopeId) ?? emptyCards, manualOrder);
+    return new Set(manualOrder.zones.filter(zone => zoneOrder?.[zone.id]?.length === 0).map(zone => zone.id));
+  }, [manualOrder, lookups.cardsByDeck, deckScopeId]);
+  useEffect(() => {
+    if (zoneDeletion && !emptyZoneIds.has(zoneDeletion)) setZoneDeletion(null);
+  }, [zoneDeletion, emptyZoneIds]);
   const manualDrop = manualOrdering && Boolean(cardTransfer);
+  const coverCollisions = useCoverCollisions(Boolean(cardTransfer || zoneDrag));
   const transferAutoScroll = useMemo(() => transferAutoScrollOptions(manualOrdering), [manualOrdering]);
+  const entrance = useDeckEntrance(selectedDeck?.id);
+  const reserveTiles = entrance.reserveTiles;
   const cardMotion = useCardLayoutMotion<HTMLDivElement>({
     layoutKey: JSON.stringify(tableGroups.map(group => [group.key, group.cards.map(card => card.id)])),
     resetKey: JSON.stringify([snapshot.source, scope, resolvedView, showFamily, hasPreview]),
@@ -1729,35 +1939,58 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   });
   const attachResults = useCallback((element: HTMLDivElement | null) => {
     resultsRoot.current = element;
-    return cardMotion(element);
-  }, [cardMotion]);
+    // 2026-11-26: the reserved grid has no tiles to measure. Take the first baseline on the actual grid.
+    return cardMotion(reserveTiles ? null : element);
+  }, [cardMotion, reserveTiles]);
   const selectionKey = JSON.stringify([snapshot.source, scope, trackId, showFamily ? familyHero?.id : null]);
   // Family replaces the selectable deck results; hidden deck cards must never remain bulk targets.
   const selection = useCardSelection(showFamily ? [] : orderedCards.map(card => card.id), selectionKey, navigationLocked || Boolean(cardTransfer));
-  const expandedSingleLane = useRef<string | null>(null);
-  useEffect(() => { expandedSingleLane.current = null; }, [selectionKey, selection.selectedIds]);
   const selectedCards = orderedCards.filter(card => selection.selectedIds.has(card.id));
   // A tag pick stays active only while the selection is exactly its cards; any other selection change ends it.
   const tagPickIds = useMemo(() => cardsMatchingTagPick(orderedCards, tagPick), [orderedCards, tagPick]);
   const tagPickActive = tagPick.purpose !== 'select' || (tagPickSize(tagPick) > 0
     && tagPickIds.length === selection.selectedIds.size && tagPickIds.every(id => selection.selectedIds.has(id)));
   const sticky = useCatalogStickyLayout(Boolean(selectedDeck), showCards && selectedCards.length > 0);
-  const deckTransition = useDeckTransition(sticky.root, selectedDeck?.id ?? null);
+  useScrollQuiet(sticky.root, Boolean(selectedDeck) && !cardTransfer);
+  useLayoutEffect(() => {
+    if (!activeDeckPanel || activeDeckPanel !== focusPanelOnOpen.current) return;
+    focusPanelOnOpen.current = null;
+    const firstControl = activeDeckPanel === 'tags' ? '.deck-tags-panel button:not(:disabled)' : '.card-ordering-body button:not(:disabled)';
+    moveFocus(sticky.root.current?.querySelector<HTMLButtonElement>(firstControl));
+  }, [activeDeckPanel, sticky.root]);
+  const { capture: captureDeck, tilesFilled } = useDeckTransition(sticky.root, scope, reserveTiles, id => {
+    if (selectedDeck) returnToCatalog();
+    else { const deck = deckById.get(id); if (deck) openDeck(deck); }
+  });
+  function deckTransition(direction: 'open' | 'close', id: string) {
+    summaryHeight.current = undefined;
+    readerFit.current = '';
+    const animated = captureDeck(direction, id);
+    entrance.begin(Boolean(animated) && direction === 'open');
+  }
+  // The grid is whole in the commit of its last step: the stage may hand off in that very frame.
+  const { tilesWhole } = entrance;
+  useLayoutEffect(() => { if (tilesWhole()) tilesFilled(); }, [tilesWhole, tilesFilled]);
   const members = useMemo(() => catalog?.members ?? [], [catalog?.members]);
   const unassignedCount = activeLookups.deckCounts.get(null) ?? 0;
+  // 2026-11-29: All cards counts what its list shows; with archived and deleted cards it read 491 over a list of 489.
+  const activeCardCount = useMemo(() => cards.reduce((count, card) => card.archived || card.deleted ? count : count + 1, 0), [cards]);
   const trackProgress = activeLookups.trackProgress.get(trackId);
   const calendarDay = new Date().toDateString();
-  const pinnedTileIds = useMemo(() => [openedCardId, requestedCardFocus, draggedCardId]
+  const pinnedTileIds = useMemo(() => [openedCardId, requestedCardFocus?.id, draggedCardId]
     .filter((id): id is string => Boolean(id)), [openedCardId, requestedCardFocus, draggedCardId]);
   useLayoutEffect(() => {
-    if (!requestedCardFocus) return;
-    const button = cardOpenButton(requestedCardFocus);
+    if (!requestedCardFocus || reserveTiles) return;
+    const button = cardOpenButton(requestedCardFocus.id);
     if (button) {
-      moveFocus(button);
-      lastOpenedButton.current = button;
-      setRequestedCardFocus(null);
+      if (!document.activeElement?.closest('.catalog-preview-slot')) moveFocus(button);
+      if (requestedCardFocus.rememberOpener) lastOpenedButton.current = button;
+      // 2026-11-18: keep a previously unmounted destination pinned until the grid has measured the focus and scroll.
+      const frame = requestAnimationFrame(() => setRequestedCardFocus(null));
+      return () => cancelAnimationFrame(frame);
     }
-  }, [requestedCardFocus, selectedCard?.id, shownGroups]);
+    setRequestedCardFocus(null);
+  }, [requestedCardFocus, reserveTiles, selectedCard?.id, shownGroups]);
   useEffect(() => {
     const saved = restoreHeroView.current;
     if (!saved || selectedCard?.id !== saved.heroId) return;
@@ -1772,8 +2005,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       const applyScroll = () => {
         const panels = root?.querySelector<HTMLElement>('.card-preview-panels');
         if (!panels) return;
-        panels.scrollTop = saved.scrollTop;
-        if (Math.abs(panels.scrollTop - saved.scrollTop) > 1 && ++attempts < 30) frame = requestAnimationFrame(applyScroll);
+        const reader = cardReadingScroller(panels);
+        reader.scrollTop = saved.scrollTop;
+        if (Math.abs(reader.scrollTop - saved.scrollTop) > 1 && ++attempts < 30) frame = requestAnimationFrame(applyScroll);
       };
       applyScroll();
       const id = CSS.escape(saved.subCardId);
@@ -1803,13 +2037,35 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     sourceIds: cardDragPreview ? new Set(cardTransfer?.cards.map(card => card.cardId)) : undefined,
   }), [writable, navigationLocked, showFamily, cardTransfer, canDragTile, cardDragPreview]);
 
+  useLayoutEffect(() => {
+    const opener = lockedOpener.current;
+    if (navigationLocked || !opener) return;
+    lockedOpener.current = null;
+    const active = document.activeElement;
+    if (opener.isConnected && !opener.disabled && (!active || active === document.body)) moveFocus(opener);
+  }, [navigationLocked]);
+  // 2026-12-07: a bulk action opened from a tile returns there after saving, not to the first tile off screen.
+  const lastFocusedTileId = useRef<string | null>(null);
+  useEffect(() => {
+    const remember = (event: FocusEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.matches('.deck-card-open, .catalog-table-title') || !sticky.root.current?.contains(target)) return;
+      const cardId = target.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
+      if (cardId) lastFocusedTileId.current = cardId;
+    };
+    document.addEventListener('focusin', remember);
+    return () => document.removeEventListener('focusin', remember);
+  }, [sticky.root]);
   useEffect(() => {
     if (!bulkFocusPending || navigationLocked || selectedCards.length > 0) return;
     // Wait for the selection toolbar and its popup to unmount before returning focus (2026-11-03).
     const frame = requestAnimationFrame(() => {
       const results = sticky.root.current?.querySelector<HTMLElement>('.catalog-results');
-      const firstCard = results && [...results.querySelectorAll<HTMLButtonElement>('.deck-card-open:not(:disabled), .catalog-table-title:not(:disabled)')]
-        .find(button => button.getClientRects().length > 0);
+      // A tile focused long ago can be far off screen by now; focus then goes to the first tile in view.
+      const inView = (button: HTMLElement) => { const box = button.getBoundingClientRect(); return box.height > 0 && box.bottom > 0 && box.top < window.innerHeight; };
+      const returnTile = lastFocusedTileId.current ? cardOpenButton(lastFocusedTileId.current) : null;
+      const firstCard = returnTile && !returnTile.disabled && inView(returnTile) ? returnTile : results && [...results.querySelectorAll<HTMLButtonElement>('.deck-card-open:not(:disabled), .catalog-table-title:not(:disabled)')]
+        .find(inView);
       if (firstCard) moveFocus(firstCard, { preventScroll: true });
       else if (results?.getClientRects().length) moveFocus(results, { preventScroll: true });
       else moveFocus(searchField.current, { preventScroll: true });
@@ -1822,12 +2078,14 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     try { localStorage.setItem('deckmate-hide-empty-zones', String(hideEmptyZones)); } catch { /* View preference only; hiding still works (2026-11-04). */ }
   }, [hideEmptyZones]);
 
+  const linkedJourneyDeck = requestedJourneyId && catalog?.journeys?.find(candidate => candidate.id === requestedJourneyId)?.deckId;
+  const catalogAvailable = Boolean(catalog);
+  const showLinkedJourney = useEffectEvent((id: string) => openJourney(id));
   useEffect(() => {
-    if (!catalog || !requestedJourneyId) return;
-    const journey = catalog.journeys?.find(candidate => candidate.id === requestedJourneyId);
-    if (scope.kind === 'deck' && journey?.deckId === scope.id) setJourneyDeckId(scope.id);
+    if (!catalogAvailable || !requestedJourneyId || journeyDeckId) return;
+    if (linkedJourneyDeck && linkedJourneyDeck === deckScopeId && !navigationLocked) showLinkedJourney(linkedJourneyDeck);
     else setRequestedJourneyId(null);
-  }, [catalog, scope, requestedJourneyId]);
+  }, [catalogAvailable, linkedJourneyDeck, deckScopeId, requestedJourneyId, journeyDeckId, navigationLocked]);
 
   useEffect(() => {
     onEditing?.(navigationLocked || Boolean(cardTransfer));
@@ -1855,8 +2113,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     if (!target || target.id === currentId) return;
     const button = cardOpenButton(target.id);
     moveFocus(button);
-    if (!button) setRequestedCardFocus(target.id);
-    openCard(target, button ?? undefined);
+    openCard(target, button ?? undefined, false, () => {
+      if (!button) setRequestedCardFocus({ id: target.id, rememberOpener: true });
+    });
   }
   function openFocusedCard() {
     if (!showCards || navigationLocked || showFamily || cardTransfer || transferBaseline.current) return;
@@ -1871,18 +2130,22 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   // Arrow keys work only when the grid has focus, choosing cards by tile geometry.
   function moveGridFocus(event: KeyboardEvent, code: string) {
     if (!showCards || navigationLocked || showFamily || cardTransfer || transferBaseline.current) return;
-    const results = sticky.root.current?.querySelector<HTMLElement>('.catalog-results');
+    const results = resultsRoot.current;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!results || !active || !results.contains(active)) return;
-    const mountedEntries = [...results.querySelectorAll<HTMLButtonElement>('.deck-card-open, .catalog-table-title')]
-      .map(button => ({ button: button as HTMLButtonElement | null,
-        cardId: button.closest('[data-card-id]')?.getAttribute('data-card-id') ?? '', rectangle: button.getBoundingClientRect() }))
-      .filter(entry => entry.rectangle.width > 0 && entry.rectangle.height > 0);
+    const currentId = focusedCardId();
+    if (!currentId) return;
+    const mountedEntries = [...results.querySelectorAll<HTMLButtonElement>('.deck-card-open, .catalog-table-title')].flatMap(button => {
+      // 2026-11-18: live slots match virtual tile geometry; fading copies lack a card ID and cannot receive focus.
+      const slot = button.closest<HTMLElement>('[data-card-id]');
+      if (!slot?.dataset.cardId) return [];
+      const rectangle = slot.getBoundingClientRect();
+      return rectangle.width && rectangle.height ? [{ button, cardId: slot.dataset.cardId, rectangle }] : [];
+    });
     const mountedIds = new Set(mountedEntries.map(entry => entry.cardId));
     const entries = [...mountedEntries, ...virtualCardNavigationEntries(results)
       .filter(entry => !mountedIds.has(entry.cardId)).map(entry => ({ ...entry, button: null }))];
-    const current = entries.find(entry => entry.button === active)
-      ?? entries.find(entry => entry.button?.closest('[data-card-id]')?.contains(active));
+    const current = entries.find(entry => entry.cardId === currentId);
     if (!current) return;
     const horizontal = code === 'ArrowLeft' || code === 'ArrowRight';
     const forward = code === 'ArrowRight' || code === 'ArrowDown';
@@ -1898,21 +2161,23 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     const next = entries.map(entry => ({ entry, weight: weight(entry) }))
       .filter(candidate => Number.isFinite(candidate.weight))
       .sort((first, second) => first.weight - second.weight)[0]?.entry;
-    if (!next || next.button === current.button) return;
     event.preventDefault();
-    moveFocus(next.button);
-    if (!next.button) setRequestedCardFocus(next.cardId);
-    const cardId = next.cardId;
-    const card = lookups.cardById.get(cardId);
-    if (card) openCard(card, next.button ?? undefined);
+    if (!next) return;
+    // 2026-12-07: arrows are navigation; after Escape quietly restored the opener, the moved focus must show its ring.
+    showKeyboardFocus();
+    if (next.button) moveFocus(next.button);
+    else setRequestedCardFocus({ id: next.cardId, rememberOpener: false });
   }
   // Escape clears selection, returns to Hero when remembered, then closes the card and the deck.
   function closeStepwise(event: KeyboardEvent) {
     if (creation || navigationLocked || cardTransfer) return;
+    // 2026-11-18: let the local strip take the safe route that restores its own opener.
+    if (event.target instanceof Element && event.target.closest('.catalog-add-zone-form, .catalog-zone-tools [data-local-escape]')) return;
     event.preventDefault();
     // A zone delete strip owns Escape first: it is the safe answer, not a step towards leaving the deck (2026-11-05).
     if (zoneDeletion) { setZoneDeletion(null); return; }
     if (selection.selectedIds.size > 0) { selection.clear(); return; }
+    if (activeDeckPanel === 'tags' || activeDeckPanel === 'ordering') { toggleDeckPanelFromKeyboard(activeDeckPanel); return; }
     if (returnToHero()) return;
     if (selectedCard) { closeCard(); return; }
     if (scope.kind !== 'catalog') returnToCatalog();
@@ -1930,21 +2195,8 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   // Use capture because card selection also listens for keydown and consumes Escape with preventDefault.
   // useEffectEvent: the listener always sees the current render without re-subscribing on every render.
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-      const selectionShortcut = matchShortcut(event, BULK_SHORTCUTS);
-      if (selectionShortcut?.id === 'bulk-select-all' && !shortcutTargetBlocked(event, 'selection')
-        && !navigationLocked && !showFamily && !cardTransfer && selection.selectedIds.size === 1) {
-        const selectedId = [...selection.selectedIds][0];
-        const group = shownGroups.find(candidate => candidate.cards.some(card => card.id === selectedId));
-        const expansionKey = selectionKey + ':' + selectedId;
-        if (group && group.cards.length < orderedCards.length && expandedSingleLane.current !== expansionKey) {
-          event.preventDefault(); event.stopImmediatePropagation();
-          if (group.cards.length > 1) selection.retain(group.cards.map(card => card.id));
-          expandedSingleLane.current = expansionKey;
-          return;
-        }
-      }
-      const shortcut = matchShortcut(event);
-      if (!shortcut || shortcutTargetBlocked(event)) return;
+      const shortcut = matchDeckShortcut(event);
+      if (!shortcut) return;
       switch (shortcut.id) {
         case 'close-stepwise': closeStepwise(event); return;
         case 'toggle-card-view': {
@@ -1994,9 +2246,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
         case 'toggle-select-focused': toggleFocusedSelection(event); return;
         case 'open-order-panel':
         case 'open-tags-panel': {
-          if (!showCards || navigationLocked || cardTransfer || transferBaseline.current) return;
+          if (!showCards || !catalog || navigationLocked || cardTransfer || transferBaseline.current) return;
           event.preventDefault();
-          showDeckPanel(shortcut.id === 'open-order-panel' ? 'ordering' : 'tags');
+          toggleDeckPanelFromKeyboard(shortcut.id === 'open-tags-panel' ? 'tags' : 'ordering');
           return;
         }
       }
@@ -2016,36 +2268,16 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   }, [navigationLocked]);
   useEffect(() => {
     if (navigationSource === snapshot.source) return;
-    setOpenedCard(null); setOpenedCardId(''); setCreation(null); setCreationDirty(false); setComposer(null); setParentPicker(null); setAttachmentHeroId(null); resetFamilyContext(); setMembershipDirty(false); setJourneyDeckId(null); setRequestedJourneyId(null);
+    setReaderTarget({ id: '' }); setCreation(null); setCreationDirty(false); setComposer(null); setParentPicker(null); setAttachmentHeroId(null); resetFamilyContext(); setMembershipDirty(false); setJourneyDeckId(null); setRequestedJourneyId(null);
     creationManifestHash.current = null;
     setScope({ kind: 'catalog' }); setTrackId(''); setSearch(''); setDeckSearch(''); setTagFilter(''); setMineOnly(false); setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick);
     setIncludeShelved(false); setLaneSearch([]);
     setNavigationSource(snapshot.source);
   }, [snapshot.source, navigationSource]);
-  useEffect(() => {
-    if (navigationSource !== snapshot.source) return;
-    const url = new URL(location.href);
-    const view = url.searchParams.get('view');
-    if (view && view !== 'deck') return;
-    url.searchParams.set('view', 'deck');
-    for (const name of ['deck', 'scope', 'track', 'card', 'q', 'deckQ', 'layout', 'journey', 'tag', 'mine', 'archive', 'lane']) url.searchParams.delete(name);
-    url.searchParams.set('catalogSource', snapshot.source);
-    if (scope.kind === 'deck') url.searchParams.set('deck', scope.id);
-    else if (scope.kind !== 'catalog') url.searchParams.set('scope', scope.kind);
-    if (trackId) url.searchParams.set('track', trackId);
-    if (openedCardId) url.searchParams.set('card', openedCardId);
-    if (search.trim()) url.searchParams.set('q', search.trim());
-    if (scope.kind === 'catalog' && deckSearch.trim()) url.searchParams.set('deckQ', deckSearch.trim());
-    if (cardView) url.searchParams.set('layout', cardView);
-    if (requestedJourneyId) url.searchParams.set('journey', requestedJourneyId);
-    if (tagFilter) url.searchParams.set('tag', tagFilter);
-    if (mineOnly) url.searchParams.set('mine', '1');
-    if (includeShelved) url.searchParams.set('archive', '1');
-    for (const entry of laneSearch) url.searchParams.append('lane', JSON.stringify({ key: entry.key, title: entry.title, order: serializeOrdering(entry.ordering) }));
-    // Only the viewer's own choice goes into the link; without it the deck shows its Default Order.
-    url.search = writeOrdering(url.searchParams, orderingChoice ? ordering : defaultCardOrdering).toString();
-    history.replaceState(history.state, '', url);
-  }, [scope, trackId, openedCardId, search, deckSearch, snapshot.source, navigationSource, cardView, requestedJourneyId, tagFilter, mineOnly, ordering, orderingChoice, includeShelved, laneSearch]);
+  const link = useMemo<CatalogLocation>(() => ({ scope, trackId, openedCardId, search, deckSearch, cardView, requestedJourneyId,
+    tagFilter, mineOnly, includeShelved, laneSearch, order: orderingChoice ? ordering : defaultCardOrdering }),
+  [scope, trackId, openedCardId, search, deckSearch, cardView, requestedJourneyId, tagFilter, mineOnly, includeShelved, laneSearch, ordering, orderingChoice]);
+  useEffect(() => { if (navigationSource === snapshot.source) publishCatalogLocation(snapshot.source, link); }, [navigationSource, snapshot.source, link]);
 
   // 2026-11-10: entering a card scope adds one history step; edits to its filters replace that step, so Back returns
   // to the entry point and Forward restores the current filtered view rather than replaying every removed filter.
@@ -2065,9 +2297,14 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     setTagFilter(query.get('tag') ?? ''); setMineOnly(query.get('mine') === '1');
     setLaneSearch(readLaneSearch(query)); setIncludeShelved(query.get('archive') === '1');
     setOrderingChoice(locationOrdering(query)); setCardView(locationCardView(query));
-    setOpenedCard(null); setOpenedCardId(query.get('card') ?? '');
+    setRequestedJourneyId(query.get('journey'));
+    const nextCardId = query.get('card') ?? '';
+    setReaderTarget({ id: nextCardId });
     setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick);
-    scopeFocusPending.current = !closingDeck && !openingDeck;
+    // 2026-12-07: a card arriving with the scope (a search result, a card link) keeps focus on its own title; a card
+    // that has left the project opens nothing, so the scope takes focus as usual.
+    const openingCard = Boolean(nextCardId) && nextCardId !== openedCardId && lookups.cardById.has(nextCardId);
+    scopeFocusPending.current = !closingDeck && !openingDeck && !openingCard;
   });
   useEffect(() => {
     const restore = () => restoreCatalogLocation();
@@ -2084,58 +2321,77 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       target = sticky.root.current?.querySelector<HTMLElement>('.card-filter-remove') ?? target;
     }
     moveFocus(target, { preventScroll: true });
-  }, [scope, catalog]);
+  }, [scope, catalog, laneSearch]);
 
   function resetFamilyContext() {
     setFamilyVisible(false); setFamilyDraftParentId(null); setFamilyCreationRequest(null); setFamilyDirty(false); setParentPicker(null);
   }
   function returnToCatalog() {
     if (navigationLocked) return;
-    if (selectedDeck) deckTransition('close', selectedDeck.id);
-    closeInlinePanels();
-    setCardView(null); resetFamilyContext(); resetCardFilters(); setIncludeShelved(false);
-    setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick);
-    setScope({ kind: 'catalog' }); setTrackId(''); setOpenedCard(null); setOpenedCardId('');
-    scopeFocusPending.current = !selectedDeck;
+    startTransition(() => {
+      publishCatalogLocation(snapshot.source, { ...link, scope: { kind: 'catalog' }, cardView: null, openedCardId: '', trackId: '', search: '',
+        laneSearch: [], tagFilter: '', mineOnly: false, includeShelved: false, order: link.order.order === 'manual' ? defaultCardOrdering : link.order });
+      if (selectedDeck) deckTransition('close', selectedDeck.id);
+      closeInlinePanels();
+      setCardView(null); resetFamilyContext(); resetCardFilters(); setIncludeShelved(false);
+      setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick);
+      setScope({ kind: 'catalog' }); setTrackId(''); setReaderTarget({ id: '' });
+      scopeFocusPending.current = !selectedDeck;
+    });
   }
   function openDeck(deck: CatalogDeck) {
     if (navigationLocked) return;
-    if (scope.kind === 'catalog') {
-      deckTransition('open', deck.id);
-      history.pushState(history.state, '', location.href);
-    }
-    emitSignal({ type: 'deck-opened', deckId: deck.id });
-    closeInlinePanels();
-    setCardView(null); setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick); resetFamilyContext();
-    setOrderingChoice(storedDeckOrdering(deck.id)); setLaneSearch([]); setIncludeShelved(false);
-    setScope({ kind: 'deck', id: deck.id }); setSearch(''); setTrackId(''); setOpenedCard(null); setOpenedCardId('');
-  }
-  function openCard(card: CatalogCard, button?: HTMLButtonElement) {
-    if (navigationLocked) return;
-    if (button) lastOpenedButton.current = button;
     startTransition(() => {
+      const order = storedDeckOrdering(deck.id);
+      // 2026-11-26: Chromium records a scroll position when changing history. Publish the destination
+      // while the old page is still laid out, before appending the stage or committing the reader.
+      publishCatalogLocation(snapshot.source, { ...link, scope: { kind: 'deck', id: deck.id }, trackId: '', search: '', openedCardId: '',
+        cardView: null, laneSearch: [], includeShelved: false, order: order ?? defaultCardOrdering }, scope.kind === 'catalog');
+      if (scope.kind === 'catalog') deckTransition('open', deck.id);
+      emitSignal({ type: 'deck-opened', deckId: deck.id });
       closeInlinePanels();
-      if (familyRoot && card.id !== familyRoot.id && card.parentId !== familyRoot.id) resetFamilyContext();
-      setReviewRequest(null);
-      setOpenedCard(card); setOpenedCardId(card.id);
+      setCardView(null); setOrderingOpen(false); setTagsOpen(false); setTagPick(emptyTagPick); resetFamilyContext();
+      setOrderingChoice(order); setLaneSearch([]); setIncludeShelved(false);
+      setScope({ kind: 'deck', id: deck.id }); setSearch(''); setTrackId(''); setReaderTarget({ id: '' });
+    });
+  }
+  function openCard(card: CatalogCard, button?: HTMLButtonElement, familyStep = false, onOpen?: () => void) {
+    if (navigationLocked) return;
+    prepareSurface(previewResource, current => current.cards.some(candidate => candidate.id === card.id), () => {
+      publishCatalogLocation(snapshot.source, { ...link, openedCardId: card.id });
+      if (!hasPreview) {
+        const root = sticky.root.current;
+        readerFit.current = matchMedia('(max-width: 760px)').matches ? '' : root?.querySelector<HTMLElement>('.deck-action-rail')?.style.getPropertyValue('--reader-fit') ?? '';
+        summaryHeight.current = root?.querySelector('.deck-overview, .deck-activity-sidebar')?.getBoundingClientRect().height;
+      } else if (card.id !== openedCardId) beforeReaderSwitch.current?.();
+      if (button) lastOpenedButton.current = button;
+      startTransition(() => {
+        closeInlinePanels();
+        if (familyRoot && card.id !== familyRoot.id && card.parentId !== familyRoot.id) resetFamilyContext();
+        setReviewRequest(null);
+        setReaderTarget({ id: card.id, fallback: card, familyStep });
+        onOpen?.();
+      });
     });
   }
   function openReview(card: CatalogCard, anchor: HTMLElement, focus: CardReviewFocus) {
     if (navigationLocked) return;
-    openCard(card, anchor instanceof HTMLButtonElement ? anchor : undefined);
-    setReviewRequest({ cardId: card.id, sequence: ++reviewSequence.current, focus });
+    openCard(card, anchor instanceof HTMLButtonElement ? anchor : undefined, false, () =>
+      setReviewRequest({ cardId: card.id, sequence: ++reviewSequence.current, focus }));
   }
   function openHeroSubCard(card: CatalogCard, origin: HeroReturn['origin']) {
     if (navigationLocked) return;
     const hero = selectedCard;
-    const scrollTop = sticky.root.current?.querySelector<HTMLElement>('.card-preview-panels')?.scrollTop ?? 0;
+    const fromHero = hero?.kind === 'hero' && !hero.archived && !hero.deleted && card.parentId === hero.id;
+    const panels = sticky.root.current?.querySelector<HTMLElement>('.card-preview-panels');
+    const scrollTop = panels ? cardReadingScroller(panels).scrollTop : 0;
     // 2026-11-12: keep the return target in the card transition so validation never sees it paired with the old card.
     startTransition(() => {
-      openCard(card);
+      openCard(card, undefined, fromHero);
       // 2026-11-09: a Journey step — mini-card, Next or a step in the Journey menu — opens its Sub Card inside the
       // Sub Cards tab, so the family list stays in view; Escape back to the Hero restores the tab's previous state.
       if (origin === 'journey') setFamilyVisible(true);
-      if (hero?.kind !== 'hero' || hero.archived || hero.deleted || card.parentId !== hero.id) return;
+      if (!fromHero) return;
       setHeroReturn({ heroId: hero.id, subCardId: card.id, origin, scrollTop, familyVisible: showFamily, context: heroReturnContext });
     });
   }
@@ -2143,7 +2399,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     if (navigationLocked || !heroReturn || !returnHero) return false;
     const saved = heroReturn;
     startTransition(() => {
-      openCard(returnHero);
+      openCard(returnHero, undefined, true);
       setFamilyVisible(saved.familyVisible);
     });
     restoreHeroView.current = saved;
@@ -2161,10 +2417,12 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     composerWarmup.current = null;
     // Outside a deck, the composer starts without a deck choice and saves into the default Inbox.
     const inbox = catalog.inboxDeckId ?? null;
-    let target: CatalogDeck | undefined = selectedDeck ?? (inbox ? undefined : catalog.decks.find(deck => deck.kind === 'task') ?? catalog.decks[0]);
+    const target = selectedDeck ?? (inbox ? undefined : catalog.decks.find(deck => deck.kind === 'task') ?? catalog.decks[0]);
     if (parentId) {
       const parent = catalog.cards.find(card => card.id === parentId);
       if (!parent || (parent.kind !== 'hero' && parent.kind !== 'doc') || parent.parentId || parent.journey || parent.archived || parent.deleted) return;
+      // The inline family editor is installed with this panel; it has no separate chunk to wait for.
+      cancelSurface();
       setFamilyCreationRequest({ parentId, sequence: ++familyCreationSequence.current });
       setFamilyVisible(true); selection.clear();
       return;
@@ -2172,11 +2430,11 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     // 2026-11-08: no deck and no Inbox no longer blocks New Card — the composer opens on the automatic
     // choice and saves with deckId null (the server leaves the card without a deck).
     // 2026-11-12: retain the current panel until the editor chunk and its styles can paint together.
-    startTransition(() => {
+    prepareSurface(composerResource, current => !target || current.decks.some(deck => deck.id === target.id), () => startTransition(() => {
       closeInlinePanels();
       resetFamilyContext();
       setComposer({ deckId: target?.id ?? '', parentId, priority, zoneId }); selection.clear();
-    });
+    }));
   }
   function createGroupCard(group: CardGroup) {
     if (group.key.startsWith('zone:')) {
@@ -2201,9 +2459,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       writable: writable && !pending,
       dragHandle: <ZoneDragHandle zoneId={zoneId} title={group.title} disabled={navigationLocked || !writable} />,
       onRename: (title: string) => renameZone(zoneId, title),
-      onDelete: () => setZoneDeletion(zoneId),
+      onDelete: emptyZoneIds.has(zoneId) ? () => setZoneDeletion(zoneId) : undefined,
       deleteConfirm: zoneDeletion === zoneId
-        ? { onKeep: () => setZoneDeletion(null), onConfirm: () => deleteZone(group) }
+        ? { onKeep: () => setZoneDeletion(null), onConfirm: () => deleteZone(zoneId) }
         : null,
     };
   }
@@ -2220,14 +2478,14 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   function renameZone(zoneId: string, title: string) {
     void applyDeckZones(currentZones().map(zone => zone.id === zoneId ? { ...zone, title } : zone));
   }
-  function deleteZone(group: CardGroup) {
-    // Only empty zones show the delete button; its strip in the heading row asked first (2026-11-05).
+  function deleteZone(zoneId: string) {
     setZoneDeletion(null);
-    void applyDeckZones(currentZones().filter(zone => zone.id !== zoneIdOfGroup(group)));
+    if (emptyZoneIds.has(zoneId)) void applyDeckZones(currentZones().filter(zone => zone.id !== zoneId));
   }
-  function closeComposer() { setComposer(null); setMembershipDirty(false); }
+  function closeComposer() { cancelSurface(); setComposer(null); setMembershipDirty(false); }
   function openCreation(form: Creation, opener?: HTMLElement) {
     if (!catalog) return;
+    cancelSurface();
     creationOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     creationManifestHash.current = catalog.manifestHash;
     setCreation(form);
@@ -2306,6 +2564,18 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     setTagsOpen(!collapse && panel === 'tags');
     setActivityOpen(!collapse && panel === 'activity');
   }
+  // 2026-12-07: the collapse button leaves with the summary; focus moves to the rail button that reopens it.
+  function collapseSummary() {
+    moveFocus(sticky.root.current?.querySelector<HTMLButtonElement>('[data-deck-panel="info"]'), { preventScroll: true });
+    panels.setSummaryCollapsed(true);
+  }
+  // 2026-12-07: Ordering and Tags open from the keyboard on their first control and close back to their rail button.
+  function toggleDeckPanelFromKeyboard(panel: 'ordering' | 'tags') {
+    const closing = activeDeckPanel === panel;
+    focusPanelOnOpen.current = closing ? null : panel;
+    if (closing) moveFocus(panel === 'tags' ? tagsButton.current : orderingButton.current);
+    showDeckPanel(panel);
+  }
   function changeOrdering(next: CardOrderingValue) {
     setOrderingChoice(next);
     if (deckScopeId) rememberDeckOrdering(deckScopeId, next);
@@ -2327,7 +2597,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   }
   function familyCardCreated(cardId: string) {
     setFamilyDirty(false); 
-    setOpenedCard(null); setOpenedCardId(cardId); setFamilyVisible(true);
+    setReaderTarget({ id: cardId }); setFamilyVisible(true);
   }
   function cardCreated(cardId: string, deckId: string) {
     setComposer(null); setMembershipDirty(false);
@@ -2337,9 +2607,17 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   function showCardInDeck(cardId: string, deckId: string) {
     closeInlinePanels();
     if (deckId !== deckScopeId) setOrderingChoice(storedDeckOrdering(deckId));
-    setOpenedCard(null); setOpenedCardId(cardId); setScope({ kind: 'deck', id: deckId });
+    setReaderTarget({ id: cardId }); setScope({ kind: 'deck', id: deckId });
     setTrackId(''); resetCardFilters(); resetFamilyContext();
   }
+  function openJourney(deckId: string, opener: HTMLElement | null = null) {
+    if (navigationLocked) return;
+    prepareSurface(journeyResource, current => current.decks.some(deck => deck.id === deckId)
+      && (!requestedJourneyId || !!current.journeys?.some(journey => journey.id === requestedJourneyId && journey.deckId === deckId)), () => {
+      closeInlinePanels(); journeyReturnFocus.current = opener; setJourneyDeckId(deckId);
+    });
+  }
+  function closeJourney() { cancelSurface(); setJourneyDeckId(null); setRequestedJourneyId(null); }
   function restoreJourneyFocus() {
     const target = journeyReturnFocus.current;
     journeyReturnFocus.current = null;
@@ -2356,6 +2634,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   function clearCardFilters() { if (!navigationLocked) { resetCardFilters(); focusCardSearch(); } }
   function filterGroup(group: CardGroup) {
     if (navigationLocked || group.key === 'all') return;
+    if (!group.cards.length) scopeFocusPending.current = true;
     setLaneSearch(entries => entries.some(entry => entry.key === group.key && entry.ordering.order === ordering.order) ? entries
       : [...entries, { key: group.key, title: group.title, ordering: { ...ordering, then: [], compact: false } }]);
   }
@@ -2364,7 +2643,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     if (scope.kind !== next || trackId !== nextTrack) history.pushState(history.state, '', location.href);
     closeInlinePanels();
     resetFamilyContext();
-    setScope({ kind: next }); setTrackId(nextTrack); resetCardFilters(); setOpenedCard(null); setOpenedCardId(''); 
+    setScope({ kind: next }); setTrackId(nextTrack); resetCardFilters(); setReaderTarget({ id: '' });
     scopeFocusPending.current = true;
   }
   function openPulseCards(state: 'started' | 'review') {
@@ -2380,7 +2659,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     setCardDragPreview(null);
     setDraggedCardId(null);
     setZoneDrag(null);
-    suppressTransferClickUntil.current = Date.now() + 250;
+    transferClickGuard.hold();
   }
   function startCardTransfer(event: DragStartEvent) {
     if (event.active.data.current?.kind === 'zone-drag') {
@@ -2509,16 +2788,29 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     return saved;
   }
   function restoreCardFocus() {
-    if (selectedCard?.kind === 'hero' && orderedCards.some(card => card.id === selectedCard.id)) setRequestedCardFocus(selectedCard.id);
-    else if (lastOpenedButton.current?.isConnected) moveFocus(lastOpenedButton.current);
+    if (selectedCard?.kind === 'hero' && orderedCards.some(card => card.id === selectedCard.id)) {
+      const button = cardOpenButton(selectedCard.id);
+      if (button && !button.closest('[inert]')) { lastOpenedButton.current = button; focusCardOpener(button); }
+      else startTransition(() => setRequestedCardFocus({ id: selectedCard.id, rememberOpener: true }));
+    }
+    else if (lastOpenedButton.current?.isConnected) focusCardOpener(lastOpenedButton.current);
     else moveFocus(searchField.current);
+  }
+  // 2026-12-07: cancelling a changed editor returns focus while its draft still locks the tiles; a disabled
+  // opener refuses focus, so it waits for the lock to lift instead of leaving focus on body.
+  function focusCardOpener(button: HTMLButtonElement) {
+    if (button.disabled) lockedOpener.current = button;
+    else moveFocus(button);
   }
   function closeCard(restoreFocus = true) {
     if (navigationLocked) return;
-    closeInlinePanels();
-    resetFamilyContext();
-    setOpenedCard(null); setOpenedCardId('');
+    if (openedCardId) publishCatalogLocation(snapshot.source, { ...link, openedCardId: '' });
     if (restoreFocus) restoreCardFocus();
+    startTransition(() => {
+      closeInlinePanels(); resetFamilyContext();
+      if (summaryHeight.current !== undefined) entrance.holdSummary();
+      setReaderTarget({ id: '' });
+    });
   }
   function toggleSpace(spaceId: string) {
     setCollapsedSpaces(previous => {
@@ -2546,14 +2838,21 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     url.search = new URLSearchParams({ view: 'deck', catalogSource: snapshot.source, deck: selectedDeck.id }).toString();
     setDeckLinkResult(await copyText(url.href) ? 'deckLinkCopied' : 'deckLinkFailed');
   }
+  const journeysToRemove: string[] = [], journeysToRetarget: string[] = [];
+  if (deleteConfirmOpen && selectedDeck) for (const journey of catalog?.journeys ?? []) {
+    if (journey.deckId === selectedDeck.id) journeysToRemove.push(journey.title);
+    else if (journey.steps.some(step => step.deckId === selectedDeck.id)) journeysToRetarget.push(journey.title);
+  }
+  const deleteBlocked = journeysToRemove.length > 0 || journeysToRetarget.length > 0;
   async function confirmDeckDelete() {
-    if (!selectedDeck || !catalog || navigationLocked || !writable || deletingDeck) return;
+    if (!selectedDeck || !catalog || navigationLocked || !writable || deletingDeck || deleteError || deleteBlocked) return;
     setDeletingDeck(true);
-    setDeleteError(false);
-    const saved = await edit({ action: 'delete-deck', deckId: selectedDeck.id, manifestHash: catalog.manifestHash });
-    setDeletingDeck(false);
-    if (saved) { setDeleteConfirmOpen(false); returnToCatalog(); }
-    else setDeleteError(true);
+    try {
+      if (await edit({ action: 'delete-deck', deckId: selectedDeck.id, manifestHash: catalog.manifestHash })) {
+        setDeleteConfirmOpen(false); returnToCatalog();
+      } else setDeleteError(catalogStore(snapshot.source).getSnapshot().error || t.deleteFailed);
+    } catch (failure) { setDeleteError(failure instanceof Error && failure.message ? failure.message : t.deleteFailed); }
+    finally { setDeletingDeck(false); }
   }
 
   // The watch control uses the member selected in Your Hand; its tooltip lists all watchers.
@@ -2582,6 +2881,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   if (mineOnly) activeFilters.push({ id: 'mine', kind: 'mine', value: '', onRemove: () => setMineOnly(false) });
   if (search.trim()) activeFilters.push({ id: 'search', kind: 'search', value: search.trim(), onRemove: () => setSearch('') });
   const hasFilters = activeFilters.length > 0;
+  const filteredEmpty = hasFilters && visibleCards.length === 0;
   const emptyDeck = Boolean(selectedDeck && openDeckCardCount === 0 && !hasFilters && scopedCards.length === 0);
   // 2026-11-06: an empty deck invites the first card; cards hidden by search, filters or My cards are "no matches",
   // never "no cards yet".
@@ -2604,6 +2904,17 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const showSummary = activeDeckPanel !== null;
   // Ordering and Tags use narrow columns beside the rail; Info and Activity use the wide, resizable left slot.
   const narrowPanel = activeDeckPanel === 'ordering' || activeDeckPanel === 'tags';
+  let widePanel: ReactNode = null;
+  if (selectedDeck && catalog && showSummary && !narrowPanel) {
+    const openById = (id: string) => { const card = lookups.cardById.get(id); if (card) openCard(card); };
+    const revision = refreshKey + ':' + catalog.indexedAt;
+    if (entrance.part) widePanel = <aside className="deck-overview" aria-hidden="true" style={{ height: summaryHeight.current }} />;
+    else if (activityOpen) widePanel = <WorkbenchPanel className="deck-summary deck-activity-sidebar"><DeckActivity deckId={selectedDeck.id}
+      source={snapshot.source} refreshKey={revision} disabled={navigationLocked} onOpen={openById} /></WorkbenchPanel>;
+    else widePanel = <DeckSummary deck={selectedDeck} cards={lookups.cardsByDeck.get(selectedDeck.id) ?? emptyCards} catalog={catalog}
+      source={snapshot.source} refreshKey={revision} onOpen={openById} disabled={navigationLocked}
+      onCollapse={collapseSummary} onTrack={id => openCardView('all', id)} />;
+  }
   // Available Shortcuts shows only what works here: card lists, the open deck, the open card (CardPreview is not shown under New Card).
   const shortcutScreens: ShortcutScreen[] = ['app'];
   if (showCards) shortcutScreens.push('cards');
@@ -2619,12 +2930,17 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const fullyEmpty = Boolean(catalog && catalog.spaces.length === 0 && catalog.decks.length === 0 && catalog.cards.length === 0 && catalog.documents.length === 0 && !deckSearchText);
   const homeState = primaryError ? 'error' : primaryLoading ? 'loading' : fullyEmpty ? 'empty' : 'ready';
   const homeToolsDisabled = !catalog || primaryError || fullyEmpty;
+  function clearDeckSearch() {
+    if (navigationLocked) return;
+    setDeckSearch('');
+    moveFocus(searchField.current);
+  }
   const connectionFailure = Boolean(error && /not responding|не отвечает/iu.test(error));
   // Gallery filters sit in the project row; unknown counts reserve their tracks instead of inventing zeroes.
   const browserNavigation = <fieldset className="catalog-browser-navigation" disabled={navigationLocked || homeToolsDisabled}>
-        <nav className="catalog-nav-section" aria-label={t.decks}><span className="catalog-nav-label">{t.decks}</span><button type="button" aria-current={!showCards ? 'page' : undefined} onClick={returnToCatalog}><Layers size={14} /><ReservedText values={{ en: text.en.allDecks, ru: text.ru.allDecks }} /><span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(catalog.decks.length) : '—'}</span></button></nav>
-        <nav className="catalog-nav-section" aria-label={t.cards}><span className="catalog-nav-label">{t.cards}</span><div><button type="button" aria-current={scope.kind === 'all' && !trackId ? 'page' : undefined} onClick={() => openCardView('all')}><ReservedText values={{ en: text.en.allCards, ru: text.ru.allCards }} /><span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(cards.length) : '—'}</span></button><button type="button" aria-current={scope.kind === 'unassigned' ? 'page' : undefined} onClick={() => openCardView('unassigned')}><ReservedText values={{ en: text.en.unassigned, ru: text.ru.unassigned }} /><span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(unassignedCount) : '—'}</span></button></div></nav>
-        <div className="catalog-track-picker"><label htmlFor="catalog-track-view" className="catalog-nav-label">{t.tracks} <span>{t.crossDeckCards}</span></label><div><select id="catalog-track-view" value={trackId} onChange={event => openCardView('all', event.target.value)}><option value="">{t.chooseTrack}</option>{catalog?.tracks.map(track => <option key={track.id} value={track.id}>{track.title + ' · ' + number(lookups.trackCounts.get(track.id) ?? 0)}</option>)}</select>{writable && <Button variant="ghost" size="icon" onClick={event => openCreation({ kind: 'track' }, event.currentTarget)} aria-label={t.createTrack}><Plus size={14} /></Button>}</div></div>
+        <nav className="catalog-nav-section" aria-label={t.decks}><span className="catalog-nav-label">{t.decks}</span><button type="button" aria-current={!showCards ? 'page' : undefined} onClick={returnToCatalog}><ReservedGroup align="center">{language => <><Layers size={14} />{text[language].allDecks}<span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(catalog.decks.length) : '—'}</span></>}</ReservedGroup></button></nav>
+        <nav className="catalog-nav-section" aria-label={t.cards}><span className="catalog-nav-label">{t.cards}</span><div><button type="button" aria-current={scope.kind === 'all' && !trackId ? 'page' : undefined} onClick={() => openCardView('all')}><ReservedGroup align="center">{language => <>{text[language].allCards}<span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(activeCardCount) : '—'}</span></>}</ReservedGroup></button><button type="button" aria-current={scope.kind === 'unassigned' ? 'page' : undefined} onClick={() => openCardView('unassigned')}><ReservedGroup align="center">{language => <>{text[language].unassigned}<span className="catalog-nav-count" aria-hidden={!catalog || undefined}>{catalog ? number(unassignedCount) : '—'}</span></>}</ReservedGroup></button></div></nav>
+        <div className="catalog-track-picker"><label htmlFor="catalog-track-view" className="catalog-nav-label">{t.tracks} <span>{t.crossDeckCards}</span></label><div><select className="control-field" id="catalog-track-view" value={trackId} onChange={event => openCardView('all', event.target.value)}><option value="">{t.chooseTrack}</option>{catalog?.tracks.map(track => <option key={track.id} value={track.id}>{track.title + ' · ' + number(lookups.trackCounts.get(track.id) ?? 0)}</option>)}</select>{writable && <Button variant="ghost" size="icon" onClick={event => openCreation({ kind: 'track' }, event.currentTarget)} aria-label={t.createTrack}><Plus size={14} /></Button>}</div></div>
       </fieldset>;
   return <DndContext key={snapshot.source} sensors={transferSensors} collisionDetection={coverCollisions} autoScroll={transferAutoScroll}
     onDragStart={startCardTransfer} onDragEnd={event => void finishCardTransfer(event)} onDragCancel={clearCardTransfer}
@@ -2635,7 +2951,8 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       onDragCancel: () => t.dragCancelledUnchanged,
     } }}>
     <CardTransferContext.Provider value={transferContext}>
-    <section ref={sticky.root} onClickCapture={event => { if (transferBaseline.current || Date.now() < suppressTransferClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }} className={'deck-view catalog-view' + (cardTransfer ? ' is-card-transfer-active' : '') + (cardDragPreview ? ' is-card-pointer-transfer' : '') + (selectedDeck ? ' is-deck-open' : '') + (hasPreview ? ' has-preview' : '') + (!selectedDeck && !showCards ? ' deck-gallery' : '') + (!selectedDeck && showCards ? ' card-scope-view' : '')} data-state={!selectedDeck && !showCards ? homeState : undefined} data-toolbar-sticky={sticky.rendered['data-toolbar-sticky']} data-selection-sticky={sticky.rendered['data-selection-sticky']} style={{ ...sticky.rendered.style, '--left-panel-width': panels.leftPanelWidth + 'px' } as CSSProperties} aria-label={t.projectCatalog}>
+    <TransferSessionGuard transferring={Boolean(cardTransfer || zoneDrag)} onLost={clearCardTransfer} />
+    <section ref={sticky.root} onClickCapture={event => { if (transferBaseline.current || transferClickGuard.blocks()) { event.preventDefault(); event.stopPropagation(); } }} className={'deck-view catalog-view' + (cardTransfer ? ' is-card-transfer-active' : '') + (cardDragPreview ? ' is-card-pointer-transfer' : '') + (selectedDeck ? ' is-deck-open' : '') + (hasPreview ? ' has-preview' : '') + (!selectedDeck && !showCards ? ' deck-gallery page-frame' : '') + (!selectedDeck && showCards ? ' card-scope-view' : '')} data-state={!selectedDeck && !showCards ? homeState : undefined} data-toolbar-sticky={sticky.rendered['data-toolbar-sticky']} data-selection-sticky={sticky.rendered['data-selection-sticky']} style={{ ...sticky.rendered.style, '--left-panel-width': panels.leftPanelWidth + 'px' } as CSSProperties} aria-label={t.projectCatalog}>
     {selectedDeck && catalog && <nav className="deck-neighbor-rail" aria-label={t.spaceDecks}>{catalog.decks.filter(deck => deck.spaceId === selectedDeck.spaceId).map(deck => {
       const counts = deckCounts.get(deck.id) ?? emptyDeckCounts;
       return <DeckNeighborCover key={deck.id} deck={deck} counts={counts} source={snapshot.source} inbox={deck.id === (catalog.inboxDeckId ?? null)} current={deck.id === selectedDeck.id} disabled={navigationLocked} baseline={cardTransfer} catalogCards={cards} onOpen={() => openDeck(deck)} />;
@@ -2645,10 +2962,10 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       <DeckHeaderHint label={t.closeDeck}>
         <Button variant="ghost" size="icon" disabled={navigationLocked} onClick={returnToCatalog} aria-label={t.closeDeck}><X size={17} /></Button>
       </DeckHeaderHint>
-      <DeckTypePicker key={selectedDeck.id} deck={selectedDeck} cards={catalog.cards} journeys={catalog.journeys ?? []} pending={navigationLocked} writable={writable} manifestHash={catalog.manifestHash} onChange={(kind, manifestHash) => edit({ action: 'set-deck-kind', deckId: selectedDeck.id, kind, manifestHash })} /><h1 className="page-title" tabIndex={-1} title={selectedDeck.title}>{selectedDeck.title}</h1><span className="page-caption"><ReservedText values={{ en: text.en.cardsCount(scopedCards.length), ru: text.ru.cardsCount(scopedCards.length) }} /></span>
+      <DeckTypePicker key={selectedDeck.id} deck={selectedDeck} cards={catalog.cards} journeys={catalog.journeys ?? []} pending={navigationLocked} writable={writable} manifestHash={catalog.manifestHash} onChange={(kind, manifestHash) => edit({ action: 'set-deck-kind', deckId: selectedDeck.id, kind, manifestHash })} /><div className="deck-toolbar-title"><h1 className="page-title" tabIndex={-1} title={selectedDeck.title}>{selectedDeck.title}</h1><span className="page-caption"><ReservedText values={{ en: text.en.cardsCount(scopedCards.length), ru: text.ru.cardsCount(scopedCards.length) }} /></span></div>
       <Button variant="ghost" size="icon" className="deck-tools-toggle" aria-label={t.deckTools} aria-expanded={deckToolsOpen} aria-controls="deck-open-tools" disabled={navigationLocked} onClick={() => setDeckToolsOpen(open => !open)}><SlidersHorizontal size={20} /></Button>
       <div id="deck-open-tools" className="deck-open-tools page-tools" data-expanded={deckToolsOpen}>{(selectedDeck.kind === 'asset' || selectedDeck.kind === 'mixed') && <DeckHeaderHint label={t.labelPrepareJourney}>
-        <Button variant="ghost" size="sm" className="deck-journey-button action-mint" aria-label={t.labelJourney} disabled={navigationLocked} onPointerEnter={() => preload(journeyResource)} onFocus={() => preload(journeyResource)} onClick={event => { closeInlinePanels(); journeyReturnFocus.current = event.currentTarget; setJourneyDeckId(selectedDeck.id); }}><ScrollText size={14} /><span>{t.labelJourney}</span></Button>
+        <Button variant="ghost" size="sm" className="deck-journey-button action-mint" aria-label={t.labelJourney} disabled={navigationLocked} onPointerEnter={() => preload(journeyResource)} onFocus={() => preload(journeyResource)} onClick={event => openJourney(selectedDeck.id, event.currentTarget)}><ScrollText size={14} /><span>{t.labelJourney}</span></Button>
       </DeckHeaderHint>}
         <Button variant="ghost" size="icon" className="deck-actions-toggle" aria-label={t.deckActions} aria-haspopup="dialog" aria-expanded={Boolean(deckActionsAnchor)} disabled={navigationLocked}
           onClick={event => { setDeckActionsAnchor(deckActionsAnchor ? null : event.currentTarget); setDeckLinkResult(null); }}><Ellipsis size={20} /></Button>
@@ -2656,7 +2973,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           <Dialog.Title className="dialog-title">{t.deckActions}</Dialog.Title>
           {writable && <Button data-autofocus variant="ghost" disabled={navigationLocked} onClick={() => { const opener = deckActionsAnchor; setDeckActionsAnchor(null); closeInlinePanels(); openCreation({ kind: 'deck', deckId: selectedDeck.id, editing: true }, opener); }} aria-label={t.deckSettings}><Pencil size={16} />{t.deckSettings}</Button>}
           <Button variant="ghost" size="icon" aria-pressed={watchingDeck}
-            disabled={!writable || navigationLocked || !currentMember} onClick={() => void toggleDeckWatch()} aria-label={t.deckWatch} title={watchHint}><Eye size={16} />{watchingDeck ? t.unwatch : t.watch}</Button>
+            disabled={!writable || navigationLocked || !currentMember} onClick={() => void toggleDeckWatch()} title={watchHint}><Eye size={16} />{watchingDeck ? t.unwatch : t.watch}</Button>
           <Button variant="ghost" disabled={!writable || navigationLocked || !onImportCsv} onClick={() => { setDeckActionsAnchor(null); onImportCsv?.(selectedDeck.id); }} aria-label={t.importCsv}><Inbox size={16} />{t.importCsv}</Button>
         <DeckAutomation draftKey={JSON.stringify([catalog.rootIdentity, snapshot.source, selectedDeck.id])} deck={selectedDeck} members={members} tagNames={(catalog.projectTags ?? []).map(tag => tag.name)} projectTags={catalog.projectTags} cards={catalog.cards}
           manifestHash={catalog.manifestHash} pending={navigationLocked} writable={writable} onSave={saveDeckAutomation} />
@@ -2665,18 +2982,21 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           <Button variant="ghost" onClick={() => void copyDeckLink()}><Copy size={16} />{t.copyDeckLink}</Button>
           {deckLinkResult && <p className="deck-actions-feedback" role={deckLinkResult === 'deckLinkFailed' ? 'alert' : 'status'}>{t[deckLinkResult]}</p>}
           <Button type="button" variant="ghost" className="deck-archive-toggle" aria-pressed={includeShelved} disabled={navigationLocked} onClick={() => setIncludeShelved(value => !value)}><Archive size={16} />{t.labelArchiveTrash}</Button>
-          <DropdownMenu.Root open={deleteConfirmOpen} onOpenChange={next => { if (!deletingDeck) setDeleteConfirmOpen(next); }}>
+          <DropdownMenu.Root open={deleteConfirmOpen} onOpenChange={next => { if (!deletingDeck) { setDeleteError(null); setDeleteConfirmOpen(next); } }}>
             <DropdownMenu.Trigger asChild>
               <Button variant="ghost" className="deck-delete-toggle" disabled={!writable || navigationLocked} aria-label={t.deleteDeck}><Trash2 size={16} />{t.deleteDeck}</Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                <DropdownMenu.Content className="deck-settings-menu deck-delete-menu dialog-panel" align="start" sideOffset={8} collisionPadding={12}>
                 <DropdownMenu.Label className="deck-settings-heading">{t.labelDeleteDeck}</DropdownMenu.Label>
-                <p className="deck-settings-note">{t.deleteDeckConfirm(selectedDeck.title, openDeckCardCount)}</p>
-                {deleteError && <p className="deck-settings-error" role="alert">{t.deleteFailed}</p>}
-                <div className="deck-settings-actions">
-                  <Button type="button" size="sm" variant="ghost" disabled={deletingDeck} onClick={() => setDeleteConfirmOpen(false)}>{t.cancel}</Button>
-                  <Button type="button" size="sm" disabled={deletingDeck} onClick={() => void confirmDeckDelete()}>{deletingDeck && <LoaderCircle size={13} className="spin" />}{t.delete}</Button>
+                 <p className="deck-settings-note">{deleteBlocked ? t.deleteBlocked(selectedDeck.title) : t.deleteDeckConfirm(selectedDeck.title, lookups.deckCounts.get(selectedDeck.id) ?? 0)}
+                   {journeysToRemove.length > 0 && <> {t.removeJourneys(journeysToRemove)}</>}
+                   {journeysToRetarget.length > 0 && <> {t.retargetJourneys(journeysToRetarget)}</>}
+                 </p>
+                 {deleteError && <p className="deck-settings-error" role="alert">{deleteError}</p>}
+                 <div className="deck-settings-actions">
+                   <Button ref={closeDelete} type="button" size="sm" variant="ghost" disabled={deletingDeck} onClick={() => setDeleteConfirmOpen(false)}>{deleteBlocked || deleteError ? t.close : t.cancel}</Button>
+                   {!deleteBlocked && !deleteError && <Button type="button" size="sm" className="destructive" disabled={deletingDeck || navigationLocked || !writable} onClick={() => void confirmDeckDelete()}>{deletingDeck && <LoaderCircle size={13} className="spin" />}{t.delete}</Button>}
                 </div>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -2685,26 +3005,28 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
         <DeckHeaderHint label={mineOnly ? t.showAllCards : t.showMyCards}>
           <Button variant="outline" size="sm" className="deck-mine-toggle" aria-pressed={mineOnly} disabled={navigationLocked} onClick={() => setMineOnly(value => !value)}><ReservedText values={{ en: text.en.labelMyCards, ru: text.ru.labelMyCards }} /></Button>
         </DeckHeaderHint>
-        <label className="catalog-search deck-toolbar-search control-field"><Search size={14} /><span className="visually-hidden">{t.searchCards(searchScope)}</span><input ref={searchField} type="search" value={search} disabled={navigationLocked} onChange={event => setSearch(event.target.value)} placeholder={t.searchDeck} /></label>
+        <CatalogSearch toolbar inputRef={searchField} label={t.searchCards(searchScope)} value={search} onChange={setSearch} disabled={navigationLocked} placeholder={t.searchDeck} />
       </div>
       </Tooltip.Provider></div>
       {selectionToolbar && <div className="deck-selection-slot">{selectionToolbar}</div>}
-    </header> : <header className={!showCards ? 'deck-heading catalog-heading deck-gallery-header' : 'page-head card-scope-header'}>{!showCards ? <div className="deck-gallery-project"><div className="deck-gallery-title"><div className="deck-gallery-name"><h1>{snapshot.projectName}</h1>{writable && <button ref={createSpaceButton} type="button" className="deck-gallery-add action-mint" onClick={event => openCreation({ kind: 'space' }, event.currentTarget)} disabled={navigationLocked || !catalog} aria-label={t.labelCreateSpace}><Plus size={16} aria-hidden="true" /><ReservedText values={{ en: text.en.labelCreateSpace, ru: text.ru.labelCreateSpace }} /></button>}</div>
+    </header> : <header className={!showCards ? 'deck-heading catalog-heading deck-gallery-header' : 'page-head card-scope-header'}>{!showCards ? <div className="deck-gallery-project"><div className="deck-gallery-title"><div className="deck-gallery-name"><h1>{snapshot.projectName}</h1>{writable && <ReservedSlot reserveClassName="action-mint" reserve={language => <><Plus size={16} aria-hidden="true" /><span>{text[language].labelCreateSpace}</span></>}><button ref={createSpaceButton} type="button" className="deck-gallery-add action-mint" onClick={event => openCreation({ kind: 'space' }, event.currentTarget)} disabled={navigationLocked || !catalog} aria-label={t.labelCreateSpace}><Plus size={16} aria-hidden="true" /><span>{t.labelCreateSpace}</span></button></ReservedSlot>}</div>
       {primaryLoading ? <p className="catalog-source is-loading" role="status" aria-live="polite" aria-atomic="true"><Layers size={12} aria-hidden="true" /><span>{t.loadingCatalog}</span></p>
         : primaryError ? <p className="catalog-source is-resolution">{t.errorCaption}</p>
         : catalog && (catalog.documents.length > 0 || catalog.cards.length > 0 || catalog.decks.length > 0) ? <CatalogSourceLine documents={catalog.documents.length} kinds={lookups.kindCounts} warnings={catalog.warnings.length} warningsOpen={sourceWarningsOpen} onToggleWarnings={() => setSourceWarningsOpen(open => !open)} />
         : <p className="catalog-source is-resolution">{t.emptyCaption}</p>}</div></div> :<div className="page-head-main"><div className="page-title-block"><h1 className="page-title">{selectedTrack ? title : <ReservedText values={{ en: text.en[titleKey], ru: text.ru[titleKey] }} />}</h1><p className="page-caption"><span>{snapshot.projectName}</span>{catalog && <><span className="dot-separator" aria-hidden="true">·</span><span><span className="page-number">{number(scopedCards.length)}</span> <ReservedText values={{ en: text.en.cardWord(scopedCards.length), ru: text.ru.cardWord(scopedCards.length) }} /></span></>}</p></div></div>}<div className={!showCards ? 'catalog-heading-actions' : 'page-tools'} aria-disabled={!showCards && homeToolsDisabled ? 'true' : undefined}>{loading && catalog && <span className="visually-hidden" role="status">{t.updating}</span>}
       {/* 2026-11-13: a background locale refresh reuses the search icon slot instead of adding a wrapping status row. */}
-      {!showCards && <div className="deck-gallery-search"><label className="catalog-search">{loading && catalog ? <LoaderCircle size={20} className="spin" aria-hidden="true" /> : <Search size={20} aria-hidden="true" />}<span className="visually-hidden">{t.deckSearchLabel}</span><input ref={searchField} type="search" value={deckSearch} disabled={navigationLocked || homeToolsDisabled} onChange={event => setDeckSearch(event.target.value)} placeholder={t.searchDecks} />{deckSearch && <button type="button" disabled={navigationLocked || homeToolsDisabled} onClick={() => setDeckSearch('')} aria-label={t.clearDeckSearch} title={t.clearSearch}><X size={14} /></button>}</label>{catalog && <span role="status" className="visually-hidden">{t.deckResults(visibleDecks.length, catalog.decks.length)}</span>}</div>}
-      {showCards && catalog && <div className="deck-gallery-search"><label className="catalog-search">{loading ? <LoaderCircle size={20} className="spin" aria-hidden="true" /> : <Search size={20} aria-hidden="true" />}<span className="visually-hidden">{t.searchCards(searchScope)}</span><input ref={searchField} type="search" value={search} disabled={navigationLocked} onChange={event => setSearch(event.target.value)} placeholder={t.searchScopeCards} />{search && <button type="button" disabled={navigationLocked} onClick={() => { setSearch(''); moveFocus(searchField.current); }} aria-label={t.clearSearch} title={t.clearSearch}><X size={14} /></button>}</label></div>}
+      {!showCards && <div className="deck-gallery-search"><CatalogSearch inputRef={searchField} label={t.deckSearchLabel} value={deckSearch} onChange={setDeckSearch} placeholder={t.searchDecks}
+        disabled={navigationLocked || homeToolsDisabled} loading={loading && Boolean(catalog)} clear={{ label: t.clearDeckSearch, title: t.clearSearch, onClick: clearDeckSearch }} count={catalog && deckSearchText && visibleDecks.length > 0 ? t.deckMatches(visibleDecks.length, catalog.decks.length) : undefined} />{catalog && !deckSearchText && <span role="status" className="visually-hidden">{t.deckResults(visibleDecks.length, catalog.decks.length)}</span>}</div>}
+      {showCards && catalog && <div className="deck-gallery-search"><CatalogSearch inputRef={searchField} label={t.searchCards(searchScope)} value={search} onChange={setSearch} placeholder={t.searchScopeCards}
+        disabled={navigationLocked} loading={loading} clear={{ label: t.clearSearch, title: t.clearSearch, onClick: () => { setSearch(''); moveFocus(searchField.current); } }} /></div>}
       {browserNavigation}</div></header>}
 
     {/* 2026-11-13: one pulse instance stays mounted behind card views, so returning home neither refetches nor remeasures it. */}
-    {catalog && !fullyEmpty && <div className="deck-gallery-pulse" hidden={showCards}><ProjectPulseStrip key={`${snapshot.source}:${catalog.rootIdentity}`} source={snapshot.source} rootIdentity={catalog.rootIdentity} refreshKey={`${refreshKey}:${catalog.indexedAt}`} members={catalog.members ?? []} disabled={navigationLocked} onInitialReady={onInitialReady}
+    {catalog && !fullyEmpty && <div className="deck-gallery-pulse" hidden={showCards}><InitialScreenPart><ProjectPulseStrip key={`${snapshot.source}:${catalog.rootIdentity}`} source={snapshot.source} rootIdentity={catalog.rootIdentity} refreshKey={catalog.indexedAt} members={catalog.members ?? []} disabled={navigationLocked} onInitialReady={showCards ? undefined : onInitialReady}
       onInProgress={() => openPulseCards('started')} onReview={() => openPulseCards('review')}
       onWithoutDeck={() => { openCardView('unassigned'); setIncludeShelved(false); pulseReturnFocus.current = 'unassigned'; }}
-      onRun={id => { if (!navigationLocked) navigateToPlanning(snapshot.source, catalog.rootIdentity, { kind: 'run', id }); }} /></div>}
-    {!showCards && <div className="gallery-body" aria-busy={primaryLoading} aria-hidden={primaryLoading || undefined} inert={primaryLoading || undefined}>
+      onRun={id => { if (!navigationLocked) navigateToPlanning(snapshot.source, catalog.rootIdentity, { kind: 'run', id }); }} /></InitialScreenPart></div>}
+    {!showCards && <GalleryBody loading={primaryLoading}>
       {catalog && error && <div className="catalog-error" role="alert"><span>{error}</span><Button variant="outline" size="sm" disabled={loading || pending} onClick={() => void refresh()}>{t.refresh}</Button></div>}
       {warning && <div className="catalog-notice catalog-saved-warning" role="status"><span>{warning}</span><Button variant="outline" size="sm" disabled={loading || pending} onClick={() => void refresh()}>{t.refresh}</Button><Button variant="ghost" size="icon" aria-label={t.dismissSaveNotice} onClick={dismissWarning}><X size={15} /></Button></div>}
       <ErrorState variant="recovery" message={!catalog ? error : null} pending={loading} onRetry={refresh}
@@ -2714,41 +3036,48 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       {catalog.warnings.length > 0 && <ul id="catalog-source-warnings" className="catalog-warnings" aria-label={t.sourceWarnings(catalog.warnings.length)} hidden={!sourceWarningsOpen}>{catalog.warnings.map((item, index) => <li key={index}>{item}</li>)}</ul>}
       {fullyEmpty ? <section className="catalog-space gallery-resolution"><EmptyState variant="first-run" art="first-card" title={t.emptyTitle}
         message={writable ? t.emptyHelp : t.emptyReadOnlyHelp} primary action={writable && onStartFromTemplate ? { label: t.startTemplate, icon: <Layers size={16} aria-hidden="true" />, disabled: navigationLocked, onClick: onStartFromTemplate } : undefined} /></section> : <>
-        {deckSearchText && <p className="deck-gallery-search-status">{t.foundDecks(visibleDecks.length, catalog.decks.length)}</p>}
+         {deckSearchText && (visibleDecks.length > 0
+           // 2026-11-29: the count shows inside the search field; a visible line here pushed every space down as typing began.
+           ? <p className="visually-hidden" role="status">{t.foundDecks(visibleDecks.length, catalog.decks.length)}</p>
+           : <EmptyState variant="filtered" art="no-results" title={t.foundDecks(0, catalog.decks.length)} message={t.deckSearchHelp} onReset={clearDeckSearch} />)}
       </>}
     </>}
-    </div>}
-    {showCards && error && <div className="catalog-error" role="alert"><span>{error}</span><Button variant="outline" size="sm" disabled={loading || pending} onClick={() => void refresh()}>{t.refresh}</Button></div>}
+    </GalleryBody>}
+    {showCards && <ErrorState variant="recovery" message={catalog ? null : error} pending={loading} onRetry={refresh}
+      title={t.errorTitle} help={connectionFailure ? t.errorHelp : t.scopeReadHelp} detailsLabel={t.details} retryLabel={t.retry} retryingLabel={t.retrying} />}
+    {showCards && catalog && error && <div className="catalog-error" role="alert"><span>{error}</span><Button variant="outline" size="sm" disabled={loading || pending} onClick={() => void refresh()}>{t.refresh}</Button></div>}
     {showCards && warning && <div className="catalog-notice catalog-saved-warning" role="status"><span>{warning}</span><Button variant="outline" size="sm" disabled={loading || pending} onClick={() => void refresh()}>{t.refresh}</Button><Button variant="ghost" size="icon" aria-label={t.dismissSaveNotice} onClick={dismissWarning}><X size={15} /></Button></div>}
     {catalog && <>
       {selectedTrack && !selectedDeck && <div className="catalog-track-context"><Route size={16} /><div><strong>{selectedTrack.title}</strong>{selectedTrack.description && <p>{selectedTrack.description}</p>}<span>{t.trackProgress(trackProgress?.accepted ?? 0, trackProgress?.total ?? 0)}</span></div><Button variant="ghost" size="sm" disabled={navigationLocked} onClick={() => openCardView('all')}>{t.leaveTrack}</Button></div>}
 
-      {creation && <CatalogForm key={creation.kind + ':' + (creation.spaceId ?? '') + ':' + (creation.deckId ?? '')} creation={creation} catalog={catalog} source={snapshot.source} disabled={!writable || pending} pending={pending} onCancel={closeCreation} onSaved={closeCreation} onSubmit={editCreation} error={error} onDirtyChange={setCreationDirty} dirty={creationDirty} opener={creationOpener} />}
-      {journeyDeckId && catalog.decks.some(deck => deck.id === journeyDeckId) && <LazySection mode="dialog" onClose={() => { setJourneyDeckId(null); setRequestedJourneyId(null); }}><JourneyTemplatePanel key={journeyDeckId} catalog={catalog} deck={catalog.decks.find(deck => deck.id === journeyDeckId)!} source={snapshot.source} initialJourneyId={requestedJourneyId} writable={writable} pending={pending} onEdit={edit} onClose={() => { setJourneyDeckId(null); setRequestedJourneyId(null); }} onRestoreFocus={restoreJourneyFocus} /></LazySection>}
+      <HeldLayer>{creation && <CatalogForm key={creation.kind + ':' + (creation.spaceId ?? '') + ':' + (creation.deckId ?? '')} creation={creation} catalog={catalog} source={snapshot.source} disabled={!writable || pending} pending={pending} onCancel={closeCreation} onSaved={closeCreation} onSubmit={editCreation} error={error} onDirtyChange={setCreationDirty} dirty={creationDirty} opener={creationOpener} />}</HeldLayer>
+      <HeldLayer>{journeyDeckId && catalog.decks.some(deck => deck.id === journeyDeckId) && <LazySection mode="dialog" onClose={closeJourney}><JourneyTemplatePanel key={journeyDeckId} catalog={catalog} deck={catalog.decks.find(deck => deck.id === journeyDeckId)!} source={snapshot.source} initialJourneyId={requestedJourneyId} writable={writable} pending={pending} onEdit={edit} onClose={closeJourney} onRestoreFocus={restoreJourneyFocus} /></LazySection>}</HeldLayer>
       {/* 2026-11-06: the notice serves files that exist without a catalog; a first-run folder has nothing to report. */}
       {!showCards && !fullyEmpty && !catalog.configured && catalog.documents.length > 0 && <p className="catalog-notice">{t.notConfigured}</p>}
-      {!showCards && !fullyEmpty && <CatalogSpaces key={`${snapshot.source}:${catalog.rootIdentity}`} catalog={catalog} deckCounts={deckCounts} visibleDecks={visibleDecks} filtering={Boolean(deckSearchText)} source={snapshot.source} writable={writable} disabled={navigationLocked} error={error} onDeleted={setDeletedSpace} collapsed={collapsedSpaces} onToggle={toggleSpace} onOpen={openDeck} onForm={openCreation} onEdit={edit} />}
+      {!showCards && !fullyEmpty && <InitialScreenPart><CatalogSpaces key={`${snapshot.source}:${catalog.rootIdentity}`} catalog={catalog} deckCounts={deckCounts} visibleDecks={visibleDecks} filtering={Boolean(deckSearchText)} source={snapshot.source} writable={writable} disabled={navigationLocked} error={error} onDeleted={setDeletedSpace} collapsed={collapsedSpaces} onToggle={toggleSpace} onOpen={openDeck} onForm={openCreation} onEdit={edit} /></InitialScreenPart>}
 
       {!selectedDeck && selectionToolbar && <div ref={sticky.selection} className="catalog-selection-dock">{selectionToolbar}</div>}
-      {showCards && <div className="catalog-workbench has-action-rail">
+      {showCards && entrance.part === 'shell' && <div className="catalog-workbench has-action-rail" />}
+      {showCards && entrance.part !== 'shell' && <div className="catalog-workbench has-action-rail">
         <Tooltip.Provider delayDuration={200}><nav className="deck-action-rail" aria-label={selectedDeck ? t.deckActions : t.scopeActions}>
+          <ReaderFitAnchor />
           {writable && selectedDeck && <DeckHeaderHint side="right" label={t.labelAddCard} combo={{ key: 'KeyN' }}><Button variant="outline" size="icon" aria-label={t.labelNewCard} disabled={navigationLocked} onPointerEnter={prepareComposer} onFocus={prepareComposer} onClick={() => newCard()}><Plus size={20} /></Button></DeckHeaderHint>}
           {selectedDeck && <DeckHeaderHint side="right" label={t.showInfoSidebar}><Button variant="outline" size="icon" data-deck-panel="info" aria-label={t.labelInfo} aria-pressed={activeDeckPanel === 'info'} disabled={navigationLocked} onClick={() => showDeckPanel('info')}><Info size={20} /></Button></DeckHeaderHint>}
-          <DeckHeaderHint side="right" label={t.labelOpenOrderPanel} combo={{ key: 'KeyO', modifiers: ['shift'] }} note={orderDiffersFromDefault ? t.customOrderHint : undefined}><Button variant="outline" size="icon" aria-label={t.labelOrdering} aria-pressed={activeDeckPanel === 'ordering'} disabled={navigationLocked} onClick={() => showDeckPanel('ordering')}><ArrowDownUp size={20} /></Button></DeckHeaderHint>
-          <DeckHeaderHint side="right" label={t.showTags} combo={{ key: 'KeyT', modifiers: ['shift'] }}><Button variant="outline" size="icon" aria-label={t.labelTags} aria-pressed={activeDeckPanel === 'tags'} disabled={navigationLocked} onClick={() => showDeckPanel('tags')}><Hash size={20} /></Button></DeckHeaderHint>
+          <DeckHeaderHint side="right" label={t.labelOpenOrderPanel} combo={{ key: 'KeyO', modifiers: ['shift'] }} note={orderDiffersFromDefault ? t.customOrderHint : undefined}><Button ref={orderingButton} variant="outline" size="icon" aria-label={t.labelOrdering} aria-pressed={activeDeckPanel === 'ordering'} disabled={navigationLocked} onClick={() => showDeckPanel('ordering')}><ArrowDownUp size={20} /></Button></DeckHeaderHint>
+          <DeckHeaderHint side="right" label={t.showTags} combo={{ key: 'KeyT', modifiers: ['shift'] }}><Button ref={tagsButton} variant="outline" size="icon" aria-label={t.labelTags} aria-pressed={activeDeckPanel === 'tags'} disabled={navigationLocked} onClick={() => showDeckPanel('tags')}><Hash size={20} /></Button></DeckHeaderHint>
           {selectedDeck && <DeckHeaderHint side="right" label={t.labelActivity}><Button variant="outline" size="icon" data-deck-panel="activity" aria-label={t.labelActivity} aria-pressed={activeDeckPanel === 'activity'} disabled={navigationLocked} onClick={() => showDeckPanel('activity')}><History size={20} /></Button></DeckHeaderHint>}
         </nav></Tooltip.Provider>
-        <div className={'catalog-content-layout' + (hasPreview ? ' has-preview' : '') + (showSummary ? (narrowPanel ? ' has-narrow-panel' : ' has-summary') : '')}>
-        <div className="catalog-preview-slot" hidden={!hasPreview}><LazySection mode="panel" active={hasPreview} resetKey={composer ? 'composer' : selectedCard?.id} onClose={composer ? closeComposer : () => closeCard()}>{composer ? <CardComposer key={snapshot.source + ':new:' + composer.deckId + ':' + composer.parentId + ':' + composer.zoneId} catalog={catalog} snapshot={snapshot} initialDeckId={composer.deckId} initialParentId={composer.parentId} initialPriority={composer.priority} initialZoneId={composer.zoneId} pending={pending} onEdit={edit} onClose={closeComposer} onCreated={cardCreated} onDirtyChange={setMembershipDirty} /> : selectedCard && <CardPreview key={snapshot.source + ':' + selectedCard.id} card={selectedCard} catalog={catalog} snapshot={snapshot} writable={writable && lookups.cardById.has(selectedCard.id)} pending={pending || familyDirty} onClose={() => closeCard()} onSelect={openCard}
-          onOpenSubCard={card => openHeroSubCard(card, 'journey')} onReturnToHero={returnHero ? () => { returnToHero(); } : undefined}
+        <div className={'catalog-content-layout' + (hasPreview ? ' has-preview' : '') + (showSummary ? (narrowPanel ? ' has-narrow-panel' : ' has-summary') : '')} style={selectedCard && readerFit.current ? { '--preview-height': readerFit.current } as CSSProperties : undefined}>
+        <div className="catalog-preview-slot" hidden={!hasPreview}><LazySection mode="panel" active={hasPreview} resetKey={composer ? 'composer' : selectedCard?.id} onClose={composer ? closeComposer : () => closeCard()}>{composer ? <CardComposer key={snapshot.source + ':new:' + composer.deckId + ':' + composer.parentId + ':' + composer.zoneId} catalog={catalog} snapshot={snapshot} initialDeckId={composer.deckId} initialParentId={composer.parentId} initialPriority={composer.priority} initialZoneId={composer.zoneId} pending={pending} onEdit={edit} onClose={closeComposer} onCreated={cardCreated} onDirtyChange={setMembershipDirty} /> : selectedCard && <CardPreview key={snapshot.source} card={selectedCard} catalog={catalog} lookups={lookups} handPositions={handPositions} snapshot={snapshot} writable={writable && lookups.cardById.has(selectedCard.id)} pending={pending || familyDirty} onClose={() => closeCard()} onSelect={openCard}
+          entrance={familyStep} initialHeight={readerFit.current} beforeSwitch={beforeReaderSwitch} onOpenSubCard={card => openHeroSubCard(card, 'journey')} onReturnToHero={returnHero ? () => { returnToHero(); } : undefined}
           reviewRequest={reviewRequest?.cardId === selectedCard.id ? reviewRequest : undefined}
           onReviewRequestHandled={sequence => setReviewRequest(request => request?.sequence === sequence ? null : request)}
           onCancelEdit={!showFamily && lastOpenedButton.current?.isConnected ? restoreCardFocus : undefined}
-          onEdit={edit} onDirtyChange={setMembershipDirty} onShowTagCards={name => { openCardView('all'); setTagFilter(name); }} onOpenDeck={selectedCard.deckId && selectedCard.deckId !== deckScopeId ? () => showCardInDeck(selectedCard.id, selectedCard.deckId!) : undefined} onManageJourney={selectedCard.deckId ? opener => { journeyReturnFocus.current = opener ?? null; closeInlinePanels(); setJourneyDeckId(selectedCard.deckId); } : undefined} familyVisible={showFamily} onShowFamily={() => { if (navigationLocked) return; setFamilyVisible(true); }} onToggleFamily={() => { if (navigationLocked) return; if (showFamily) resetFamilyContext(); else setFamilyVisible(true); }} />}</LazySection></div>{hasPreview ? <PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /> : <>{showSummary && (narrowPanel ? <aside className="deck-summary deck-narrow-panel">{activeDeckPanel === 'ordering'
+          onEdit={edit} onDirtyChange={setMembershipDirty} onShowTagCards={name => { openCardView('all'); setTagFilter(name); }} onOpenDeck={selectedCard.deckId && selectedCard.deckId !== deckScopeId ? () => showCardInDeck(selectedCard.id, selectedCard.deckId!) : undefined} onManageJourney={selectedCard.deckId ? opener => openJourney(selectedCard.deckId!, opener) : undefined} familyVisible={showFamily} onShowFamily={() => { if (navigationLocked) return; setFamilyVisible(true); }} onToggleFamily={() => { if (navigationLocked) return; if (showFamily) resetFamilyContext(); else setFamilyVisible(true); }} />}</LazySection></div>{hasPreview ? <PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /> : <>{showSummary && (narrowPanel ? <WorkbenchPanel className="deck-summary deck-narrow-panel">{activeDeckPanel === 'ordering'
           ? <CardOrdering value={ordering} onChange={changeOrdering} disabled={navigationLocked} inDeck={Boolean(selectedDeck)} hideEmpty={hideEmptyZones} onHideEmpty={setHideEmptyZones} view={resolvedView} onViewChange={setCardView}
             defaultView={selectedDeck ? { canReset: orderingChoice !== null && orderDiffersFromDefault, canSave: writable && orderDiffersFromDefault, onReset: resetOrdering, onSave: () => void saveDefaultOrdering() } : undefined} />
-          : <DeckTagsPanel cards={tagPickCards} projectTags={catalog.projectTags} pick={tagPick} active={tagPickActive} selectedCount={selection.selectedIds.size} disabled={navigationLocked} onPick={pickTags} />}</aside>
-          : selectedDeck && <><>{activityOpen ? <aside className="deck-summary deck-activity-sidebar"><DeckActivity deckId={selectedDeck.id} source={snapshot.source} refreshKey={refreshKey + ":" + catalog.indexedAt} disabled={navigationLocked} onOpen={id => { const card = lookups.cardById.get(id); if (card) openCard(card); }} /></aside> : <DeckSummary deck={selectedDeck} cards={lookups.cardsByDeck.get(selectedDeck.id) ?? emptyCards} catalog={catalog} source={snapshot.source} refreshKey={refreshKey + ":" + catalog.indexedAt} onOpen={id => { const card = lookups.cardById.get(id); if (card) openCard(card); }} disabled={navigationLocked} onCollapse={() => panels.setSummaryCollapsed(true)} onTrack={id => openCardView('all', id)} />}</><PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /></>)}</>}
+          : <DeckTagsPanel cards={tagPickCards} projectTags={catalog.projectTags} pick={tagPick} active={tagPickActive} selectedCount={selection.selectedIds.size} disabled={navigationLocked} onPick={pickTags} />}</WorkbenchPanel>
+          : selectedDeck && <>{widePanel}<PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /></>)}</>}
         <div className="catalog-results" ref={attachResults} role="region" aria-label={t.cards} tabIndex={-1} onPointerEnter={() => preload(previewResource)} onFocus={() => preload(previewResource)}
           onPointerDown={event => { if (familyShown && !navigationLocked && event.target === event.currentTarget) resetFamilyContext(); }}>
           {/* 2026-11-10: Sub Cards is one of the open card's panels: a layer beside the card over the deck's cards,
@@ -2759,29 +3088,29 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           <div className="catalog-results-body" inert={familyShown || undefined}>
           <CardFilterBar filters={activeFilters} shown={visibleCards.length} total={scopedCards.length} disabled={navigationLocked}
             onClear={clearCardFilters} onEmptyFocus={focusCardSearch} />
-          {visibleCards.length === 0 && (!manualOrdering || emptyDeck) && (emptyDeck && selectedDeck
+          {visibleCards.length === 0 && (!manualOrdering || emptyDeck || filteredEmpty) && (emptyDeck && selectedDeck
             ? <EmptyState variant="first-run" className="deck-empty" art="first-card" title={t.emptyDeckTitle} message={writable ? t.emptyDeckHelp : undefined} primary
               action={writable ? { label: t.labelNewCard, onClick: () => newCard(), disabled: navigationLocked } : undefined} />
-            : listEmpty ?? <p className="catalog-empty">{cardsEmptyText}</p>)}
-          {resolvedView === 'table'
-            ? <CatalogTable groups={shownGroups} transfer={cardTransfer} pointerDrag={Boolean(cardDragPreview)} lookups={lookups} members={members} tagDefinitions={catalog.projectTags} catalog={catalog} currentMemberId={currentMember?.id} openedId={selectedCard?.id} selectedIds={selection.selectedIds} disabled={draftLocked} onOpen={activateCard} onFamilyOpen={openCard} onToggle={selection.toggle} onToggleGroup={selection.toggleGroup} onFilterGroup={filterGroup} onCreateGroup={writable ? createGroupCard : undefined} laneOf={laneOfGroup} zoneOf={zoneControlsOf} zoneDrag={zoneDrag} manualDrop={manualDrop} />
+            : listEmpty ?? <EmptyState compact className="catalog-empty" message={cardsEmptyText} />)}
+          {!filteredEmpty && (resolvedView === 'table'
+            ? <CatalogTable groups={shownGroups} transfer={cardTransfer} pointerDrag={Boolean(cardDragPreview)} lookups={lookups} members={members} tagDefinitions={catalog.projectTags} catalog={catalog} currentMemberId={currentMember?.id} handPositions={handPositions} openedId={selectedCard?.id} selectedIds={selection.selectedIds} disabled={draftLocked} onOpen={activateCard} onFamilyOpen={openCard} onToggle={selection.toggle} onToggleGroup={selection.toggleGroup} onFilterGroup={filterGroup} onCreateGroup={writable ? createGroupCard : undefined} laneOf={laneOfGroup} zoneOf={zoneControlsOf} zoneDrag={zoneDrag} manualDrop={manualDrop} />
             : <>
               {shownGroups.map(group => <CatalogCardGroupSection key={group.key} group={group} pointerDrag={Boolean(cardDragPreview)} baseline={cardTransfer} lane={laneOfGroup(group)} zoneDrag={zoneDrag} catalogCards={cards}>
                 {group.key !== 'all' && <CardGroupHeading group={group} tagDefinitions={catalog.projectTags} lookups={lookups} selectedIds={selection.selectedIds} disabled={navigationLocked} onToggleGroup={selection.toggleGroup} onFilter={filterGroup} onCreate={writable ? () => createGroupCard(group) : undefined} zone={zoneControlsOf(group)} />}
-                <VirtualCardGrid cards={group.cards} enabled={orderedCards.length >= 50} pinnedIds={pinnedTileIds}>{card => <ManualCardDrop key={card.id} cardId={card.id} enabled={manualDrop} deckId={scope.kind === 'deck' ? scope.id : ''} zoneId={zoneIdOfGroup(group)}>
-                  <CatalogCardTile card={card} {...tileDataById.get(card.id)!} members={members} tagDefinitions={catalog.projectTags} currentMemberId={currentMember?.id} handPositions={handPositions.get(card.id)} calendarDay={calendarDay} selected={selectedCard?.id === card.id} checked={selection.selectedIds.has(card.id)} selectionActive={selection.selectedIds.size > 0} disabled={draftLocked} onToggle={toggleTile} onOpen={activateTile} onFamilyOpen={openTileFamily}
+                <VirtualCardGrid cards={group.cards} enabled={orderedCards.length >= 50} pinnedIds={pinnedTileIds} fill={reserveTiles ? entrance.fill : undefined} onReserved={entrance.requestFill}>{(card, reserved) => reserved ? <div style={{ height: 'var(--tile-height)' }} /> : <ManualCardDrop key={card.id} cardId={card.id} enabled={manualDrop} deckId={scope.kind === 'deck' ? scope.id : ''} zoneId={zoneIdOfGroup(group)}>
+                  <CatalogCardTile {...tileData!(card)} currentMemberId={currentMember?.id} calendarDay={calendarDay} selected={selectedCard?.id === card.id} checked={selection.selectedIds.has(card.id)} selectionActive={selection.selectedIds.size > 0} disabled={draftLocked} onToggle={toggleTile} onOpen={activateTile} onFamilyOpen={openTileFamily}
                     onQuickSettings={writable && !navigationLocked && !cardTransfer && !showFamily ? openTileQuickSettings : undefined} />
                 </ManualCardDrop>}</VirtualCardGrid>
               </CatalogCardGroupSection>)}
-            </>}
-          {manualOrdering && writable && <AddZoneControl disabled={navigationLocked || pending} onAdd={title => addZone(title)} />}
+            </>)}
+          {manualOrdering && !filteredEmpty && writable && <AddZoneControl disabled={navigationLocked || pending} onAdd={addZone} />}
           </div>
         </div>
         {!showFamily && <DeckHoveredCardActions ref={hoveredCardActions} key={selectionKey} root={resultsRoot} catalog={catalog} lookups={lookups} snapshot={snapshot} writable={writable} locked={navigationLocked || Boolean(cardTransfer)} onEdit={edit} onSelect={selection.toggle} onOpenReview={openReview} />}
       </div></div>}
-      {attachmentHeroId && lookups.cardById.get(attachmentHeroId) && <AttachSubCards key={attachmentHeroId} hero={lookups.cardById.get(attachmentHeroId)!} catalog={catalog} writable={writable} pending={pending} onAttach={attachCards} onClose={() => setAttachmentHeroId(null)} />}
+      <HeldLayer>{attachmentHeroId && lookups.cardById.get(attachmentHeroId) && <AttachSubCards key={attachmentHeroId} hero={lookups.cardById.get(attachmentHeroId)!} catalog={catalog} writable={writable} pending={pending} onAttach={attachCards} onClose={() => setAttachmentHeroId(null)} />}</HeldLayer>
     </>}
-    {cardTransfer && catalog && <CardTransferTargets baseline={cardTransfer} catalog={catalog} source={snapshot.source} groups={dragGroups} laneOf={laneOfGroup} pointerDrag={Boolean(cardDragPreview)} />}
+    {catalog && <CardTransferDock baseline={cardTransfer} catalog={catalog} source={snapshot.source} groups={dragGroups} laneOf={laneOfGroup} pointerDrag={Boolean(cardDragPreview)} />}
     {cardTransfer && cardDragPreview && catalog && <CardDragTabs baseline={cardTransfer} catalog={catalog} memberLabel={currentMember?.label} />}
     {dropDeckPicker && catalog && <CardDropDeckPicker baseline={dropDeckPicker} catalog={catalog} onClose={() => setDropDeckPicker(null)} onChoose={deck => {
       if (deck && cardTransferTargetIssue(dropDeckPicker, deck, cards) === 'confirm-promotion') {
@@ -2792,15 +3121,40 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       const request = cardTransferRequest(dropDeckPicker, deck, cards);
       if (request) { const ownsSelection = dropDeckPicker.ownsSelection; setDropDeckPicker(null); void moveCardsToDeck(request, ownsSelection); }
     }} />}
-    {dropHeroPromotion && <CardHeroPromotionConfirmation deckTitle={dropHeroPromotion.deck.title} busy={pending}
-      onConfirm={() => { void promoteDroppedCard(); }} onCancel={() => setDropHeroPromotion(null)} />}
+    <HeldLayer>{dropHeroPromotion && <CardHeroPromotionConfirmation deckTitle={dropHeroPromotion.deck.title} busy={pending}
+      onConfirm={() => { void promoteDroppedCard(); }} onCancel={() => setDropHeroPromotion(null)} />}</HeldLayer>
     <ShortcutsHelp screens={shortcutScreens} writable={writable} />
   </section>
   <DragOverlay dropAnimation={null} adjustScale={false} style={{ pointerEvents: 'none' }}>{cardTransfer && cardDragPreview && <CardDragFace preview={cardDragPreview} count={cardTransfer.cards.length} />}{cardTransfer && !cardDragPreview && <div className="card-transfer-overlay"><Layers size={14} /><strong>{cardTransfer.cards[0].title}</strong>{cardTransfer.cards.length > 1 && <span className="card-transfer-overlay-count">+{cardTransfer.cards.length - 1}</span>}</div>}{zoneDrag && <div className="card-transfer-overlay"><GripVertical size={14} /><strong>{currentZones().find(zone => zone.id === zoneDrag)?.title ?? t.zone}</strong></div>}</DragOverlay>
   </CardTransferContext.Provider></DndContext>;
 }
 
-const coverCollisions: CollisionDetection = arguments_ => {
+function useCoverCollisions(dragging: boolean) {
+  const cache = useMemo(() => {
+    const rects = new Map<Element, DOMRect>();
+    let frame = 0;
+    const clear = () => { cancelAnimationFrame(frame); frame = 0; rects.clear(); };
+    const railRect = (rail: Element) => {
+      const saved = rects.get(rail);
+      if (saved) return saved;
+      const box = rail.getBoundingClientRect(); rects.set(rail, box);
+      if (!frame) frame = requestAnimationFrame(clear);
+      return box;
+    };
+    const detect: CollisionDetection = args => coverHits(args, railRect);
+    return { clear, detect };
+  }, []);
+  useLayoutEffect(() => {
+    if (dragging) {
+      window.addEventListener('scroll', cache.clear, true);
+      window.addEventListener('resize', cache.clear);
+    }
+    return () => { cache.clear(); window.removeEventListener('scroll', cache.clear, true); window.removeEventListener('resize', cache.clear); };
+  }, [cache, dragging]);
+  return cache.detect;
+}
+
+function coverHits(arguments_: Parameters<CollisionDetection>[0], railRect: (rail: Element) => DOMRect) {
   // A pointer outside a drop zone has no target; overlay overlap must not choose a neighbor (2026-11-03).
   const coordinates = arguments_.pointerCoordinates ?? { x: arguments_.collisionRect.left + arguments_.collisionRect.width / 2, y: arguments_.collisionRect.top + arguments_.collisionRect.height / 2 };
   let candidates = pointerWithin({ ...arguments_, pointerCoordinates: coordinates });
@@ -2809,7 +3163,7 @@ const coverCollisions: CollisionDetection = arguments_ => {
     const container = arguments_.droppableContainers.find(candidate => candidate.id === hit.id);
     const rail = container?.node.current?.closest('.deck-neighbor-rail');
     if (!rail) return true;
-    const rectangle = rail.getBoundingClientRect();
+    const rectangle = railRect(rail);
     return coordinates.x >= rectangle.left && coordinates.x <= rectangle.right && coordinates.y >= rectangle.top && coordinates.y <= rectangle.bottom;
   });
   // 2026-11-05: clipped rows keep full DnD rectangles; only the visible menu/panel viewport can accept them.
@@ -2831,7 +3185,7 @@ const coverCollisions: CollisionDetection = arguments_ => {
   // Most specific first: a deck tile, then the end-of-space tile, then the space itself.
   for (const kind of ['deck', 'end']) { const hits = candidates.filter(hit => kindOf(hit.id) === kind); if (hits.length) return hits; }
   return candidates;
-};
+}
 
 const coverKeyboardCoordinates: KeyboardCoordinateGetter = (event, { currentCoordinates, context }) => {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.code) || !context.collisionRect) return;
@@ -2869,6 +3223,36 @@ function deckLayoutOf(spaces: CatalogSpace[], decks: CatalogDeck[]): DeckLayout 
 
 function spaceOfDeck(layout: DeckLayout, deckId: string): string | undefined {
   return Object.keys(layout).find(spaceId => layout[spaceId].includes(deckId));
+}
+
+type DeckDestination = { spaceId: string; beforeDeckId: string | null };
+
+function deckDestination(layout: DeckLayout, deckId: string): DeckDestination | null {
+  const spaceId = spaceOfDeck(layout, deckId);
+  if (!spaceId) return null;
+  const items = layout[spaceId];
+  return { spaceId, beforeDeckId: items[items.indexOf(deckId) + 1] ?? null };
+}
+
+// 2026-11-18: the insertion gap, spoken destination and write must agree, including the end of an empty space.
+function projectedDeckLayout(layout: DeckLayout, { active, over }: Pick<DragOverEvent, 'active' | 'over'>): DeckLayout | null {
+  if (!over) return null;
+  const id = String(active.id);
+  const from = spaceOfDeck(layout, id);
+  const targetId = String(over.id);
+  const onDeck = over.data.current?.kind === 'deck';
+  const to = onDeck ? spaceOfDeck(layout, targetId) : over.data.current?.spaceId;
+  if (!from || !to || !layout[to]) return null;
+  const items = layout[to];
+  if (from === to) {
+    if (onDeck) return id === targetId ? layout : { ...layout, [to]: arrayMove(items, items.indexOf(id), items.indexOf(targetId)) };
+    if (over.data.current?.kind !== 'end' || items.at(-1) === id) return layout;
+  }
+  const rest = items.filter(item => item !== id);
+  const moving = active.rect.current.translated;
+  const after = moving && moving.left + moving.width / 2 > over.rect.left + over.rect.width / 2;
+  const index = onDeck ? rest.indexOf(targetId) + (after ? 1 : 0) : rest.length;
+  return { ...layout, [from]: layout[from].filter(item => item !== id), [to]: [...rest.slice(0, index), id, ...rest.slice(index)] };
 }
 
 // 2026-11-04: hit-testing shifted tiles made the insertion gap jump between targets. @dnd-kit/sortable uses transforms,
@@ -2922,7 +3306,8 @@ function CatalogSpaces({ catalog, deckCounts, visibleDecks, filtering, source, w
   const [dragged, setDragged] = useState<CatalogDeck | null>(null);
   // The order on screen while dragging, and after a drop until the server catalog brings the same order back.
   const [dragLayout, setDragLayout] = useState<DeckLayout | null>(null);
-  const baseLayout = useMemo(() => deckLayoutOf(catalog.spaces, visibleDecks), [catalog.spaces, visibleDecks]);
+  const fullLayout = useMemo(() => deckLayoutOf(catalog.spaces, catalog.decks), [catalog.spaces, catalog.decks]);
+  const baseLayout = useMemo(() => filtering ? deckLayoutOf(catalog.spaces, visibleDecks) : fullLayout, [filtering, catalog.spaces, visibleDecks, fullLayout]);
   const layout = dragLayout ?? baseLayout;
   const decksById = useMemo(() => new Map(catalog.decks.map(deck => [deck.id, deck])), [catalog.decks]);
   // A fresh catalog is the truth: it ends the optimistic order of the last drop (or reverts a refused move).
@@ -2930,67 +3315,106 @@ function CatalogSpaces({ catalog, deckCounts, visibleDecks, filtering, source, w
   // A drag ends with a pointerup over the tile; the click that follows must not open the deck.
   const clickBlockedUntil = useRef(0);
   // Layout motion only animates server-driven reorders; while a drag or its optimistic result is on screen, sortable owns motion.
-  const coverMotion = useCardLayoutMotion<HTMLDivElement>({ layoutKey: JSON.stringify(baseLayout), resetKey: source, dragging: Boolean(dragged) || dragLayout !== null });
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] } }));
+  const coverMotion = useCardLayoutMotion<HTMLDivElement>({ layoutKey: JSON.stringify(baseLayout),
+    resetKey: JSON.stringify([source, ...(filtering ? [] : collapsed)]), dragging: Boolean(dragged) || dragLayout !== null });
+  const sensors = useSensors(useSensor(PointerSensor, cardPointerOptions), useSensor(KeyboardSensor, shelfKeyboardOptions));
+  const originalOver = useRef(false);
+  const preview = useRef<{ target: string | null; layout: DeckLayout | null } | null>(null);
+  function previewFor(event: Pick<DragOverEvent, 'active' | 'over'>) {
+    const target = event.over ? String(event.over.id) : null;
+    // 2026-11-18: reparenting the lifted tile changes its index. Keep the announced gap until the target actually changes.
+    if (preview.current?.target !== target) preview.current = { target, layout: projectedDeckLayout(layout, event) };
+    return preview.current.layout;
+  }
+  const [moveFocusTarget, setMoveFocusTarget] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!moveFocusTarget || disabled) return;
+    setMoveFocusTarget(null);
+    // 2026-11-18: saving disables the cover briefly; restore lost keyboard focus without interrupting a later Tab.
+    if (document.activeElement !== document.body) return;
+    const button = document.querySelector<HTMLButtonElement>(`.deck-gallery:not(.deck-transition-ghost) button[data-deck-cover="${CSS.escape(moveFocusTarget)}"]`);
+    const spaceId = decksById.get(moveFocusTarget)?.spaceId;
+    const heading = spaceId && document.getElementById(`space-heading-${spaceId}`);
+    const fallback = document.querySelector<HTMLElement>('.deck-gallery-search input');
+    moveFocus(button?.getClientRects().length ? button : heading || fallback);
+  }, [moveFocusTarget, disabled, decksById]);
+
+  function saveMove(id: string, to: DeckDestination, manifestHash: string) {
+    const items = fullLayout[to.spaceId];
+    if (disabled || !writable || !decksById.has(id) || !items || (to.beforeDeckId !== null && !items.includes(to.beforeDeckId))) return Promise.resolve(false);
+    return onEdit({ action: 'move-deck', deckId: id, ...to, manifestHash });
+  }
+  const dragHash = useRef(catalog.manifestHash);
   function start(event: DragStartEvent) {
+    originalOver.current = true;
+    preview.current = null;
+    dragHash.current = catalog.manifestHash;
     clickBlockedUntil.current = Number.POSITIVE_INFINITY;
     setDragLayout(baseLayout);
     setDragged(decksById.get(String(event.active.id)) ?? null);
   }
   // Only a move into another space changes the lists while dragging; inside one space sortable slides the tiles itself.
-  function over({ active, over: target }: DragOverEvent) {
-    if (!target) return;
-    const activeId = String(active.id);
-    setDragLayout(current => {
-      const lists = current ?? baseLayout;
-      const from = spaceOfDeck(lists, activeId);
-      const kind = target.data.current?.kind;
-      const to = kind === 'deck' ? spaceOfDeck(lists, String(target.id)) : String(target.data.current?.spaceId ?? '');
-      if (!from || !to || from === to || !(to in lists)) return current;
-      const items = lists[to].filter(id => id !== activeId);
-      let index = items.length;
-      if (kind === 'deck') {
-        const moving = active.rect.current.translated;
-        const after = moving ? moving.left + moving.width / 2 > target.rect.left + target.rect.width / 2 : false;
-        index = items.indexOf(String(target.id)) + (after ? 1 : 0);
-      }
-      return { ...lists, [from]: lists[from].filter(id => id !== activeId), [to]: [...items.slice(0, index), activeId, ...items.slice(index)] };
-    });
+  function over(event: DragOverEvent) {
+    const id = String(event.active.id);
+    const next = previewFor(event);
+    if (next && event.over?.data.current?.spaceId !== spaceOfDeck(layout, id)) setDragLayout(next);
   }
   function cancel() { setDragged(null); setDragLayout(null); clickBlockedUntil.current = Date.now() + 300; }
-  function finish({ active, over: target }: DragEndEvent) {
-    const activeId = String(active.id);
-    let next = dragLayout ?? baseLayout;
-    const space = spaceOfDeck(next, activeId);
-    if (target && space) {
-      const items = next[space];
-      const kind = target.data.current?.kind;
-      if (kind === 'deck' && spaceOfDeck(next, String(target.id)) === space && target.id !== active.id) next = { ...next, [space]: arrayMove(items, items.indexOf(activeId), items.indexOf(String(target.id))) };
-      if (kind === 'end' && target.data.current?.spaceId === space) next = { ...next, [space]: [...items.filter(id => id !== activeId), activeId] };
-    }
-    setDragged(null);
-    clickBlockedUntil.current = Date.now() + 300;
-    const deck = decksById.get(activeId);
-    const spaceId = spaceOfDeck(next, activeId);
-    if (!deck || !spaceId || !target || disabled || !writable) { setDragLayout(null); return; }
-    const beforeDeckId = next[spaceId][next[spaceId].indexOf(activeId) + 1] ?? null;
-    const original = baseLayout[deck.spaceId] ?? [];
-    if (spaceId === deck.spaceId && beforeDeckId === (original[original.indexOf(deck.id) + 1] ?? null)) { setDragLayout(null); return; }
+  function dropDestination(next: DeckLayout, id: string) {
+    const to = deckDestination(next, id);
+    const original = deckDestination(baseLayout, id);
+    // 2026-11-18: dropping back in a filtered list must not skip its hidden neighbours.
+    if (to && original?.spaceId === to.spaceId && original.beforeDeckId === to.beforeDeckId) return null;
+    return to;
+  }
+  function finish(event: DragEndEvent) {
+    const id = String(event.active.id);
+    const next = previewFor(event);
+    const to = next && dropDestination(next, id);
+    cancel();
+    if (!next || !to) return;
     setDragLayout(next);
-    void onEdit({ action: 'move-deck', deckId: deck.id, spaceId, beforeDeckId }).then(saved => { if (!saved) setDragLayout(null); });
+    void saveMove(id, to, dragHash.current).then(saved => {
+      if (!saved) setDragLayout(null);
+      if (event.activatorEvent instanceof KeyboardEvent) setMoveFocusTarget(id);
+    });
   }
   const canOpen = () => !dragged && Date.now() > clickBlockedUntil.current;
   const decksOf = (ids: readonly string[]) => ids.map(id => decksById.get(id)).filter((deck): deck is CatalogDeck => Boolean(deck));
-  const spaceTitle = dragged ? catalog.spaces.find(space => space.id === spaceOfDeck(layout, dragged.id))?.title ?? '' : '';
-  return <DndContext sensors={sensors} collisionDetection={deckSortCollisions} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} onDragStart={start} onDragOver={over} onDragEnd={finish} onDragCancel={cancel}>
+  function announce(id: string, phase: 'coverLift' | 'coverTarget' | 'coverDrop' | 'coverCancel', event?: Pick<DragOverEvent, 'active' | 'over'>) {
+    const deck = decksById.get(id);
+    if (!deck) return;
+    const next = event && previewFor(event);
+    if (phase === 'coverTarget' && !next) return t.coverOutside(deck.title);
+    const to = (next && dropDestination(next, id)) || deckDestination(fullLayout, id);
+    const space = to && catalog.spaces.find(space => space.id === to.spaceId);
+    if (!space || !to) return;
+    const items = fullLayout[space.id].filter(item => item !== id);
+    const index = to.beforeDeckId ? items.indexOf(to.beforeDeckId) : items.length;
+    const position = t[phase](deck.title, t.coverSlot(space.title, index + 1, items.length + 1));
+    const neighbour = event?.over?.data.current?.kind === 'deck' && decksById.get(String(event.over.id));
+    if (!neighbour || neighbour.id === id) return position;
+    const relative = items.indexOf(neighbour.id) < index ? t.afterDeck(neighbour.title) : t.beforeDeck(neighbour.title);
+    return `${position} ${relative}.`;
+  }
+  return <DndContext sensors={sensors} collisionDetection={deckSortCollisions} onDragStart={start} onDragOver={over} onDragEnd={finish} onDragCancel={cancel}
+    accessibility={{ screenReaderInstructions: { draggable: t.coverInstructions(formatShortcut({ key: 'Enter' }).name, formatShortcut({ key: 'Space' }).name, formatShortcut({ key: 'Escape' }).name) }, announcements: {
+      onDragStart: ({ active }) => announce(String(active.id), 'coverLift'),
+      onDragOver: event => {
+        const initial = originalOver.current;
+        originalOver.current = false;
+        if (initial && event.over?.id === event.active.id) return;
+        return announce(String(event.active.id), 'coverTarget', event);
+      },
+      onDragEnd: event => announce(String(event.active.id), event.over ? 'coverDrop' : 'coverCancel', event),
+      onDragCancel: ({ active }) => announce(String(active.id), 'coverCancel'),
+    } }}>
     <div ref={coverMotion} className={'catalog-spaces' + (dragged ? ' is-dragging' : '')}>
-      <p className="visually-hidden" role="status">{dragged ? t.moveToSpace(spaceTitle) : ''}</p>
       {/* 2026-11-11: a first-run catalog is a large empty area (DESIGN.md, Empty states): the shared scene
           with the one available action, centered like the other catalog empty states, not a lone line at the edge. */}
-      {catalog.spaces.length === 0 && <EmptyState variant="first-run" art="first-card"
+      {!filtering && catalog.spaces.length === 0 && <EmptyState variant="first-run" art="first-card"
         title={t.noSpaces} message={writable ? t.createSpaceHelp : t.sandboxSpaceHelp}
         action={writable ? { label: t.labelCreateSpace, disabled, onClick: () => onForm({ kind: 'space' }) } : undefined} />}
-      {filtering && visibleDecks.length === 0 && <p className="catalog-empty">{t.noDeckMatches}</p>}
       {catalog.spaces.filter(space => !filtering || visibleDecks.some(deck => deck.spaceId === space.id)).map(space => {
         const spaceIndex = catalog.spaces.indexOf(space);
         const ids = layout[space.id] ?? [];
@@ -3019,7 +3443,7 @@ function CatalogSpaces({ catalog, deckCounts, visibleDecks, filtering, source, w
           <div id={`space-${space.id}`} hidden={spaceCollapsed}><SortableContext items={ids} strategy={rectSortingStrategy}><div className={'catalog-deck-grid' + (ids.length === 0 ? ' is-empty' : '')}>
             {decksOf(ids).map(deck => <DeckCover key={deck.id} spaceId={space.id} {...tileProps(deck)} />)}
             {writable && !filtering && <AddDeckTile spaceId={space.id} disabled={disabled} onCreate={() => { if (canOpen()) onForm({ kind: 'deck', spaceId: space.id }); }} />}
-          </div></SortableContext>{ids.length === 0 && !writable && <p className="catalog-space-empty">{t.emptySpace}</p>}</div>
+          </div></SortableContext>{ids.length === 0 && !writable && <EmptyState compact className="catalog-space-empty" message={t.emptySpace} />}</div>
         </SpaceDrop>;
       })}
     </div>
@@ -3068,7 +3492,7 @@ function coverStyle(deck: CatalogDeck): CSSProperties {
 }
 
 /** imageUrl replaces the deck's stored cover, as the settings preview does with a picked image; null shows the symbol. */
-function CoverFace({ deck, counts, source, imageUrl, inbox = false }: { deck: CatalogDeck; counts: DeckCardCounts; source: WorkspaceSnapshot['source']; imageUrl?: string | null; inbox?: boolean }) {
+const CoverFace = memo(function CoverFace({ deck, counts, source, imageUrl, inbox = false }: { deck: CatalogDeck; counts: DeckCardCounts; source: WorkspaceSnapshot['source']; imageUrl?: string | null; inbox?: boolean }) {
   const t = useText(text);
   const style = deck.style ?? 'symbol';
   const storedImage = deck.cover ? attachmentFileUrl(source, deck.cover) : null;
@@ -3093,11 +3517,11 @@ function CoverFace({ deck, counts, source, imageUrl, inbox = false }: { deck: Ca
     <strong className="catalog-cover-title">{deck.title || t.deckTitle}</strong>
     <span className="catalog-cover-foot"><DeckCounts counts={counts} /></span>
   </>;
-}
+});
 
 interface DeckCoverProps { deck: CatalogDeck; counts: DeckCardCounts; source: WorkspaceSnapshot['source']; disabled: boolean; writable: boolean; inbox: boolean; canOpen: () => boolean; onOpen: () => void; onSettings: (opener: HTMLElement) => void }
 
-/** A shelf deck: the whole tile is a drag handle; movement under 6 px remains a click that opens the deck. */
+/** 2026-11-18: the opener keeps mouse and keyboard sorting; touch needs that surface for native scrolling. */
 function DeckCover({ spaceId, ...props }: DeckCoverProps & { spaceId: string }) {
   // spaceId is where the tile is shown now — during a drag into another space it differs from deck.spaceId.
   const drag = useSortable({ id: props.deck.id, disabled: props.disabled || !props.writable, data: { kind: 'deck', deckId: props.deck.id, spaceId } });
@@ -3108,31 +3532,34 @@ export function DeckCoverTile({ deck, counts, source, disabled, writable, inbox,
   const t = useText(text);
   const deckKinds = useText(deckKindText);
   const cover = useRef<HTMLButtonElement>(null);
+  const description = useId();
   const [titleClipped, setTitleClipped] = useState(false);
   const [titleHintOpen, setTitleHintOpen] = useState(false);
   useLayoutEffect(() => {
     const title = cover.current?.querySelector<HTMLElement>('.catalog-cover-title');
     if (!title) return;
-    let active = true;
     // 2026-11-09: the title is set in fractions of a pixel (13u/15u), so a whole title can report one extra rounded pixel.
-    const measure = () => { if (active) setTitleClipped(title.scrollHeight > title.clientHeight + 1); };
-    measure();
+    const measure = () => setTitleClipped(title.scrollHeight > title.clientHeight + 1);
     const observer = new ResizeObserver(measure);
     observer.observe(title);
     // Font loading can change the number of clipped lines without changing the two-line box's size.
-    void document.fonts.ready.then(measure);
-    return () => { active = false; observer.disconnect(); };
+    document.fonts.addEventListener('loadingdone', measure);
+    return () => { document.fonts.removeEventListener('loadingdone', measure); observer.disconnect(); };
   }, [deck.title, deck.style]);
   const handle = drag && writable ? drag : null;
   // Deck covers stay level because tilt looks like a position shift in the overview.
   // 2026-11-09: the tile carries the deck color too: the light a cover throws on the glass is drawn outside the cover button.
   const motion = { '--deck-color': deckColor(deck), ...(drag ? { transform: drag.transform ? `translate3d(${Math.round(drag.transform.x)}px, ${Math.round(drag.transform.y)}px, 0)` : undefined, transition: drag.transition } : {}) } as CSSProperties;
-  const label = `${deck.title}, ${deckKinds[deck.kind]}, ${deckCountLabel(counts)}${handle ? t.spaceToMove : ''}`;
+  const label = inbox ? t.coverInbox(deck.title) : deck.title;
+  const describedBy = [description, handle?.attributes['aria-describedby']].filter(Boolean).join(' ');
   return <article data-card-id={deck.id} ref={drag?.setNodeRef} style={motion} className={'catalog-cover-item' + (drag?.isDragging ? ' is-dragging' : '')}>
     <Tooltip.Provider delayDuration={300} disableHoverableContent><Tooltip.Root open={titleHintOpen && titleClipped && !disabled && !drag?.isDragging} onOpenChange={open => setTitleHintOpen(open && canOpen())}>
-      <Tooltip.Trigger asChild><button ref={cover} type="button" className={`catalog-deck-cover catalog-cover-${deck.style ?? 'symbol'}`} style={coverStyle(deck)} data-deck-cover={deck.id} {...(handle ? { ...handle.attributes, ...handle.listeners, role: undefined } : {})} onClick={() => { if (canOpen()) onOpen(); }} disabled={disabled} aria-label={label}><CoverFace deck={deck} counts={counts} source={source} inbox={inbox} /></button></Tooltip.Trigger>
+      <Tooltip.Trigger asChild aria-describedby={describedBy}><button ref={cover} type="button" className={`catalog-deck-cover catalog-cover-${deck.style ?? 'symbol'}`} style={coverStyle(deck)} data-deck-cover={deck.id}
+        onPointerDown={event => { if (event.pointerType === 'mouse') handle?.listeners?.onPointerDown?.(event); }} onKeyDown={event => handle?.listeners?.onKeyDown?.(event)}
+        aria-pressed={handle?.attributes['aria-pressed']} onClick={() => { if (canOpen()) onOpen(); }} disabled={disabled} aria-label={label}><CoverFace deck={deck} counts={counts} source={source} inbox={inbox} /></button></Tooltip.Trigger>
       <Tooltip.Portal><Tooltip.Content className="deck-header-hint catalog-cover-title-tip" side="top" sideOffset={6} collisionPadding={12}>{deck.title}<Tooltip.Arrow /></Tooltip.Content></Tooltip.Portal>
     </Tooltip.Root></Tooltip.Provider>
+    <span id={description} hidden>{deckKinds[deck.kind]}. {deckCountLabel(counts)}</span>
     {writable && <button type="button" className="catalog-cover-settings" onClick={event => { if (canOpen()) onSettings(event.currentTarget); }} disabled={disabled} aria-label={t.configureDeck(deck.title)}><Pencil size={14} /></button>}
   </article>;
 }
@@ -3167,9 +3594,34 @@ function FormHeading({ title, pending, onCancel }: { title: string; pending: boo
   return <header><h2>{title}</h2><Button type="button" size="icon" variant="ghost" disabled={pending} aria-label={t.closeForm} onClick={onCancel}><X size={17} /></Button></header>;
 }
 
-/** 2026-11-10: the space form is a compact popover anchored under the button that opened it, so the gallery never reflows. */
-function SpaceForm({ opener, creation, catalog, disabled, pending, onCancel, onSaved, onSubmit, onDirtyChange }: CatalogFormProps) {
+function useFormDismiss(dirty: boolean, pending: boolean, onClose: () => void) {
   const t = useText(text);
+  const strip = useConfirmStrip();
+  const returnTo = useRef<HTMLElement | null>(null);
+  const field = useRef<HTMLElement | null>(null);
+  function requestClose() {
+    if (pending || strip.confirming) return;
+    if (!dirty) { onClose(); return; }
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    field.current = returnTo.current?.closest('form, [role="dialog"]')?.querySelector('input:not([type="file"])') ?? null;
+    strip.request();
+  }
+  function keep() {
+    strip.keep();
+    requestAnimationFrame(() => moveFocus(returnTo.current?.isConnected ? returnTo.current : field.current, { preventScroll: true }));
+  }
+  function escape() {
+    if (strip.confirming) keep(); else requestClose();
+  }
+  const confirmation = strip.confirming && <ConfirmStrip question={t.discardForm} keepLabel={t.keepEditing}
+    confirmLabel={t.discardChanges} onKeep={keep} onConfirm={onClose} danger />;
+  return { requestClose, escape, confirmation };
+}
+
+/** 2026-11-10: the space form is a compact popover anchored under the button that opened it, so the gallery never reflows. */
+function SpaceForm({ opener, creation, catalog, disabled, pending, error, onCancel, onSaved, onSubmit, onDirtyChange }: CatalogFormProps) {
+  const t = useText(text);
+  const layer = useHeldLayer();
   // Radix mounts the content after its own presence pass, so the node arrives through a callback ref, not on the first effect.
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [place, setPlace] = useState<CSSProperties>({ left: -10000, top: 0 });
@@ -3221,13 +3673,14 @@ function SpaceForm({ opener, creation, catalog, disabled, pending, onCancel, onS
   const dirty = original
     ? kind !== (original.kind ?? 'custom') || customName !== original.title || icon !== original.icon || beforeSpaceId !== initialBeforeSpaceId
     : kind !== 'gdd' || Boolean(customName) || icon !== spacePresets.gdd.icon;
+  const dismiss = useFormDismiss(dirty, pending, onCancel);
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || staleSpace || !title) return;
+    if (disabled || staleSpace || !title || dismiss.confirmation) return;
     const action: CatalogAction = original
       ? { action: 'update-space', spaceId: original.id, title, kind, icon }
       : { action: 'create-space', title, kind, icon };
@@ -3236,8 +3689,8 @@ function SpaceForm({ opener, creation, catalog, disabled, pending, onCancel, onS
       && !await onSubmit({ action: 'move-space', spaceId: original.id, beforeSpaceId: beforeSpaceId || null })) return;
     onSaved();
   }
-  return <Dialog.Root open modal={false} onOpenChange={open => { if (!open) onCancel(); }}><Dialog.Portal>
-    <Dialog.Content ref={setElement} className="space-form-popover" style={place} data-side={side} aria-describedby={undefined}
+  return <Dialog.Root open={layer.open} modal={false} onOpenChange={open => { if (!open) dismiss.requestClose(); }}><Dialog.Portal>
+    <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content ref={setElement} className="space-form-popover" style={place} data-side={side} aria-describedby={undefined}
       onOpenAutoFocus={event => { event.preventDefault(); moveFocus(element?.querySelector<HTMLElement>('input'), { preventScroll: true }); }}
       onCloseAutoFocus={event => {
         event.preventDefault();
@@ -3250,9 +3703,9 @@ function SpaceForm({ opener, creation, catalog, disabled, pending, onCancel, onS
         // A dirty form and the opener's own press keep the popover open; Escape preserves unsaved input as before.
         if (dirty || pending || (target instanceof Node && opener.current?.contains(target))) event.preventDefault();
       }}
-      onEscapeKeyDown={event => { event.stopPropagation(); if (dirty || pending) event.preventDefault(); }}>
+      onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); dismiss.escape(); }}>
       <header><Dialog.Title>{creation.editing ? t.labelUpdateSpace : t.labelCreateSpace}</Dialog.Title>
-        <Button type="button" size="icon" variant="ghost" disabled={pending} aria-label={t.closeForm} onClick={onCancel}><X size={15} /></Button></header>
+        <Button type="button" size="icon" variant="ghost" disabled={pending} aria-label={t.closeForm} onClick={dismiss.requestClose}><X size={15} /></Button></header>
       <form className="space-preset-form" onSubmit={event => void submit(event)}>
         <fieldset disabled={disabled} className="space-preset-options">
           <legend className="visually-hidden">{t.labelSpacetype}</legend>
@@ -3267,54 +3720,122 @@ function SpaceForm({ opener, creation, catalog, disabled, pending, onCancel, onS
           {original && <label className="catalog-field">{t.position}<select value={beforeSpaceId} onChange={event => setBeforeSpaceId(event.target.value)}><option value="">{t.atEnd}</option>{catalog.spaces.filter(space => space.id !== original.id).map(space => <option key={space.id} value={space.id}>{t.beforeSpace(space.title)}</option>)}</select></label>}
         </fieldset>
         <p className="catalog-form-help">{t.defaultDeckType(deckKinds[defaultDeckKind(kind)])}</p>
-        {staleSpace && <p className="deck-settings-error" role="alert">{t.spaceRemoved}</p>}
-        <div className="catalog-form-actions"><Button type="submit" disabled={disabled || staleSpace || !title}>{pending && <LoaderCircle className="spin" size={14} />}{creation.editing ? t.labelUpdate : t.labelAdd}</Button></div>
+        {(staleSpace || error) && <p className="deck-settings-error" role="alert">{staleSpace ? t.spaceRemoved : error}</p>}
+        {dismiss.confirmation || <div className="catalog-form-actions"><Button type="submit" disabled={disabled || staleSpace || !title}>{pending && <LoaderCircle className="spin" size={14} />}{creation.editing ? t.labelUpdate : t.labelAdd}</Button></div>}
       </form>
-    </Dialog.Content>
+    </Dialog.Content></HeldWhileClosing>
   </Dialog.Portal></Dialog.Root>;
 }
 
-function TrackForm({ disabled, pending, onCancel, onSaved, onSubmit, onDirtyChange }: CatalogFormProps) {
+function TrackForm({ opener, disabled, pending, error, onCancel, onSaved, onSubmit, onDirtyChange }: CatalogFormProps) {
   const t = useText(text);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const dirty = Boolean(title || description);
+  const dismiss = useFormDismiss(dirty, pending, () => {
+    onCancel();
+    requestAnimationFrame(() => moveFocus(opener.current, { preventScroll: true }));
+  });
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!disabled && title.trim() && await onSubmit({ action: 'create-track', title: title.trim(), description: description.trim() })) onSaved();
+    if (!disabled && !dismiss.confirmation && title.trim() && await onSubmit({ action: 'create-track', title: title.trim(), description: description.trim() })) onSaved();
   }
-  return <form className="catalog-create-form" onSubmit={event => void submit(event)}>
-    <FormHeading title={t.newTrack} pending={pending} onCancel={onCancel} />
+  return <form className="catalog-create-form catalog-track-form" onSubmit={event => void submit(event)} onKeyDown={event => {
+    if (event.key === 'Escape' && dirty && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); dismiss.escape(); }
+  }}>
+    <FormHeading title={t.newTrack} pending={pending} onCancel={dismiss.requestClose} />
     <fieldset disabled={disabled}><label className="catalog-field">{t.title}<input value={title} onChange={event => setTitle(event.target.value)} required maxLength={120} autoFocus /></label><label className="catalog-field catalog-field-wide">{t.description}<textarea value={description} onChange={event => setDescription(event.target.value)} rows={2} maxLength={2000} /></label></fieldset>
     <p className="catalog-form-help">{t.trackHelp}</p>
-    <div className="catalog-form-actions"><Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>{t.cancel}</Button><Button type="submit" disabled={disabled || !title.trim()}>{pending && <LoaderCircle size={14} className="spin" />}{t.create}</Button></div>
+    {error && <p className="deck-settings-error" role="alert">{error}</p>}
+    {dismiss.confirmation || <div className="catalog-form-actions"><Button type="button" variant="ghost" onClick={dismiss.requestClose} disabled={pending}>{t.cancel}</Button><Button type="submit" disabled={disabled || !title.trim()}>{pending && <LoaderCircle size={14} className="spin" />}{t.create}</Button></div>}
   </form>;
 }
 
 const deckSettingsText = defineText({
   editDeck: 'Edit Deck', deckName: 'Deck name', coverImage: 'Cover image', pickCover: 'Pick cover image',
-  browse: 'Browse', upload: 'Upload', icon: 'Icon', customColor: 'Custom Cover Color', more: 'More settings',
+  browse: 'Browse', upload: 'Upload', icon: 'Icon', customColor: 'Cover color', more: 'More settings',
   chooseFile: 'Choose image', uploadHint: 'PNG, JPEG or WEBP · up to 5 MB',
   uploadTiming: 'The image uploads when you save.', emptyLibrary: 'No covers in the library.', artCredit: 'Powered by ',
   artEngine: 'Image Gen',
-  positionHelp: 'Drag to reposition · ↑\u00a0↓',
+  positionHelp: 'Move image', up: 'Move image up', down: 'Move image down',
+  artColor: 'The illustration sets the color. For covers without a color image, set the fallback color in Symbol mode.',
+  savedArt: (name: string) => `Saved cover: ${name}`, savedFile: (name: string) => `Project file: ${name}`,
+  pickedArt: (name: string) => `Selected cover: ${name}`, pickedFile: (name: string) => `Selected file: ${name}`,
+  ignoreFile: 'Ignore this selection', deckRemoved: 'This deck no longer exists. Close the form to return to the catalog.',
+  slotMissing: 'The selected position no longer exists. Choose a new position.',
+  created: 'Deck created', coverPending: 'Uploading the cover…', retryUpload: 'Retry upload', finish: 'Finish without uploading',
+  coverMissing: 'The deck was created. The cover upload was not confirmed.', editCoverMissing: 'Deck settings were saved. The cover upload was not confirmed.',
 }, {
   editDeck: 'Настройки колоды', deckName: 'Название колоды', coverImage: 'Обложка', pickCover: 'Обложка',
-  browse: 'Библиотека', upload: 'Загрузить', icon: 'Значок', customColor: 'Свой цвет обложки', more: 'Дополнительно',
+  browse: 'Библиотека', upload: 'Загрузить', icon: 'Значок', customColor: 'Цвет обложки', more: 'Дополнительно',
   chooseFile: 'Выбрать изображение', uploadHint: 'PNG, JPEG или WEBP · до 5 МБ',
   uploadTiming: 'Изображение загрузится при сохранении.', emptyLibrary: 'В библиотеке нет обложек.', artCredit: 'Создано с помощью ',
   artEngine: 'генератора изображений',
-  positionHelp: 'Перетащите для сдвига · ↑\u00a0↓',
+  positionHelp: 'Сдвиг изображения', up: 'Сдвинуть изображение вверх', down: 'Сдвинуть изображение вниз',
+  artColor: 'Цвет берётся из иллюстрации. Для обложек без цветного изображения задайте резервный цвет в режиме «Символ».',
+  savedArt: (name: string) => `Сохранённая обложка: ${name}`, savedFile: (name: string) => `Файл проекта: ${name}`,
+  pickedArt: (name: string) => `Выбранная обложка: ${name}`, pickedFile: (name: string) => `Выбранный файл: ${name}`,
+  ignoreFile: 'Отменить этот выбор', deckRemoved: 'Этой колоды больше нет. Закройте форму, чтобы вернуться в каталог.',
+  slotMissing: 'Выбранной позиции больше нет. Выберите новую позицию.',
+  created: 'Колода создана', coverPending: 'Загружаем обложку…', retryUpload: 'Повторить загрузку', finish: 'Завершить без загрузки',
+  coverMissing: 'Колода создана. Загрузка обложки не подтверждена.', editCoverMissing: 'Настройки колоды сохранены. Загрузка обложки не подтверждена.',
 });
 
 type DeckCoverTab = 'browse' | 'upload' | 'icon';
+type CoverSelection = { data: string; name: string; art?: DeckArt };
+
+function useSavedCoverArt(path: string | null, color: string | undefined, source: WorkspaceSnapshot['source']) {
+  const name = path?.split('/').pop();
+  const candidate = deckArt.find(art => name === art.id + '.webp') ?? deckArt.find(art => art.tone.toLowerCase() === color?.toLowerCase());
+  const url = path?.endsWith('.webp') && candidate ? attachmentFileUrl(source, path) : null;
+  const [match, setMatch] = useState<{ url: string; art: DeckArt } | null>(null);
+  useEffect(() => {
+    if (!url || !candidate) return;
+    // 2026-11-18: uploads get opaque filenames. A library name or tone narrows the search, but only matching bytes identify the picture.
+    const request = new AbortController();
+    async function bytes(src: string) {
+      const response = await fetch(src, { signal: request.signal });
+      if (!response.ok) throw new Error();
+      return new Uint8Array(await response.arrayBuffer());
+    }
+    void Promise.all([bytes(url), bytes(candidate.url)]).then(([file, art]) => {
+      if (!request.signal.aborted && file.length === art.length && file.every((byte, i) => byte === art[i])) setMatch({ url, art: candidate });
+    }).catch(() => {});
+    return () => request.abort();
+  }, [url, candidate]);
+  return match && match.url === url && match.art === candidate ? match.art : undefined;
+}
+
+function CoverLibrary({ selected, disabled, onPick }: { selected?: DeckArt; disabled: boolean; onPick: (art: DeckArt) => void }) {
+  const t = useText(text);
+  const settings = useText(deckSettingsText);
+  const [cursor, setCursor] = useState<string | null>(null);
+  if (!deckArt.length) return <EmptyState variant="quiet" message={settings.emptyLibrary} />;
+  return <div className="deck-art-library" role="group" aria-label={settings.pickCover} onKeyDown={event => {
+    if (disabled || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = buttons.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(' ').length;
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns, Home: 0, End: buttons.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault(); event.stopPropagation();
+    moveFocus(buttons[Math.max(0, Math.min(buttons.length - 1, next))]);
+  }}>
+    {deckArt.map(art => <button key={art.id} type="button" className="deck-art-option" aria-disabled={disabled || undefined}
+      tabIndex={!disabled && art.id === (cursor ?? selected?.id ?? deckArt[0].id) ? 0 : -1} onFocus={() => setCursor(art.id)}
+      onClick={() => { if (!disabled) onPick(art); }} aria-label={t.cover(art.title)} title={art.title} aria-pressed={selected === art}>
+      <DecodedImage className="deck-art-image" src={art.url} alt="" loading="lazy" /></button>)}
+  </div>;
+}
 
 export function DeckSettingsForm({ opener, creation, catalog, source, disabled, pending, error, onCancel, onSaved, onSubmit, onDirtyChange }: CatalogFormProps) {
   const t = useText(text);
+  const layer = useHeldLayer();
   const settings = useText(deckSettingsText);
   const deckKinds = useText(deckKindText);
   const original = catalog.decks.find(deck => deck.id === creation.deckId);
@@ -3332,8 +3853,7 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
   const [style, setStyle] = useState<DeckStyle>(original?.style ?? 'symbol');
   const [cover, setCover] = useState<string | null>(original?.cover ?? null);
   const [coverPosition, setCoverPosition] = useState(original?.coverPosition ?? 50);
-  const [imageData, setImageData] = useState<string | null>(null);
-  const [imageName, setImageName] = useState('');
+  const [image, setImage] = useState<CoverSelection | null>(null);
   const [imageError, setImageError] = useState<'imageType' | 'imageSize' | 'imageReadFailed' | 'artFailed' | ''>('');
   const [reading, setReading] = useState(false);
   const [loadingArt, setLoadingArt] = useState(false);
@@ -3343,31 +3863,58 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
   // New Deck names the deck up front: a cover picked before creation uploads to it right after (2026-11-06).
   const [newDeckId] = useState(() => crypto.randomUUID());
   const [showColor, setShowColor] = useState(false);
-  const [notice, setNotice] = useState<'changeUnconfirmed' | 'saveFailed' | 'coverSaveFailed' | ''>('');
-  const [chosenMoveSpaceId, setMoveSpaceId] = useState(initialSpaceId);
-  const moveSpaceId = catalog.spaces.some(space => space.id === chosenMoveSpaceId) ? chosenMoveSpaceId : initialSpaceId;
-  const [beforeDeckId, setBeforeDeckId] = useState('');
+  const [notice, setNotice] = useState<'changeUnconfirmed' | 'saveFailed' | ''>('');
+  const [awaitingCover, setAwaitingCover] = useState(false);
+  const currentSlot = useMemo(() => original ? deckDestination(deckLayoutOf(catalog.spaces, catalog.decks), original.id) : null, [catalog.spaces, catalog.decks, original]);
+  const [chosenSlot, setChosenSlot] = useState<DeckDestination | null>(null);
+  const slot = chosenSlot ?? currentSlot;
+  const moveSpaceId = slot?.spaceId ?? initialSpaceId;
+  const beforeDeckId = slot?.beforeDeckId ?? null;
+  const siblings = catalog.decks.filter(deck => deck.spaceId === moveSpaceId && deck.id !== original?.id);
+  const spaceMissing = Boolean(chosenSlot && !catalog.spaces.some(space => space.id === moveSpaceId));
+  const neighborMissing = beforeDeckId !== null && !siblings.some(deck => deck.id === beforeDeckId);
+  const slotMissing = spaceMissing || neighborMissing;
+  const moveChanged = Boolean(chosenSlot && (moveSpaceId !== currentSlot?.spaceId || beforeDeckId !== currentSlot?.beforeDeckId));
   const reader = useRef<FileReader | null>(null);
   const artRequest = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Position artwork by dragging the preview vertically or using arrow keys while focused.
-  const coverDrag = useRef<{ y: number; position: number; height: number } | null>(null);
+  const coverDrag = useRef<{ pointer: number; y: number; position: number; height: number } | null>(null);
   function moveCover(next: number) { editedFields.current.add('coverPosition'); setCoverPosition(Math.round(Math.min(100, Math.max(0, next)))); }
+  function cancelCoverDrag({ pointerId }: { pointerId: number }) {
+    const drag = coverDrag.current;
+    if (drag?.pointer === pointerId) { coverDrag.current = null; moveCover(drag.position); }
+  }
   const busy = useRef(false);
-  const formError = imageError ? t[imageError] : error ?? '';
-  const formNotice = formError || (notice ? t[notice] : '');
-  const unavailable = disabled || saving || reading || loadingArt;
+  const staleDeck = Boolean(creation.editing && !original);
+  let formNotice = notice ? error || t[notice] : '';
+  if (awaitingCover) formNotice = original ? settings.editCoverMissing : settings.coverMissing;
+  if (awaitingCover && saving) formNotice = settings.coverPending;
+  if (!awaitingCover && slotMissing) formNotice = settings.slotMissing;
+  if (staleDeck) formNotice = settings.deckRemoved;
+  const unavailable = disabled || saving || reading || loadingArt || awaitingCover || staleDeck;
   const closeDisabled = pending || saving || reading || loadingArt;
-  const canMoveCover = !unavailable && style === 'artwork' && Boolean(cover || imageData);
-  const previewImage = imageData || (cover ? attachmentFileUrl(source, cover) : null);
+  const artwork = style === 'artwork' && Boolean(cover || image);
+  const canMoveCover = !unavailable && artwork;
+  const previewImage = image?.data ?? (cover ? attachmentFileUrl(source, cover) : null);
+  const savedArt = useSavedCoverArt(image ? null : cover, original?.color, source);
+  const selectedArt = image ? image.art : savedArt;
+  let coverSource = '';
+  if (image) coverSource = image.art ? settings.pickedArt(image.art.title) : settings.pickedFile(image.name);
+  else if (cover) coverSource = savedArt ? settings.savedArt(savedArt.title) : settings.savedFile(cover.split('/').pop()!);
   const previewDeck: CatalogDeck = { id: original?.id ?? newDeckId, title, description, spaceId, kind, icon, color, style, cover, coverPosition };
   const previewCounts = original ? countDeckCards(catalog.cards.filter(card => card.deckId === original.id && !card.archived && !card.deleted)) : emptyDeckCounts;
   const metadataChanged = Boolean(original && (title !== original.title || description !== original.description || icon !== original.icon || color !== original.color || style !== (original.style ?? 'symbol') || cover !== (original.cover ?? null) || coverPosition !== (original.coverPosition ?? 50)));
   const inboxChanged = Boolean(original && editedFields.current.has('inbox') && inbox !== (catalog.inboxDeckId === original.id));
   const dirty = original
-    ? metadataChanged || inboxChanged || imageData !== null || moveSpaceId !== initialSpaceId || beforeDeckId !== ''
-    : Boolean(title || description) || imageData !== null || spaceId !== initialSpaceId || kind !== defaultDeckKind(initialSpace?.kind ?? 'custom')
+    ? metadataChanged || inboxChanged || image !== null || moveChanged
+    : Boolean(title || description) || image !== null || spaceId !== initialSpaceId || kind !== defaultDeckKind(initialSpace?.kind ?? 'custom')
       || icon !== (initialSpace?.icon ?? 'layers') || color !== '#878787' || style !== 'symbol';
+  function finishWithoutUpload() {
+    if (error) void catalogStore(source).refresh();
+    onSaved();
+  }
+  const dismiss = useFormDismiss(dirty, closeDisabled, awaitingCover ? finishWithoutUpload : onCancel);
   useEffect(() => {
     onDirtyChange(dirty || saving || reading || loadingArt);
     return () => onDirtyChange(false);
@@ -3387,7 +3934,7 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
   }, [original]);
   useEffect(() => { if (!editedFields.current.has('inbox')) setInbox(Boolean(original && catalog.inboxDeckId === original.id)); }, [catalog.inboxDeckId, original?.id]);
 
-  function selectImage(file: File | undefined) {
+  function selectImage(file: File | undefined, art?: DeckArt) {
     if (!file) return;
     reader.current?.abort();
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setImageError('imageType'); setReading(false); return; }
@@ -3398,7 +3945,8 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
     nextReader.onload = () => {
       if (reader.current !== nextReader) return;
       editedFields.current.add('style');
-      setImageData(String(nextReader.result)); setImageName(file.name); setStyle('artwork'); setReading(false);
+      setImage({ data: String(nextReader.result), name: file.name, art }); setStyle('artwork'); setReading(false);
+      if (art) { editedFields.current.add('color'); setColor(art.tone.toLowerCase()); }
     };
     nextReader.onerror = () => { if (reader.current === nextReader) { setImageError('imageReadFailed'); setReading(false); } };
     nextReader.readAsDataURL(file);
@@ -3415,59 +3963,66 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
       if (!response.ok) throw new Error('Cover unavailable');
       const blob = await response.blob();
       if (active.signal.aborted) return;
-      editedFields.current.add('color'); setColor(art.tone.toLowerCase());
-      selectImage(new File([blob], art.id + '.webp', { type: 'image/webp' }));
+      selectImage(new File([blob], art.id + '.webp', { type: 'image/webp' }), art);
     } catch { if (!active.signal.aborted) setImageError('artFailed'); }
     finally { if (artRequest.current === active) setLoadingArt(false); }
+  }
+  function clearImageError() {
+    setImageError('');
+    if (fileInput.current) fileInput.current.value = '';
   }
   function removeImage() {
     editedFields.current.add('cover');
     reader.current?.abort(); reader.current = null;
-    setImageData(null); setImageName(''); setImageError(''); setCover(null); setReading(false);
-    if (fileInput.current) fileInput.current.value = '';
+    setImage(null); setCover(null); setReading(false); clearImageError();
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (unavailable || busy.current || !title.trim() || imageError || (!original && !spaceId)) return;
+    if (submitDisabled || busy.current || dismiss.confirmation) return;
     busy.current = true; setSaving(true); setNotice('');
     try {
-      if (!original) {
-        // The deck starts as a symbol; the cover upload switches it to artwork, so a failed upload leaves a clean deck.
-        const pendingCover = imageData && style === 'artwork' ? imageData : null;
-        if (!await onSubmit({ action: 'create-deck', deckId: newDeckId, title: title.trim(), spaceId, kind, icon, color, description: description.trim(), style: pendingCover ? 'symbol' : style, coverPosition })) { setNotice('changeUnconfirmed'); return; }
-        if (pendingCover && !await onSubmit({ action: 'upload-cover', deckId: newDeckId, dataUrl: pendingCover })) { setNotice('coverSaveFailed'); return; }
-        onSaved();
-        return;
+      const upload = style === 'artwork' ? image : null;
+      if (!awaitingCover) {
+        const metadata = { title: title.trim(), icon, color, description: description.trim(), style, coverPosition };
+        const action: CatalogAction = original ? { action: 'update-deck', deckId: original.id, ...metadata, cover }
+          : { action: 'create-deck', deckId: newDeckId, spaceId, kind, ...metadata, style: upload ? 'symbol' : style };
+        if (!await onSubmit(action)) { setNotice('changeUnconfirmed'); return; }
+        if (original && inboxChanged && !await onSubmit({ action: 'set-inbox-deck', deckId: inbox ? original.id : null })) { setNotice('changeUnconfirmed'); return; }
+        if (original && moveChanged && !await onSubmit({ action: 'move-deck', deckId: original.id, spaceId: moveSpaceId, beforeDeckId })) { setNotice('changeUnconfirmed'); return; }
       }
-      // Save metadata before upload: a later update must never restore the old cover path (2026-11-03).
-      if (!await onSubmit({ action: 'update-deck', deckId: original.id, title: title.trim(), icon, color, description: description.trim(), style, cover, coverPosition })) { setNotice('changeUnconfirmed'); return; }
-      if (imageData && style === 'artwork' && !await onSubmit({ action: 'upload-cover', deckId: original.id, dataUrl: imageData })) {
-        setNotice('coverSaveFailed');
-        return;
+      if (upload) {
+        // 2026-11-18: once the deck settings are confirmed, retry only the upload; replaying metadata can restore an old cover.
+        setAwaitingCover(true);
+        if (!await onSubmit({ action: 'upload-cover', deckId: original?.id ?? newDeckId, dataUrl: upload.data })) return;
       }
-      if (inboxChanged && !await onSubmit({ action: 'set-inbox-deck', deckId: inbox ? original.id : null })) { setNotice('changeUnconfirmed'); return; }
-      if ((moveSpaceId !== initialSpaceId || beforeDeckId !== '') && !await onSubmit({ action: 'move-deck', deckId: original.id, spaceId: moveSpaceId, beforeDeckId: beforeDeckId || null })) { setNotice('changeUnconfirmed'); return; }
       onSaved();
     } catch { setNotice('saveFailed'); }
     finally { busy.current = false; setSaving(false); }
   }
-  return <Dialog.Root open onOpenChange={open => { if (!open && !closeDisabled) onCancel(); }}>
+  const heading = creation.editing ? settings.editDeck : t.newDeck;
+  let submitLabel = creation.editing ? t.save : t.create;
+  if (awaitingCover) submitLabel = saving ? settings.coverPending : settings.retryUpload;
+  const submitDisabled = disabled || closeDisabled || staleDeck || (!awaitingCover && (slotMissing || !title.trim() || !spaceId || Boolean(imageError)));
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open) dismiss.requestClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="deck-settings-overlay" />
-      <Dialog.Content className="deck-settings-dialog dialog-panel" aria-describedby={undefined}
+      <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="deck-settings-dialog dialog-panel" aria-describedby={undefined}
         onPointerDownOutside={event => event.preventDefault()}
-        onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); if (!unavailable && !dirty) onCancel(); }}
+        onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); dismiss.escape(); }}
         onCloseAutoFocus={event => { event.preventDefault(); if (opener.current?.isConnected) moveFocus(opener.current, { preventScroll: true }); }}>
         <form className="deck-settings-form" onSubmit={event => void submit(event)} aria-busy={closeDisabled}>
-          <header className="deck-settings-modal-heading dialog-head">
-            <Dialog.Title className="dialog-title">{original ? settings.editDeck : t.newDeck}</Dialog.Title>
-            <Button type="button" size="icon" variant="ghost" disabled={closeDisabled} aria-label={t.closeForm} onClick={onCancel}><X size={20} /></Button>
-          </header>
+          <DialogHeader className="deck-settings-modal-heading" title={awaitingCover && !creation.editing ? settings.created : heading}>
+            <DialogCloseButton iconSize={20} disabled={closeDisabled} aria-label={t.closeForm} onClick={dismiss.requestClose} />
+          </DialogHeader>
           <div className="deck-settings-layout">
             <div className="deck-settings-main">
               <div className="deck-settings-fields dialog-body">
                 <fieldset disabled={unavailable}>
                   <label className="deck-settings-modal-name catalog-field"><span className="deck-settings-label">{settings.deckName}</span><input className="control-field" value={title} onChange={event => { editedFields.current.add('title'); setTitle(event.target.value); }} maxLength={120} required autoFocus /></label>
+                  {!original && <>
+                    <label className="catalog-field"><span className="deck-settings-label">{t.space}</span><select className="control-field" value={spaceId} onChange={event => { const selected = catalog.spaces.find(space => space.id === event.target.value); setSpaceId(event.target.value); setKind(defaultDeckKind(selected?.kind ?? 'custom')); }} required>{catalog.spaces.map(space => <option key={space.id} value={space.id}>{space.title}</option>)}</select></label>
+                    <label className="catalog-field"><span className="deck-settings-label">{t.deckType}</span><select className="control-field" value={kind} onChange={event => setKind(event.target.value as DeckKind)}>{Object.entries(deckKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                  </>}
                   <div className="deck-settings-cover">
                     <span className="deck-settings-label">{settings.coverImage}</span>
                     <div className={`deck-settings-preview catalog-deck-cover catalog-cover-${style}` + (canMoveCover ? ' is-cover-draggable' : '')}
@@ -3475,9 +4030,10 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
                       role={canMoveCover ? 'slider' : 'img'} aria-label={canMoveCover ? t.imagePosition : t.preview}
                       tabIndex={canMoveCover ? 0 : undefined} aria-valuemin={canMoveCover ? 0 : undefined} aria-valuemax={canMoveCover ? 100 : undefined}
                       aria-valuenow={canMoveCover ? coverPosition : undefined} aria-orientation={canMoveCover ? 'vertical' : undefined} title={canMoveCover ? t.dragImage : undefined}
-                      onPointerDown={canMoveCover ? event => { if (event.button !== 0) return; moveFocus(event.currentTarget); coverDrag.current = { y: event.clientY, position: coverPosition, height: event.currentTarget.getBoundingClientRect().height || 1 }; event.currentTarget.setPointerCapture(event.pointerId); } : undefined}
-                      onPointerMove={canMoveCover ? event => { const drag = coverDrag.current; if (drag) moveCover(drag.position - (event.clientY - drag.y) / drag.height * 100); } : undefined}
-                      onPointerUp={() => { coverDrag.current = null; }} onPointerCancel={() => { coverDrag.current = null; }} onLostPointerCapture={() => { coverDrag.current = null; }}
+                      onPointerDown={canMoveCover ? event => { if (event.button !== 0 || coverDrag.current) return; moveFocus(event.currentTarget); coverDrag.current = { pointer: event.pointerId, y: event.clientY, position: coverPosition, height: event.currentTarget.getBoundingClientRect().height || 1 }; event.currentTarget.setPointerCapture(event.pointerId); } : undefined}
+                      onPointerMove={canMoveCover ? event => { const drag = coverDrag.current; if (drag?.pointer === event.pointerId) moveCover(drag.position - (event.clientY - drag.y) / drag.height * 100); } : undefined}
+                      onPointerUp={event => { if (coverDrag.current?.pointer === event.pointerId) coverDrag.current = null; }}
+                      onPointerCancel={cancelCoverDrag} onLostPointerCapture={cancelCoverDrag}
                       onKeyDown={canMoveCover ? event => {
                         const step = event.shiftKey ? 10 : 2;
                         if (event.key === 'ArrowUp') { event.preventDefault(); moveCover(coverPosition + step); }
@@ -3487,29 +4043,32 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
                       } : undefined}>
                       <CoverFace deck={previewDeck} counts={previewCounts} source={source} imageUrl={previewImage} inbox={inbox} />
                     </div>
-                    {canMoveCover && <span className="deck-settings-position-help">{settings.positionHelp}</span>}
+                    {artwork && <div className="deck-settings-position-help">
+                      <span>{coverSource}</span>
+                      <span>{settings.positionHelp} · <span className="page-number">{coverPosition}%</span></span>
+                      <div className="deck-settings-nudge">
+                        <Button type="button" size="icon" variant="outline" aria-label={settings.up} title={settings.up} disabled={unavailable || coverPosition === 100} onClick={() => moveCover(coverPosition + 1)}><ArrowUp size={16} /></Button>
+                        <Button type="button" size="icon" variant="outline" aria-label={settings.down} title={settings.down} disabled={unavailable || coverPosition === 0} onClick={() => moveCover(coverPosition - 1)}><ArrowDown size={16} /></Button>
+                      </div>
+                    </div>}
                   </div>
-                  <div className="deck-settings-color">
+                  {artwork ? <p className="deck-settings-color-note">{settings.artColor}</p> : <div className="deck-settings-color">
                     <label className="deck-settings-color-toggle"><input type="checkbox" role="switch" checked={showColor} aria-expanded={showColor} aria-controls="deck-settings-color-picker" onChange={event => setShowColor(event.target.checked)} /><span>{settings.customColor}</span></label>
                     {showColor && <label id="deck-settings-color-picker" className="deck-settings-color-picker"><span className="visually-hidden">{t.color}</span><input className="control-field" type="color" value={color} onChange={event => { editedFields.current.add('color'); setColor(event.target.value); }} /><span className="page-number">{color.toUpperCase()}</span></label>}
-                  </div>
+                  </div>}
                   {/* 2026-11-08: Inbox sits in the main form — it is the deck's role, not an extra. Decks without Tasks cannot take it. */}
                   {original && <label className="deck-settings-inbox"><input type="checkbox" checked={inbox} disabled={!deckCanBeInbox(original.kind)} onChange={event => { editedFields.current.add('inbox'); setInbox(event.target.checked); }} /><Inbox size={15} /><strong>{t.inboxDeck}</strong><span>{deckCanBeInbox(original.kind) ? t.inboxHelp : t.inboxTasksOnly}</span></label>}
                 </fieldset>
                 <details className="deck-settings-more" open={!original || undefined}>
                   <summary>{settings.more}</summary>
                   <fieldset disabled={unavailable}>
-                    {!original && <>
-                      <label className="catalog-field"><span className="deck-settings-label">{t.space}</span><select className="control-field" value={spaceId} onChange={event => { const selected = catalog.spaces.find(space => space.id === event.target.value); setSpaceId(event.target.value); setKind(defaultDeckKind(selected?.kind ?? 'custom')); }} required>{catalog.spaces.map(space => <option key={space.id} value={space.id}>{space.title}</option>)}</select></label>
-                      <label className="catalog-field"><span className="deck-settings-label">{t.deckType}</span><select className="control-field" value={kind} onChange={event => setKind(event.target.value as DeckKind)}>{Object.entries(deckKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-                    </>}
                     <label className="catalog-field"><span className="deck-settings-label">{t.description}</span><textarea className="control-field" value={description} onChange={event => { editedFields.current.add('description'); setDescription(event.target.value); }} rows={2} maxLength={2000} /></label>
                   </fieldset>
                   {original && <details className="deck-move-settings">
                     <summary>{t.moveDeck}</summary>
                     <fieldset disabled={unavailable}>
-                      <label className="catalog-field"><span className="deck-settings-label">{t.space}</span><select className="control-field" value={moveSpaceId} onChange={event => { setMoveSpaceId(event.target.value); setBeforeDeckId(''); }}>{catalog.spaces.map(space => <option key={space.id} value={space.id}>{space.title}</option>)}</select></label>
-                      <label className="catalog-field"><span className="deck-settings-label">{t.position}</span><select className="control-field" value={beforeDeckId} onChange={event => setBeforeDeckId(event.target.value)}><option value="">{t.atEnd}</option>{catalog.decks.filter(deck => deck.spaceId === moveSpaceId && deck.id !== original.id).map(deck => <option key={deck.id} value={deck.id}>{t.beforeDeck(deck.title)}</option>)}</select></label>
+                      <label className="catalog-field"><span className="deck-settings-label">{t.space}</span><select className="control-field" value={moveSpaceId} aria-invalid={spaceMissing || undefined} onChange={event => setChosenSlot({ spaceId: event.target.value, beforeDeckId: null })}>{spaceMissing && <option value={moveSpaceId} disabled>{t.spaceRemoved}</option>}{catalog.spaces.map(space => <option key={space.id} value={space.id}>{space.title}</option>)}</select></label>
+                      <label className="catalog-field"><span className="deck-settings-label">{t.position}</span><select className="control-field" value={beforeDeckId ?? ''} aria-invalid={neighborMissing || undefined} disabled={spaceMissing} onChange={event => setChosenSlot({ spaceId: moveSpaceId, beforeDeckId: event.target.value || null })}>{neighborMissing && <option value={beforeDeckId!} disabled>{settings.slotMissing}</option>}<option value="">{t.atEnd}</option>{siblings.map(deck => <option key={deck.id} value={deck.id}>{t.beforeDeck(deck.title)}</option>)}</select></label>
                     </fieldset>
                   </details>}
                 </details>
@@ -3519,41 +4078,46 @@ export function DeckSettingsForm({ opener, creation, catalog, source, disabled, 
               <div className="deck-settings-picker-heading panel-head">
                 <h3 className="panel-title">{settings.pickCover}</h3>
                 <div className="control-segmented" role="tablist" aria-label={settings.pickCover} onKeyDown={navigateTabs}>
-                  {(['browse', 'upload', 'icon'] as const).map(tab => <button key={tab} type="button" role="tab" id={`deck-cover-tab-${tab}`} aria-controls={`deck-cover-panel-${tab}`} aria-selected={coverTab === tab} tabIndex={coverTab === tab ? 0 : -1} disabled={unavailable} onClick={() => setCoverTab(tab)}>{settings[tab]}</button>)}
+                  {(['browse', 'upload', 'icon'] as const).map(tab => <button key={tab} type="button" role="tab" id={`deck-cover-tab-${tab}`} aria-controls={`deck-cover-panel-${tab}`} aria-selected={coverTab === tab} tabIndex={coverTab === tab ? 0 : -1} disabled={unavailable} onClick={() => { setCoverTab(tab); if (tab === 'icon' && style !== 'artwork') clearImageError(); }}>{settings[tab]}</button>)}
                 </div>
               </div>
               <div className="deck-settings-picker-content">
-                <div role="tabpanel" id="deck-cover-panel-browse" aria-labelledby="deck-cover-tab-browse" hidden={coverTab !== 'browse'} tabIndex={0}>
-                  {deckArt.length > 0 ? <div className="deck-art-library">{deckArt.map(art => <button key={art.id} type="button" className="deck-art-option" disabled={unavailable} onClick={() => void pickArt(art)} aria-label={t.cover(art.title)} title={art.title} aria-pressed={imageName === art.id + '.webp'}><DecodedImage className="deck-art-image" src={art.url} alt="" loading="lazy" /></button>)}</div> : <p className="catalog-form-help">{settings.emptyLibrary}</p>}
+                <div role="tabpanel" id="deck-cover-panel-browse" aria-labelledby="deck-cover-tab-browse" hidden={coverTab !== 'browse'}>
+                  <CoverLibrary selected={artwork ? selectedArt : undefined} disabled={unavailable} onPick={art => void pickArt(art)} />
                 </div>
                 <div role="tabpanel" id="deck-cover-panel-upload" aria-labelledby="deck-cover-tab-upload" hidden={coverTab !== 'upload'} tabIndex={0}>
                   <fieldset disabled={unavailable} className="deck-settings-upload">
-                    <input ref={fileInput} id="deck-cover-file" type="file" className="visually-hidden" tabIndex={-1} aria-label={t.customImage} accept="image/png,image/jpeg,image/webp" onChange={event => selectImage(event.target.files?.[0])} />
+                    <input ref={fileInput} id="deck-cover-file" type="file" className="visually-hidden" tabIndex={-1} aria-label={t.customImage} aria-describedby={imageError ? 'deck-cover-error' : undefined} aria-invalid={Boolean(imageError) || undefined} accept="image/png,image/jpeg,image/webp" onChange={event => selectImage(event.target.files?.[0])} />
                     <Image size={32} aria-hidden="true" />
-                    <Button type="button" variant="outline" onClick={() => fileInput.current?.click()}>{settings.chooseFile}</Button>
-                    <p>{settings.uploadHint}</p><p>{settings.uploadTiming}</p>
-                    {imageName && <span className="deck-settings-file-name">{imageName}</span>}
+                    <Button type="button" variant="outline" aria-describedby={imageError ? 'deck-cover-error' : undefined} onClick={() => fileInput.current?.click()}>{settings.chooseFile}</Button>
+                    {!awaitingCover && <><p>{settings.uploadHint}</p><p>{settings.uploadTiming}</p></>}
+                    {coverSource && <span className="deck-settings-file-name">{coverSource}</span>}
                   </fieldset>
                 </div>
                 <div role="tabpanel" id="deck-cover-panel-icon" aria-labelledby="deck-cover-tab-icon" hidden={coverTab !== 'icon'} tabIndex={0}>
                   <fieldset disabled={unavailable}>
-                    <label className="catalog-field"><span className="deck-settings-label">{t.appearance}</span><select className="control-field" value={style} onChange={event => { editedFields.current.add('style'); setStyle(event.target.value as DeckStyle); }}><option value="symbol">{t.labelSymbol}</option><option value="artwork">{t.labelArtwork}</option><option value="minimal">{t.labelMinimal}</option></select></label>
+                    <label className="catalog-field"><span className="deck-settings-label">{t.appearance}</span><select className="control-field" value={style} onChange={event => { editedFields.current.add('style'); setStyle(event.target.value as DeckStyle); if (event.target.value !== 'artwork') clearImageError(); }}><option value="symbol">{t.labelSymbol}</option><option value="artwork">{t.labelArtwork}</option><option value="minimal">{t.labelMinimal}</option></select></label>
                     <label className="catalog-field"><span className="deck-settings-label">{t.icon}</span><select className="control-field" value={icon} onChange={event => { editedFields.current.add('icon'); setIcon(event.target.value); }}>{Object.entries(deckIconNames()).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                   </fieldset>
                 </div>
               </div>
+              {imageError && <div className="deck-cover-error"><p id="deck-cover-error" role="alert">{t[imageError]}</p>
+                <Button type="button" size="sm" variant="outline" disabled={unavailable} onClick={clearImageError}>{settings.ignoreFile}</Button></div>}
               <div className="deck-settings-picker-footer">
-                {original && (cover || imageData || imageError) && <Button className="deck-settings-remove" type="button" size="sm" variant="ghost" disabled={unavailable} onClick={removeImage}>{t.removeImage}</Button>}
+                {(cover || image) && <Button className="deck-settings-remove" type="button" size="sm" variant="ghost" disabled={unavailable} onClick={removeImage}>{t.removeImage}</Button>}
                 {coverTab === 'browse' && deckArt.length > 0 && <p className="deck-art-credit"><Sparkles size={16} aria-hidden="true" /><span>{settings.artCredit}<strong>{settings.artEngine}</strong></span></p>}
               </div>
             </section>
           </div>
           <footer className="deck-settings-modal-actions dialog-foot">
-            {formNotice && <p className={formError ? 'inline-error' : 'catalog-notice'} role={formError ? 'alert' : 'status'}>{formNotice}</p>}
-            <div><Button type="button" variant="ghost" disabled={closeDisabled} onClick={onCancel}>{t.cancel}</Button><Button className="action-mint" type="submit" disabled={unavailable || !title.trim() || !spaceId || Boolean(imageError)}>{closeDisabled && <LoaderCircle size={14} className="spin" />}{original ? t.save : t.create}</Button></div>
+            {formNotice && <p className={saving ? 'catalog-notice' : 'inline-error'} role={saving ? 'status' : 'alert'}>{formNotice}</p>}
+            {dismiss.confirmation || <div>
+              <Button type="button" variant="ghost" disabled={closeDisabled} onClick={awaitingCover ? finishWithoutUpload : dismiss.requestClose}>{awaitingCover ? settings.finish : t.cancel}</Button>
+              <Button className="action-mint" type="submit" disabled={submitDisabled}>{closeDisabled && <LoaderCircle size={14} className="spin" />}{submitLabel}</Button>
+            </div>}
           </footer>
         </form>
-      </Dialog.Content>
+      </Dialog.Content></HeldWhileClosing>
     </Dialog.Portal>
   </Dialog.Root>;
 }

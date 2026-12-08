@@ -2,7 +2,7 @@ import { moveFocus } from '../focus.ts';
 // Global card search opens with "/" from anywhere.
 // The query language itself (words, tags, owners, deck:/kind:/state:, property and content filters, $ID / gd: / gc:
 // navigation) lives in search-query.ts; active filters show as removable pills below the search bar.
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ArrowRight, Search, X } from 'lucide-react';
 import type { CatalogCard, CatalogDeck, CatalogMember } from '../../src/catalog-contracts.ts';
 import type { ProjectTag } from '../../src/project-tags.ts';
@@ -10,7 +10,8 @@ import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { useCatalog } from '../useCatalog.ts';
 import { currentMember, onMemberChange, storedMemberId } from '../current-member.ts';
 import { matchShortcut, shortcutTargetBlocked } from '../keyboard-shortcuts.ts';
-import { RESULT_LIMIT, runSearch, parseSearch, toggleTagOr, withoutToken, suggestTagFilters, completeTagFilter, matchedTagsFirst, searchTagNames, type FilterToken, type NavigationTarget, type TagFilterSuggestion } from '../search-query.ts';
+import { ReservedText } from '../ReservedText.tsx';
+import { RESULT_LIMIT, runSearch, parseSearch, toggleTagOr, withoutToken, suggestTagFilters, completeTagFilter, matchedTagsFirst, searchExcerpt, searchTagNames, searchWords, type FilterToken, type NavigationTarget, type TagFilterSuggestion } from '../search-query.ts';
 import { cardIcons } from './CatalogCardTile.tsx';
 import { memberForOwner, ownerProgressLabel } from './CardOwnerAvatar.tsx';
 import { CardTags, TagBadge } from './CardTags.tsx';
@@ -26,12 +27,28 @@ import { LoadingState } from './LoadingState.tsx';
 import { ErrorState } from './ErrorState.tsx';
 import { Button } from './ui/button.tsx';
 import { Keys } from './Keys.tsx';
+import { useHeldWhileClosing } from './ui/held-while-closing.tsx';
+import { usePanelExit } from '../usePanelExit.ts';
 import '../global-search.css';
 
 const text = defineText({
-  syntaxHint: 'words · #tag (#a|#b — OR) · @owner · @none · !exclude · deck:Deck · kind:hero|task|doc · state:done|archived|deleted · '
-    + 'effort:3+|3- · priority:high|medium|low · run:current|future|past|none · milestone:Title|none · hand:in|not · due:today|soon|any · '
-    + 't:title · sub:card · $ID · gd:Deck · gc:Card · Q — my cards',
+  syntaxButton: 'Syntax',
+  tagExample: 'Tag; use #a|#b to match either tag',
+  ownerExample: 'Owner; @none finds unassigned cards',
+  deckExample: 'Deck name or its beginning',
+  stateExample: 'Cards in progress',
+  advancedSyntax: 'More operators',
+  syntaxTypes: 'Type and state',
+  syntaxProperties: 'Card properties',
+  syntaxText: 'Title, parent card, or exclusion',
+  syntaxNavigation: 'Open a card or deck; Q finds your cards',
+  // 2026-11-29: operators are data and stay as typed; the values after them are examples in the reader's language.
+  milestoneExample: 'milestone:Title|none',
+  titleExample: 't:title',
+  parentExample: 'sub:card',
+  excludeExample: '!exclude',
+  openDeckExample: 'gd:Deck',
+  openCardExample: 'gc:Card',
   searchCards: 'Search cards',
   searchPlaceholder: 'Search cards…',
   loading: 'Loading cards…',
@@ -45,6 +62,12 @@ const text = defineText({
   syntax: 'Search syntax',
   close: 'Close search',
   noCards: 'The project has no cards yet.',
+  noMatches: 'No matching cards.',
+  resultCount: (count: string) => `Search results: ${count}.`,
+  suggestionCount: (count: string) => `Tag suggestions: ${count}.`,
+  invalidFilter: (raw: string) => `Unknown filter value: ${raw}.`,
+  tryValues: (examples: string) => `Try ${examples} or remove this filter.`,
+  tapAgain: 'Tap again to open',
   found: (total: number, limit: number) => `Found ${total.toLocaleString(locale())} — showing the first ${limit.toLocaleString(locale())}.`,
   goTo: (title: string) => `Go to: ${title}`,
   goToLabel: 'Go to:',
@@ -53,10 +76,24 @@ const text = defineText({
   tagSuggestions: 'Tag suggestions',
   applyTag: (name: string) => `Filter by tag: ${name}`,
   tagCards: (count: number) => `Cards: ${count.toLocaleString(locale())}`,
+  moreTags: (count: string) => `Other tags: ${count}`,
 }, {
-  syntaxHint: 'слова · #тег (#a|#b — ИЛИ) · @исполнитель · @none · !исключить · deck:Колода · kind:hero|task|doc · state:done|archived|deleted · '
-    + 'effort:3+|3- · priority:high|medium|low · run:current|future|past|none · milestone:Название|none · hand:in|not · due:today|soon|any · '
-    + 't:заголовок · sub:карточка · $ID · gd:Колода · gc:Карточка · Q — мои карточки',
+  syntaxButton: 'Синтаксис',
+  tagExample: 'Тег; #a|#b найдёт карточки с любым из тегов',
+  ownerExample: 'Исполнитель; @none найдёт карточки без исполнителя',
+  deckExample: 'Название колоды или его начало',
+  stateExample: 'Карточки в работе',
+  advancedSyntax: 'Другие операторы',
+  syntaxTypes: 'Тип и состояние',
+  syntaxProperties: 'Свойства карточки',
+  syntaxText: 'Заголовок, родительская карточка или исключение',
+  syntaxNavigation: 'Переход к карточке или колоде; Q — поиск ваших карточек',
+  milestoneExample: 'milestone:Название|none',
+  titleExample: 't:заголовок',
+  parentExample: 'sub:карточка',
+  excludeExample: '!исключить',
+  openDeckExample: 'gd:Колода',
+  openCardExample: 'gc:Карточка',
   searchCards: 'Поиск карточек',
   searchPlaceholder: 'Поиск карточек…',
   loading: 'Загружаем карточки…',
@@ -70,6 +107,12 @@ const text = defineText({
   syntax: 'Синтаксис поиска',
   close: 'Закрыть поиск',
   noCards: 'В проекте пока нет карточек.',
+  noMatches: 'Нет подходящих карточек.',
+  resultCount: (count: string) => `Результатов поиска: ${count}.`,
+  suggestionCount: (count: string) => `Подсказок по тегам: ${count}.`,
+  invalidFilter: (raw: string) => `Неизвестное значение фильтра: ${raw}.`,
+  tryValues: (examples: string) => `Попробуйте ${examples} или снимите этот фильтр.`,
+  tapAgain: 'Коснитесь ещё раз, чтобы открыть',
   found: (total: number, limit: number) => `Найдено ${total.toLocaleString(locale())} — показаны первые ${limit.toLocaleString(locale())}.`,
   goTo: (title: string) => `Перейти: ${title}`,
   goToLabel: 'Перейти:',
@@ -78,7 +121,29 @@ const text = defineText({
   tagSuggestions: 'Подсказки тегов',
   applyTag: (name: string) => `Фильтр по тегу: ${name}`,
   tagCards: (count: number) => `Карточек: ${count.toLocaleString(locale())}`,
+  moreTags: (count: string) => `Другие теги: ${count}`,
 });
+
+function SearchSyntax() {
+  const t = useText(text);
+  return <section id="global-search-syntax" className="global-search-syntax" aria-label={t.syntax}>
+    <dl>
+      <div><dt><code>#production</code></dt><dd>{t.tagExample}</dd></div>
+      <div><dt><code>@maya</code></dt><dd>{t.ownerExample}</dd></div>
+      <div><dt><code>deck:production</code></dt><dd>{t.deckExample}</dd></div>
+      <div><dt><code>state:started</code></dt><dd>{t.stateExample}</dd></div>
+    </dl>
+    <details>
+      <summary>{t.advancedSyntax}</summary>
+      <dl>
+        <div><dt>{t.syntaxTypes}</dt><dd><code>kind:hero|task|doc</code> · <code>state:done|archived|deleted</code></dd></div>
+        <div><dt>{t.syntaxProperties}</dt><dd><code>effort:3+|3-</code> · <code>priority:high|medium|low</code> · <code>run:current|future|past|none</code> · <code>{t.milestoneExample}</code> · <code>hand:in|not</code> · <code>due:today|soon|any</code></dd></div>
+        <div><dt>{t.syntaxText}</dt><dd><code>{t.titleExample}</code> · <code>{t.parentExample}</code> · <code>{t.excludeExample}</code></dd></div>
+        <div><dt>{t.syntaxNavigation}</dt><dd><code>$ID</code> · <code>{t.openDeckExample}</code> · <code>{t.openCardExample}</code></dd></div>
+      </dl>
+    </details>
+  </section>;
+}
 
 type GoToTarget = Exclude<NavigationTarget, { kind: 'ambiguous' }>;
 
@@ -107,7 +172,7 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
   onOpenDeck: (id: string) => void;
   disabled?: boolean;
 }) {
-  const { catalog, error, refresh } = useCatalog(snapshot, refreshKey);
+  const { catalog, error, refresh } = useCatalog(snapshot, refreshKey, 'read');
   const t = useText(text);
   const lang = useLang();
   const [value, setValueState] = useState('');
@@ -118,9 +183,12 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
   const [expanded, setExpanded] = useState(false);
   const [syntaxOpen, setSyntaxOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
+  const [revealed, setRevealed] = useState<{ index: number; via: 'keyboard' | 'touch' } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const fieldRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const shortcutSession = useRef<{ opener: HTMLElement | null } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const deferredValue = useDeferredValue(value);
   const [memberId, setMemberId] = useState(storedMemberId);
@@ -139,6 +207,32 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
     ...goTo.map(target => ({ type: 'navigation' as const, target })),
     ...results?.cards.map(card => ({ type: 'card' as const, card })) ?? [],
   ], [suggestions, goTo, results]);
+  const showingResults = open && !disabled && Boolean(value.trim());
+  const showingSyntax = syntaxOpen && !disabled;
+  const popOpen = showingResults || showingSyntax;
+  const popRef = useRef<HTMLDivElement>(null);
+  const popExit = usePanelExit(popOpen, popRef);
+  const hasListbox = showingResults && !error && Boolean(catalog && entries.length);
+  const activeIndex = highlighted < entries.length ? highlighted : 0;
+  const invalidFilters = deferredValue === value ? results?.invalidFilters : undefined;
+  const resultCount = (results?.total ?? 0) + goTo.length;
+  const count = (total: number) => total.toLocaleString(locale(lang));
+  const limited = results && results.cards.length > 0 && results.cards.length < results.total;
+  let status = '';
+  if (showingResults && catalog && !error && results && deferredValue === value) {
+    const messages = invalidFilters?.map(({ token }) => t.invalidFilter(token.raw)) ?? [];
+    if (resultCount) messages.push(limited ? t.found(results.total, RESULT_LIMIT) : t.resultCount(count(resultCount)));
+    else if (!messages.length && !ambiguous.length) messages.push(catalog.cards.length ? t.noMatches : t.noCards);
+    if (suggestions.length) messages.push(t.suggestionCount(count(suggestions.length)));
+    status = messages.join(' ');
+  }
+
+  useEffect(() => {
+    setAnnouncement('');
+    if (!status) return;
+    const timer = setTimeout(() => setAnnouncement(status), 250);
+    return () => clearTimeout(timer);
+  }, [status]);
 
   useLayoutEffect(() => {
     if (completionCaret.current === null) return;
@@ -148,12 +242,25 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
 
   function setValue(next: string) {
     pendingEnter.current = null;
+    setHighlighted(0);
+    setRevealed(null);
     setValueState(next);
   }
 
   function setOpen(next: boolean) {
-    if (!next) pendingEnter.current = null;
+    if (!next) {
+      pendingEnter.current = null;
+      setHighlighted(0);
+      setRevealed(null);
+    }
     setOpenState(next);
+  }
+
+  function dismissSearch() {
+    shortcutSession.current = null;
+    setOpen(false);
+    setSyntaxOpen(false);
+    setExpanded(false);
   }
 
   function completeTag(suggestion: TagFilterSuggestion) {
@@ -174,54 +281,55 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
   function removeFilter(token: FilterToken) {
     const next = withoutToken(value, token);
     setValue(next);
+    setCaret(next.length);
     if (!next.trim()) setOpen(false);
     moveFocus(inputRef.current);
   }
 
   function toggleOr() {
-    setValue(toggleTagOr(value));
+    const next = toggleTagOr(value);
+    setValue(next);
+    setCaret(next.length);
     moveFocus(inputRef.current);
+  }
+
+  function focusFromShortcut() {
+    const active = document.activeElement;
+    // 2026-11-18: remember the control before moving focus; later shortcuts inside search must not replace it.
+    if (!shortcutSession.current || !fieldRef.current?.contains(active)) {
+      shortcutSession.current = { opener: active instanceof HTMLElement && active !== document.body && !fieldRef.current?.contains(active) ? active : null };
+    }
+    setExpanded(true);
+    moveFocus(inputRef.current);
+    inputRef.current?.select();
   }
 
   // "/" focuses the field; "q" toggles My Cards.
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (disabled) return;
-      // 2026-11-10: only the exact generated owner query opts out of the normal typing guard.
-      if (event.code === 'KeyQ' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-        && !event.repeat && !event.isComposing && event.target === inputRef.current && member && value === '@' + member.id) {
-        event.preventDefault();
-        setValue('');
-        setOpen(false);
-        inputRef.current?.blur();
-        return;
-      }
-      // One registry and one «typing / dialog open» check for every shortcut (keyboard-shortcuts.ts).
+      if (disabled || event.defaultPrevented || event.repeat || event.isComposing) return;
       const shortcut = matchShortcut(event);
-      if (!shortcut || shortcutTargetBlocked(event)) return;
+      if (!shortcut) return;
+      const myQuery = member ? '@' + member.id : null;
+      // 2026-11-18: only the exact owner query bypasses the typing guard, so Q stays typeable in other searches.
+      const toggleFromInput = shortcut.id === 'search-my-cards' && myQuery === value && event.target === inputRef.current
+        && !event.ctrlKey && !event.metaKey;
+      if (!toggleFromInput && shortcutTargetBlocked(event)) return;
       if (shortcut.id === 'focus-search') {
         event.preventDefault();
-        setExpanded(true);
-        moveFocus(inputRef.current);
-        inputRef.current?.select();
+        focusFromShortcut();
         return;
       }
-      if (shortcut.id !== 'search-my-cards') return;
-      if (!member) return;
+      if (shortcut.id !== 'search-my-cards' || myQuery === null) return;
       event.preventDefault();
-      // Query owners use registry IDs without spaces; ownerMatches resolves them to labels.
-      const myQuery = '@' + member.id;
-      if (value === myQuery) {
+      if ((toggleFromInput || shortcutSession.current) && value === myQuery) {
         setValue('');
-        setOpen(false);
-        inputRef.current?.blur();
+        closeSearch();
         return;
       }
       setValue(myQuery);
       setOpen(true);
-      setExpanded(true);
-      moveFocus(inputRef.current);
-      inputRef.current?.select();
+      focusFromShortcut();
     }
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
@@ -234,46 +342,48 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
     return () => clearTimeout(timer);
   }, [value]);
 
-  useEffect(() => { setHighlighted(0); }, [results, suggestions]);
-
   // Clicking outside a focusable element still counts as leaving the search.
   useEffect(() => {
-    if (!open && !expanded) return;
+    if (!open && !expanded && !syntaxOpen) return;
     function onPointerDown(event: PointerEvent) {
-      if (!fieldRef.current?.contains(event.target as Node)) { setOpen(false); setExpanded(false); }
+      if (!fieldRef.current?.contains(event.target as Node)) dismissSearch();
     }
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open, expanded]);
+  }, [open, expanded, syntaxOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = scrollRef.current;
-    const row = box?.querySelector<HTMLElement>(`#global-search-option-${highlighted}`);
+    if (showingSyntax || !hasListbox) return;
+    const row = box?.querySelector<HTMLElement>(`#global-search-option-${activeIndex}`);
     if (!box || !row) return;
     const bounds = box.getBoundingClientRect(), active = row.getBoundingClientRect();
     if (active.top < bounds.top) box.scrollTop += active.top - bounds.top;
     else if (active.bottom > bounds.bottom) box.scrollTop += active.bottom - bounds.bottom;
-  }, [highlighted, entries, open]);
+  }, [activeIndex, revealed, entries, showingSyntax, hasListbox]);
 
   function closeSearch() {
-    // 2026-11-13: focus first so the input's onFocus cannot reopen the dismissed results.
-    if (triggerRef.current?.getBoundingClientRect().width) moveFocus(triggerRef.current);
-    else moveFocus(inputRef.current);
-    setOpen(false); setExpanded(false);
+    const opener = shortcutSession.current?.opener;
+    // 2026-11-18: a stale opener can disappear or be disabled; keep a visible fallback rather than blurring to body.
+    if (opener?.isConnected && opener.getClientRects().length) moveFocus(opener);
+    if (!opener || document.activeElement !== opener) {
+      // 2026-11-18: focus the fallback before dismissing so its onFocus cannot reopen the results.
+      if (triggerRef.current?.getBoundingClientRect().width) moveFocus(triggerRef.current);
+      else moveFocus(inputRef.current);
+    }
+    dismissSearch();
   }
 
   function openResult(card: CatalogCard) {
     if (disabled) return;
-    setOpen(false);
-    setExpanded(false);
+    dismissSearch();
     onOpenCard(card.id);
     inputRef.current?.blur();
   }
 
   function openNavigation(target: NavigationTarget) {
     if (disabled || target.kind === 'ambiguous') return;
-    setOpen(false);
-    setExpanded(false);
+    dismissSearch();
     if (target.kind === 'deck') {
       onOpenDeck(target.deck.id);
       inputRef.current?.blur();
@@ -304,16 +414,37 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
   });
 
   function onSearchKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.key !== 'Escape') return;
+    if (event.nativeEvent.isComposing || event.key !== 'Escape' || (!showingResults && !showingSyntax && !expanded)) return;
     event.preventDefault(); event.stopPropagation();
-    // 2026-11-13: Escape closes search from any place inside it, filters included; Backspace removes the last pill.
+    if (event.repeat) return;
+    // 2026-11-18: shortcut sessions keep the field available for successive Esc presses without a Tab round trip.
+    if (!shortcutSession.current) { closeSearch(); return; }
+    if (showingSyntax) {
+      moveFocus(inputRef.current);
+      setSyntaxOpen(false);
+      if (!showingResults) setOpen(false);
+      return;
+    }
+    if (showingResults) {
+      moveFocus(inputRef.current);
+      setOpen(false);
+      return;
+    }
+    const last = pills.at(-1);
+    if (last) {
+      removeFilter(last);
+      setOpen(false);
+      return;
+    }
     closeSearch();
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     const last = pills.at(-1);
-    if (event.key === 'Backspace' && last && event.currentTarget.selectionStart === value.length
+    // 2026-11-18: a trailing separator commits the token; before it, editing must delete characters normally.
+    if (event.key === 'Backspace' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+      && last && last.end < value.length && event.currentTarget.selectionStart === value.length
       && event.currentTarget.selectionEnd === value.length && !value.slice(last.end).trim()) {
       event.preventDefault(); removeFilter(last); return;
     }
@@ -326,48 +457,97 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
         return;
       }
       pendingEnter.current = null;
-      activateEntry(entries[highlighted] ?? entries[0]);
+      activateEntry(entries[activeIndex]);
       return;
     }
-    const count = entries.length;
-    if (!count) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && value.trim() && !disabled) {
+      if (open && !hasListbox) return;
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setHighlighted(index => (index + step + count) % count);
+      const down = event.key === 'ArrowDown';
+      const length = entries.length;
+      let index = down ? 0 : Math.max(0, length - 1);
+      if (open && length) index = (activeIndex + (down ? 1 : -1) + length) % length;
+      setOpen(true);
+      setSyntaxOpen(false);
+      setHighlighted(index);
+      setRevealed({ index, via: 'keyboard' });
     }
   }
 
-  const decksById = useMemo(() => new Map(catalog?.decks.map(deck => [deck.id, deck])), [catalog]);
-  const lookups = useMemo(() => buildCatalogLookups(catalog?.cards ?? [], catalog?.subCardOrder), [catalog]);
+  function chooseEntry(index: number, event: ReactMouseEvent<HTMLLIElement>) {
+    const native = event.nativeEvent;
+    if ('pointerType' in native && native.pointerType === 'touch') {
+      const title = event.currentTarget.querySelector('.global-search-title');
+      // 2026-11-18: only a clipped title needs the extra tap; short results still open immediately.
+      if (title && revealed?.index !== index && title.scrollHeight > title.clientHeight) {
+        setHighlighted(index);
+        setRevealed({ index, via: 'touch' });
+        return;
+      }
+    }
+    activateEntry(entries[index]);
+  }
+
+  const option = (index: number): SearchOptionProps => ({
+    index, selected: activeIndex === index,
+    reveal: revealed?.index === index ? revealed.via : undefined,
+    onHover: () => { if (activeIndex !== index) { setHighlighted(index); setRevealed(null); } },
+    onChoose: event => chooseEntry(index, event),
+  });
+
+  function toggleSyntax() {
+    if (!showingSyntax && scrollRef.current) scrollRef.current.scrollTop = 0;
+    setSyntaxOpen(!showingSyntax);
+  }
+
+  // 2026-11-27: only result rows read these indexes; a closed search must not scan every card of each new catalog.
+  const searching = Boolean(results);
+  const rowIndexes = useMemo(() => catalog && searching ? {
+    decksById: new Map(catalog.decks.map(deck => [deck.id, deck])), lookups: buildCatalogLookups(catalog.cards, catalog.subCardOrder),
+  } : null, [catalog, searching]);
   const members = catalog?.members ?? [];
-  return <div className={`global-search${expanded ? ' is-expanded' : ''}`} ref={fieldRef} onKeyDown={onSearchKeyDown} data-local-escape={open || expanded || undefined}>
+  return <div className={`global-search${expanded ? ' is-expanded' : ''}`} ref={fieldRef} onKeyDown={onSearchKeyDown}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismissSearch(); }}
+    data-local-escape={showingResults || showingSyntax || expanded || undefined}>
     <Button ref={triggerRef} variant="ghost" size="icon" className="global-search-trigger" aria-label={t.searchCards} aria-expanded={expanded}
       disabled={disabled} onClick={() => { if (expanded) closeSearch(); else setExpanded(true); }}><Search size={18} aria-hidden="true" /></Button>
-    <div className={`global-search-field control-field${open ? ' is-open' : ''}`}>
+    <div className={`global-search-field control-field${showingResults || showingSyntax ? ' is-open' : ''}`}>
       <Search size={18} aria-hidden="true" />
-      <input ref={inputRef} type="search" role="combobox" aria-label={t.searchCards} aria-expanded={open}
-        aria-controls="global-search-results" aria-activedescendant={open && entries.length ? `global-search-option-${highlighted}` : undefined}
+      <input ref={inputRef} type="search" role="combobox" aria-label={t.searchCards} aria-expanded={hasListbox}
+        aria-controls={hasListbox ? 'global-search-results' : undefined}
+        aria-activedescendant={hasListbox ? `global-search-option-${activeIndex}` : undefined}
+        aria-invalid={showingResults && Boolean(invalidFilters?.length) || undefined}
         aria-autocomplete="list" placeholder={t.searchPlaceholder} autoComplete="off" spellCheck={false}
         value={value} onKeyDown={onKeyDown} disabled={disabled}
         onSelect={event => setCaret(event.currentTarget.selectionStart ?? value.length)}
         onFocus={() => { if (value.trim()) setOpen(true); }}
-        onBlur={event => { if (!fieldRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false); }}
         onChange={event => { setValue(event.target.value); setCaret(event.target.selectionStart ?? event.target.value.length); setOpen(Boolean(event.target.value.trim())); }} />
+      <button type="button" className="global-search-help control control-ghost" aria-label={t.syntax}
+        aria-controls={showingSyntax ? 'global-search-syntax' : undefined} aria-expanded={showingSyntax}
+        disabled={disabled} onClick={toggleSyntax}><ReservedText values={{ en: text.en.syntaxButton, ru: text.ru.syntaxButton }} /></button>
       <Keys className="global-search-key" combo={{ key: '/' }} ariaHidden />
       <Button variant="ghost" size="icon" className="global-search-close" aria-label={t.close} onClick={closeSearch}><X size={18} /></Button>
     </div>
-    {open && <div className="global-search-pop dialog-panel">
-      <ErrorState variant="inline" className="global-search-empty" message={error} onRetry={refresh} />
-      {!error && !catalog && <LoadingState message={t.loading} />}
-      {!error && catalog && <div ref={scrollRef} className="global-search-sections">
+    <span className="visually-hidden" role="status">{announcement}</span>
+    {popExit.mounted && <div ref={popRef} className="global-search-pop dialog-panel" data-state={popExit.state} inert={!popOpen}><HeldContent open={popOpen}>
+      {showingResults && <ErrorState variant="inline" className="global-search-empty" message={error} onRetry={refresh} />}
+      <div ref={scrollRef} className="global-search-sections" tabIndex={-1}>
+        {showingSyntax && <SearchSyntax />}
+        {showingResults && !error && !catalog && <LoadingState message={t.loading} />}
+        {showingResults && !error && catalog && <>
         {pills.length > 0 && <div className="global-search-pills" role="group" aria-label={t.activeFilters}>
-          {pills.map(token => <button key={token.start} type="button" className="global-search-pill control"
-            onMouseDown={event => event.preventDefault()}
-            title={t.removeFilter} aria-label={t.removeFilterNamed(token.raw)}
-            onClick={() => removeFilter(token)}>
-            <SearchFilterLabel token={token} definitions={catalog.projectTags} /><X size={11} aria-hidden="true" />
-          </button>)}
+          {pills.map(token => {
+            const invalid = invalidFilters?.find(issue => issue.token.start === token.start);
+            const issueId = invalid ? `global-search-invalid-${token.start}` : undefined;
+            return <div className={invalid ? 'global-search-invalid' : 'global-search-filter'} key={token.start}>
+              <button type="button" className="global-search-pill control" aria-describedby={issueId}
+                onMouseDown={event => event.preventDefault()}
+                title={t.removeFilter} aria-label={t.removeFilterNamed(token.raw)} onClick={() => removeFilter(token)}>
+                <SearchFilterLabel token={token} definitions={catalog.projectTags} /><X size={11} aria-hidden="true" />
+              </button>
+              {invalid && <p id={issueId}>{t.invalidFilter(token.raw)} {t.tryValues(invalid.examples)}</p>}
+            </div>;
+          })}
           {tagValues.length >= 2 && <button type="button"
             className={`global-search-pill control is-toggle${tagOrActive ? ' is-on' : ''}`}
             onMouseDown={event => event.preventDefault()}
@@ -375,92 +555,124 @@ export function GlobalSearch({ snapshot, refreshKey, onOpenCard, onOpenDeck, dis
             title={tagOrActive ? t.disableOr : t.enableOr}
             onClick={toggleOr}>{t.or}</button>}
         </div>}
-        <div id="global-search-results" role="listbox" aria-label={t.results}>
+        {!suggestions.length && <h3 className="global-search-section-label">{t.results} · <span className="page-number">{count(resultCount)}</span></h3>}
+        {ambiguous.map(({ message }, index) => <p key={`ambiguous-${index}`} className="global-search-nav-note" role="status">{message}</p>)}
+        {hasListbox && <div id="global-search-results" role="listbox" aria-label={t.results}>
           {suggestions.length > 0 && <div className="global-search-tag-suggestions" role="group" aria-labelledby="global-search-tags-label">
             <h3 id="global-search-tags-label" className="global-search-section-label">{t.tagSuggestions}</h3>
             <ul role="presentation" className="global-search-results">
-              {suggestions.map((suggestion, index) => <li key={suggestion.name} id={`global-search-option-${index}`} role="option" aria-selected={highlighted === index}>
-                <button type="button" className="global-search-row global-search-tag-suggestion" aria-label={t.applyTag(suggestion.name)}
-                  onMouseDown={event => event.preventDefault()} onMouseEnter={() => setHighlighted(index)} onClick={() => completeTag(suggestion)}>
+              {suggestions.map((suggestion, index) => <SearchOption key={suggestion.name} {...option(index)} className="global-search-tag-suggestion"
+                label={`${t.applyTag(suggestion.name)}. ${t.tagCards(suggestion.count)}`}>
                   <TagBadge name={suggestion.name} definition={catalog.projectTags?.find(tag => tag.name === suggestion.name)} compact />
                   <span className="page-number" aria-label={t.tagCards(suggestion.count)}>{suggestion.count.toLocaleString(locale(lang))}</span>
-                </button>
-              </li>)}
+              </SearchOption>)}
             </ul>
           </div>}
-          <div role="group" aria-labelledby="global-search-navigation-label">
-            <h3 id="global-search-navigation-label" className="global-search-section-label">{t.results} · {((results?.total ?? 0) + goTo.length).toLocaleString(locale(lang))}</h3>
-            {ambiguous.map(({ message }, index) => <p key={`ambiguous-${index}`} className="global-search-nav-note" role="status">{message}</p>)}
+          {(goTo.length > 0 || Boolean(results?.cards.length)) && <div role="group" aria-label={t.results}>
+            {suggestions.length > 0 && <h3 className="global-search-section-label">{t.results} · <span className="page-number">{count(resultCount)}</span></h3>}
             <ul role="presentation" className="global-search-results">
               {entries.map((entry, index) => {
-                if (entry.type === 'tag') return null;
+                if (entry.type === 'tag' || !rowIndexes) return null;
                 if (entry.type === 'navigation') return <NavigationRow key={entry.target.kind === 'deck' ? `nav-deck-${entry.target.deck.id}` : `nav-card-${entry.target.card.id}`}
-                    entry={entry} index={index} highlighted={highlighted} decksById={decksById} tagDefinitions={catalog.projectTags} members={members} lookups={lookups}
-                    onHover={() => setHighlighted(index)} onOpen={openNavigation} />;
-                return <ResultRow key={`result-${entry.card.id}`} card={entry.card} index={index} highlighted={highlighted}
-                    decksById={decksById} members={members} tagDefinitions={catalog.projectTags} lookups={lookups} query={deferredValue}
-                    onHover={() => setHighlighted(index)} onOpen={openResult} />;
+                    entry={entry} option={option(index)} decksById={rowIndexes.decksById} tagDefinitions={catalog.projectTags} members={members} lookups={rowIndexes.lookups} />;
+                return <ResultRow key={`result-${entry.card.id}`} card={entry.card} option={option(index)}
+                    decksById={rowIndexes.decksById} members={members} tagDefinitions={catalog.projectTags} lookups={rowIndexes.lookups} query={deferredValue} />;
               })}
             </ul>
-          </div>
-        </div>
+          </div>}
+        </div>}
         {/* 2026-11-06: in a project without cards the query is not at fault, so the message says what is missing. */}
-        {results && !entries.length && !ambiguous.length && (catalog.cards.length
+        {results && !entries.length && !ambiguous.length && !invalidFilters?.length && (catalog.cards.length
           ? <EmptyState variant="filtered" className="global-search-empty" onReset={() => { setValue(''); setOpen(false); moveFocus(inputRef.current); }} />
           : <EmptyState className="global-search-empty" message={t.noCards} />)}
-        {results && results.cards.length > 0 && results.cards.length < results.total
-          && <p className="global-search-empty global-search-total" role="status">{t.found(results.total, RESULT_LIMIT)}</p>}
-        <div className="global-search-syntax"><button type="button" className="control control-ghost" aria-expanded={syntaxOpen} onClick={() => setSyntaxOpen(current => !current)}>{t.syntax}</button>
-          {syntaxOpen && <p>{t.syntaxHint}</p>}
-        </div>
-      </div>}
-    </div>}
+        {limited && <p className="global-search-empty global-search-total">{t.found(results.total, RESULT_LIMIT)}</p>}
+        </>}
+      </div>
+    </HeldContent></div>}
   </div>;
 }
 
-/** Leading navigation rows link to cards via $ID/gc: or decks via gd:. */
-function NavigationRow({ entry, index, highlighted, decksById, tagDefinitions, members, lookups, onHover, onOpen }: {
-  entry: { type: 'navigation'; target: GoToTarget };
+/** 2026-12-07: the results keep what they showed while they leave; closing clears the state they are drawn from. */
+function HeldContent({ open, children }: { open: boolean; children: ReactNode }) {
+  return useHeldWhileClosing(open, children);
+}
+
+interface SearchOptionProps {
   index: number;
-  highlighted: number;
+  selected: boolean;
+  reveal?: 'keyboard' | 'touch';
+  onHover: () => void;
+  onChoose: (event: ReactMouseEvent<HTMLLIElement>) => void;
+}
+
+function SearchOption({ index, selected, reveal, onHover, onChoose, className = '', label, title, children }: SearchOptionProps & {
+  className?: string;
+  label?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  return <li id={`global-search-option-${index}`} role="option" aria-selected={selected} aria-label={label} title={title}
+    className={`global-search-row ${className}`} data-reveal={reveal}
+    onMouseDown={event => event.preventDefault()}
+    onPointerEnter={event => { if (event.pointerType === 'mouse') onHover(); }} onClick={onChoose}>{children}</li>;
+}
+
+/** Leading navigation rows link to cards via $ID/gc: or decks via gd:. */
+function NavigationRow({ entry, option, decksById, tagDefinitions, members, lookups }: {
+  entry: { type: 'navigation'; target: GoToTarget };
+  option: SearchOptionProps;
   decksById: Map<string, CatalogDeck>;
   tagDefinitions?: readonly ProjectTag[];
   members: CatalogMember[];
   lookups: CardTileLookups;
-  onHover: () => void;
-  onOpen: (target: NavigationTarget) => void;
 }) {
   const target = entry.target;
   const t = useText(text);
-  if (target.kind === 'card') return <ResultRow card={target.card} index={index} highlighted={highlighted}
-    decksById={decksById} members={members} tagDefinitions={tagDefinitions} lookups={lookups} navigation
-    onHover={onHover} onOpen={() => onOpen(target)} />;
+  if (target.kind === 'card') return <ResultRow card={target.card} option={option}
+    decksById={decksById} members={members} tagDefinitions={tagDefinitions} lookups={lookups} navigation />;
   const title = target.deck.title;
-  return <li id={`global-search-option-${index}`} role="option" aria-selected={index === highlighted}>
-    <button type="button" className="global-search-row global-search-nav" onMouseDown={event => event.preventDefault()}
-      onMouseEnter={onHover} onClick={() => onOpen(target)}
-      title={t.goTo(title)}>
+  return <SearchOption {...option} className="global-search-nav" title={t.goTo(title)}>
       <span className="global-search-kind is-nav" aria-hidden="true"><ArrowRight size={12} /></span>
       <span className="global-search-card-main">
         <span className="global-search-title"><span className="global-search-nav-label">{t.goToLabel}</span> {title}</span>
+        {option.reveal === 'touch' && <span className="global-search-tap" aria-hidden="true">{t.tapAgain}</span>}
       </span>
       <span className="global-search-deck-dot" style={{ '--deck-color': target.deck.color } as CSSProperties} aria-label={t.deck(title)} />
-    </button>
-  </li>;
+  </SearchOption>;
 }
 
-function ResultRow({ card, index, highlighted, decksById, members, tagDefinitions, lookups, query = '', navigation = false, onHover, onOpen }: {
+/** Query words inside a title or an excerpt, marked without rewriting the text into HTML. */
+function Highlighted({ text: value, words }: { text: string; words: readonly string[] }) {
+  if (!words.length) return value;
+  const lower = value.toLocaleLowerCase('ru');
+  if (lower.length !== value.length) return value;
+  const parts: ReactNode[] = [];
+  let from = 0;
+  while (from < value.length) {
+    let at = -1;
+    let length = 0;
+    for (const word of words) {
+      const found = lower.indexOf(word, from);
+      if (found >= 0 && (at < 0 || found < at)) { at = found; length = word.length; }
+    }
+    if (at < 0) break;
+    if (at > from) parts.push(value.slice(from, at));
+    parts.push(<mark key={at}>{value.slice(at, at + length)}</mark>);
+    from = at + length;
+  }
+  if (from < value.length) parts.push(value.slice(from));
+  return parts;
+}
+
+function ResultRow({ card, option, decksById, members, tagDefinitions, lookups, query = '', navigation = false }: {
   card: CatalogCard;
-  index: number;
-  highlighted: number;
+  option: SearchOptionProps;
   decksById: Map<string, CatalogDeck>;
   members: CatalogMember[];
   tagDefinitions?: readonly ProjectTag[];
   lookups: CardTileLookups;
   query?: string;
   navigation?: boolean;
-  onHover: () => void;
-  onOpen: (card: CatalogCard) => void;
 }) {
   const deck: CatalogDeck | undefined = card.deckId ? decksById.get(card.deckId) : undefined;
   const t = useText(text);
@@ -469,23 +681,29 @@ function ResultRow({ card, index, highlighted, decksById, members, tagDefinition
   const status = cardFaceStatus(card, lookups, lang);
   const owner = memberForOwner(card.owner, members)?.label ?? card.owner;
   const ownerLabel = ownerProgressLabel(owner, lookups.checklistByCard.get(card.id), lang);
-  return <li id={`global-search-option-${index}`} role="option" aria-selected={index === highlighted}>
-    <button type="button" className={`global-search-row${navigation ? ' global-search-nav' : ''}`} onMouseDown={event => event.preventDefault()}
-      onMouseEnter={onHover} onClick={event => { event.preventDefault(); onOpen(card); }}
-      title={navigation ? t.goTo(card.title) : t.open(card.title)}>
+  const tags = [...new Set(matchedTagsFirst(card.tags, query))];
+  const hidden = tags.slice(2);
+  const words = navigation ? [] : searchWords(query);
+  const excerpt = words.length ? searchExcerpt(card, words) : null;
+  return <SearchOption {...option} className={navigation ? 'global-search-nav' : ''} title={navigation ? t.goTo(card.title) : t.open(card.title)}>
       <span className={`global-search-kind is-${card.kind}`} aria-hidden="true"><Icon size={12} /></span>
       <span className="visually-hidden">{kindLabel(card.kind, lang)}</span>
       <span className="global-search-card-main">
-        <span className="global-search-title">{navigation && <span className="global-search-nav-label">{t.goToLabel} </span>}{card.title}</span>
-        <CardTags tags={matchedTagsFirst(card.tags, query)} definitions={tagDefinitions} compact maxVisible={2} />
+        <span className="global-search-title">{navigation && <span className="global-search-nav-label">{t.goToLabel} </span>}<Highlighted text={card.title} words={words} /></span>
+        {excerpt && <span className="global-search-excerpt"><Highlighted text={excerpt} words={words} /></span>}
         <span className="global-search-card-meta">
           <CardMetrics card={card} lookups={lookups} />
           {deck && <span className="global-search-deck" style={{ '--deck-color': deck.color } as CSSProperties} title={deck.title}>
             <span className="global-search-deck-dot" aria-hidden="true" />{deck.title}</span>}
           {owner && <span className="global-search-owner" title={ownerLabel} aria-label={ownerLabel}>{owner}</span>}
+          {/* 2026-11-22: tags and state share the one line under the title, so every result keeps the same two-row height. */}
+          {tags.length > 0 && <span className="global-search-card-tags">
+            <CardTags tags={tags.slice(0, 2)} definitions={tagDefinitions} compact />
+            {hidden.length > 0 && <span className="page-number" aria-label={t.moreTags(hidden.join(', '))}>+{hidden.length.toLocaleString(locale(lang))}</span>}
+          </span>}
+          <CardFaceStatus status={status} hideQuestions />
         </span>
-        <CardFaceStatus status={status} hideQuestions />
+        {option.reveal === 'touch' && <span className="global-search-tap" aria-hidden="true">{t.tapAgain}</span>}
       </span>
-    </button>
-  </li>;
+  </SearchOption>;
 }

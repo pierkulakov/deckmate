@@ -11,6 +11,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { freePort } from './free-port.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -227,10 +228,14 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     const alignment = await page.evaluate(`(() => { const row=document.querySelector('.members-editor-row:last-child');
       const name=row.querySelector('.members-editor-name input').getBoundingClientRect(), kind=row.querySelector('.members-editor-kind select').getBoundingClientRect(), remove=row.querySelector('.members-editor-remove').getBoundingClientRect();
       return { kind:Math.abs(name.top-kind.top), remove:Math.abs(name.top-remove.top) }; })()`);
-    expect(alignment.kind).toBeLessThanOrEqual(1);
+    expect(alignment.kind).toBeGreaterThan(1);
     expect(alignment.remove).toBeLessThanOrEqual(1);
-    expect(await page.callFunction(`s => document.querySelector(s).getAttribute('aria-invalid')`, name)).toBe('true');
-    expect(await page.callFunction(`s => document.getElementById(document.querySelector(s).getAttribute('aria-describedby')).textContent`, name)).toContain('has no name');
+    expect(await page.callFunction(`s => document.querySelector(s).getAttribute('aria-invalid')`, name)).toBe('false');
+    expect(await page.evaluate(`document.querySelector('.members-editor-errors') === null`)).toBe(true);
+    await page.evaluate(`document.querySelector(${JSON.stringify(name)}).dispatchEvent(new FocusEvent('focusout', { bubbles: true })); document.querySelector('.members-editor-row:last-child .members-editor-id input').focus()`);
+    expect(await page.evaluate(`document.activeElement?.outerHTML`)).toContain('New member ID');
+    await until(`document.querySelector(${JSON.stringify(name)}).getAttribute('aria-invalid') === 'true'`);
+    expect(await page.callFunction(`s => document.getElementById(document.querySelector(s).getAttribute('aria-describedby')).textContent`, name)).toContain('Enter a name for the new member');
     await page.callFunction(`s => { const input = document.querySelector(s); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'New member'); input.dispatchEvent(new Event('input', { bubbles: true })); }`, name);
     const aliases = '.members-editor-row:last-child .members-editor-aliases input';
     await page.callFunction(`s => { const input = document.querySelector(s); input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Maya'); input.dispatchEvent(new Event('input', { bubbles: true })); }`, aliases);
@@ -273,11 +278,24 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
       const remove=panel.querySelector('.members-editor-remove').getBoundingClientRect();
       return { count:panel.querySelectorAll('.members-editor-row').length, pageFits:document.documentElement.scrollWidth<=innerWidth,
         headerFits:header.top>=0&&header.bottom<=innerHeight,footerFits:footer.top>=0&&footer.bottom<=innerHeight,
-        bodyScrolls:body.scrollHeight>body.clientHeight,firstRow:name.top===kind.top&&kind.right<=remove.left };
+        bodyScrolls:body.scrollHeight>body.clientHeight,firstRow:name.top<kind.top&&name.right<=remove.left };
     })()`);
     expect(geometry).toEqual({ count: 20, pageFits: true, headerFits: true, footerFits: true, bodyScrolls: true, firstRow: true });
     await page.evaluate(`document.querySelector('.members-editor-body').scrollTop=1e6`);
     expect(await page.evaluate(`(() => { const body=document.querySelector('.members-editor-body').getBoundingClientRect(); const last=document.querySelector('.members-editor-add').getBoundingClientRect(); return last.bottom<=body.bottom+1; })()`)).toBe(true);
+  });
+
+  it.each([320, 375])('wraps long validation messages and restores removal focus at %i px', async width => {
+    await open({ width });
+    const aliases = '.members-editor-row:first-child .members-editor-aliases input';
+    await page.callFunction(`s => { const input=document.querySelector(s); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'a'.repeat(84)); input.dispatchEvent(new Event('input', { bubbles:true })); }`, aliases);
+    await until(`Boolean(document.querySelector('.members-editor-errors button'))`);
+    expect(await page.evaluate(`(() => { const body=document.querySelector('.members-editor-body'); return body.scrollWidth <= body.clientWidth; })()`)).toBe(true);
+    await focus('.members-editor-remove');
+    await key('Enter', 13);
+    expect(await page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Remove member Leo Park');
+    await key('Enter', 13);
+    expect(await page.evaluate(`document.activeElement?.matches('.members-editor-add')`)).toBe(true);
   });
 
   it('keeps the member removal target touch-sized without covering the adjacent kind field', async () => {
@@ -291,8 +309,8 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
         return { coarse:matchMedia('(pointer: coarse)').matches, width:remove.width, height:remove.height, separate:kind.right<=remove.left };
       })()`);
       expect(geometry.coarse).toBe(true);
-      expect(geometry.width).toBeGreaterThanOrEqual(44);
-      expect(geometry.height).toBeGreaterThanOrEqual(44);
+      expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(geometry.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(geometry.separate).toBe(true);
     } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
   });
@@ -430,6 +448,7 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await page.send('Network.setBlockedURLs', { urls: [origin + '/api/catalog'] });
     await click(saveButton);
     await until(`Boolean(document.querySelector('.members-editor .ui-error[role="alert"]')) && !membersStatesTest.state().pending`);
+    expect(await page.evaluate(`document.querySelector('.members-editor-body').scrollTop`)).toBe(0);
     expect(await names()).toEqual(['Local Maya', 'Leo Park']);
     expect(await page.evaluate(`document.querySelector('.members-editor .ui-error[role="alert"]').textContent`)).toContain('Not saved: Deckmate is not responding');
     expect(await page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Member name maya');

@@ -1,6 +1,8 @@
 /* A step uses a 521 px left panel with a 455 px card face, 24/700 title, Edit action, purple Effort/Priority band and an icon rail on the right. */
 .journey-step-overlay { position: fixed; inset: 0; z-index: 130; background: color-mix(in srgb, var(--surface) 88%, transparent); animation: backdrop-fade var(--motion-panel) ease-out; }
 .journey-step-sheet { position: fixed; inset: 0 auto 0 0; z-index: 131; display: flex; flex-direction: column; width: min(521px, 100vw); max-height: 100dvh; background: var(--ground); color: var(--ink); box-shadow: var(--shadow); --sheet-from: -100% 0; animation: sheet-slide var(--motion-panel) var(--ease-panel); }
+.journey-step-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit-quick) var(--ease-exit); }
+.journey-step-sheet[data-state="closed"] { animation: sheet-retreat var(--motion-exit-quick) var(--ease-exit); }
 .journey-step-sheet-header { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 15px 0 12px; flex-shrink: 0; }
 .journey-step-sheet-header h2 { margin: 0 auto 0 0; font-size: 15px; font-weight: 600; line-height: 24px; }
 .journey-step-sheet-header > .ui-button { width: 26px; height: 26px; min-height: 26px; color: var(--ink); }
@@ -43,7 +45,10 @@
 .journey-step-edit-row { display: flex; justify-content: flex-end; padding: 0 10px 7px; }
 /* 2026-11-07: --card-ink is dark in light theme and reached ~2.2:1 on the violet fill; the shared button ink restores ≥4.5:1. */
 .journey-step-edit { height: 32px; min-width: 45px; padding: 0 9px; border: 0; border-radius: var(--control-radius); background: var(--violet-fill, var(--accent)); color: var(--violet-fill-ink, var(--surface)); font-size: 14px; font-weight: 600; line-height: 16px; }
-.journey-step-edit:hover:not(:disabled) { filter: brightness(1.12); }
+/* 2026-11-26: hover lifts the fill color itself instead of filtering the whole button; 2026-12-07: with the primary
+   button's own faces, lighter under the pointer and darker while pressed. */
+.journey-step-edit:hover:not(:disabled) { background: var(--violet-fill-hover); }
+.journey-step-edit:active:not(:disabled) { background: var(--violet-fill-press); }
 .journey-step-properties { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 46px; flex-shrink: 0; padding: 0 18px; background: var(--journey-band, color-mix(in srgb, var(--accent) 38%, var(--card-face))); color: var(--card-ink); }
 .journey-step-properties label { display: inline-flex; align-items: center; gap: 8px; color: var(--card-muted); }
 .journey-step-properties label > span:first-child { font-size: 12px; font-weight: 500; letter-spacing: .4px; text-transform: uppercase; }
@@ -59,10 +64,10 @@
 .journey-step-properties :is(input, select):hover:enabled, .journey-step-properties :is(input, select):focus { border-color: color-mix(in srgb, var(--card-ink) 35%, transparent); }
 .journey-step-properties input::placeholder { color: var(--card-muted); }
 .journey-step-rail { display: flex; flex-direction: column; gap: 13px; }
-.journey-step-rail .ui-button { width: 24px; height: 24px; min-height: 24px; color: var(--ink); }
-.journey-step-rail .ui-button[aria-pressed="true"] { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
-.journey-step-rail .ui-button[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--mark); background: var(--mark-tint-strong); color: var(--mark); }
+.journey-step-rail .ui-button { width: 24px; height: 24px; min-height: 24px; }
+.journey-step-rail .ui-button:where(:not([aria-pressed="true"])) { color: var(--ink); }
 .journey-step-rail .journey-step-delete:hover:not(:disabled) { color: var(--danger); }
+@media (pointer: coarse) { .journey-step-edit { min-height: var(--control-target-touch); } }
 @media (max-width: 440px) {
   .journey-step-sheet-body { grid-template-columns: minmax(0, 1fr) 24px; padding-inline: 8px; column-gap: 8px; }
   .journey-step-properties { gap: 8px; padding-inline: 12px; }

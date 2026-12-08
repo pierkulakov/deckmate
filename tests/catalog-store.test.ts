@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { affectsCatalog, CatalogStore, catalogStore, invalidateCatalogs, prepareCatalogSession, releaseCatalogSession, readFreshCatalog, type CatalogAction } from '../client/catalog-store.ts';
+import { affectsCatalog, CatalogStore, catalogStore, invalidateCatalogs, prepareCatalogSession, readFreshCatalog, type CatalogAction } from '../client/catalog-store.ts';
 import type { CatalogCard, CatalogView } from '../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 import { setLang } from '../client/i18n.ts';
@@ -361,15 +361,13 @@ it('skips only event paths that have no catalog representation', () => {
     'tasks/journey-templates/example/index.md']) expect(affectsCatalog(changedPath)).toBe(true);
 });
 
-it('subscribes to events before the first shared catalog read, including source changes', async () => {
+it('shares the speculative GET without waiting for the event socket, including source changes', async () => {
   prepareCatalogSession('waiting-for-socket');
   const sandbox = catalogStore('sandbox', 'waiting-for-socket');
+  fetchMock.mockResolvedValueOnce(response(view('initial'))).mockResolvedValueOnce(response(view('live')));
   const first = sandbox.load();
   const second = sandbox.load();
-  await Promise.resolve();
-  expect(fetchMock).not.toHaveBeenCalled();
-  fetchMock.mockResolvedValueOnce(response(view('initial'))).mockResolvedValueOnce(response(view('live')));
-  releaseCatalogSession('waiting-for-socket');
+  expect(first).toBe(second);
   await Promise.all([first, second]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   // A new source on the same open socket must not wait for another connection.

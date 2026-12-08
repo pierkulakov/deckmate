@@ -1,7 +1,7 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, open, readFile, readdir, rename, rm, symlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { Boards } from '../server/boards.ts';
@@ -50,6 +50,27 @@ it('rejects stale saves and preserves the actual board', async () => {
   await boards.save('sandbox', { id: first.id, title: 'Новый', hash: first.hash, scene: empty });
   await expect(boards.save('sandbox', { id: first.id, title: 'Устаревший', hash: first.hash, scene: empty })).rejects.toMatchObject({ status: 409 });
   expect((await boards.read('sandbox', first.id)).title).toBe('Новый');
+});
+
+it('flushes the board bytes to disk before the temporary file replaces the board', async () => {
+  const { root, boards } = await fixture();
+  const probe = await open(path.join(root, '.git', 'HEAD'), 'r');
+  const prototype = Object.getPrototypeOf(probe) as FileHandle;
+  await probe.close();
+  const writeFile = vi.spyOn(prototype, 'writeFile');
+  const sync = vi.spyOn(prototype, 'sync');
+  try {
+    const first = await boards.save('sandbox', { title: 'Первый', hash: '', scene: empty });
+    await boards.save('sandbox', { id: first.id, title: 'Второй', hash: first.hash, scene: empty });
+    // Both board saves and their activity records write through file handles; each one is flushed after its bytes.
+    expect(writeFile.mock.calls.length).toBeGreaterThanOrEqual(2);
+    writeFile.mock.contexts.forEach((handle, index) => {
+      const flush = sync.mock.contexts.indexOf(handle);
+      expect(flush).toBeGreaterThanOrEqual(0);
+      expect(sync.mock.invocationCallOrder[flush]).toBeGreaterThan(writeFile.mock.invocationCallOrder[index]);
+    });
+    expect((await boards.read('sandbox', first.id)).title).toBe('Второй');
+  } finally { vi.restoreAllMocks(); }
 });
 
 it('blocks live writes, path escapes, malformed scenes and missing image files', async () => {

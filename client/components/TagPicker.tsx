@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity, AlarmClock, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Award, Axe,
@@ -19,7 +19,9 @@ import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import { collectProjectTags, defaultTagColor, maxTagIconLength, sanitizeTagSvg, tagDecoration, validTagName, validateProjectTag, type ProjectTag, type TagDecoration } from '../../src/project-tags.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { findTagEmojis } from '../tag-emoji.ts';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
 import { CardTags, TagBadge } from './CardTags.tsx';
 import { defineText, textNow, useText } from '../i18n.ts';
 import { navigateTabs } from '../tab-navigation.ts';
@@ -30,7 +32,7 @@ const text = defineText({
   squareSvg: 'The SVG must be square: viewBox width and height must match.',
   findTag: 'Find a tag', tagPlaceholder: 'Find a tag…', projectTags: 'Project tags', configureTag: (name: string) => 'Configure tag: ' + name,
   emptyTags: 'No tags yet.', firstTags: 'Showing the first 100 tags. Refine your search.',
-  tagNotSaved: 'The tag was not saved. Check the catalog message and try again.', svgLimit: 'Choose an SVG up to 16 KB.',
+  tagNotSaved: 'The tag was not saved. See the error message in Decks and try again.', svgLimit: 'Choose an SVG up to 16 KB.',
   svgReadFailed: 'Could not read the SVG.', svgPrepareFailed: 'Could not prepare the SVG icon.', checkProperties: 'Check the tag properties.',
   tagExists: 'This tag already exists. Select it in the list to configure it.', appearanceSaved: 'Tag appearance saved.',
   tagCreated: 'Tag created. Assign it from the card’s tag list.', appearanceNotSaved: 'Appearance was not saved. Check the current version and try again.',
@@ -47,16 +49,21 @@ const text = defineText({
   svgHelp: 'Up to 16 KB. The viewBox width and height must match. Simple vector shapes without scripts, styles or external links.',
   tagCard: 'Tag card', cardPlaceholder: 'Find a catalog card…', removeCard: 'Remove card', projectCards: 'Project cards', emptyCards: 'The project has no cards yet.',
   cardHelp: 'The card describes the tag in the catalog, for example a faction in a “Factions” deck; each tag has one card.',
-  preview: 'Preview', tag: 'Tag', conflict: 'Tags changed in the files. Your draft is kept.', useCurrent: 'Use current version', cancel: 'Cancel', save: 'Save', create: 'Create tag',
+  preview: 'Preview', tag: 'Tag', conflict: 'Tags changed in the files. Loading the current version replaces this draft.',
+  tagRemoved: 'This tag is no longer in the registry. The draft cannot be saved.',
+  newTagConflict: 'Tags changed in the files. This name is still available.',
+  useCurrent: 'Use current version', keepNew: 'Keep new tag draft', cancel: 'Cancel', save: 'Save', create: 'Create tag',
+  discardPrompt: 'This tag has unsaved changes.', continueEditing: 'Keep editing', discard: 'Discard changes',
   outsideRegistry: 'Outside registry', sharedTags: 'These tags are also visible to the team.',
   selected: (count: number) => `Selected: ${count}`, noSelected: 'No tags selected.',
+  saving: 'Saving…', assigning: (name: string) => `Adding tag: ${name}`, removing: (name: string) => `Removing tag: ${name}`,
   presentOn: (count: number, total: number) => `On ${count} of ${total} cards`,
   hex: 'HEX', invalidHex: 'Enter a color in #RRGGBB format.',
 }, {
   squareSvg: 'SVG должен быть квадратным: ширина и высота viewBox должны совпадать.',
   findTag: 'Найти тег', tagPlaceholder: 'Найти тег…', projectTags: 'Теги проекта', configureTag: (name: string) => 'Настроить тег: ' + name,
   emptyTags: 'Тегов пока нет.', firstTags: 'Показаны первые 100 тегов. Уточните поиск.',
-  tagNotSaved: 'Тег не сохранён. Проверьте сообщение каталога и повторите действие.', svgLimit: 'Выберите SVG до 16 КБ.',
+  tagNotSaved: 'Тег не сохранён. Прочитайте сообщение об ошибке в Decks и повторите действие.', svgLimit: 'Выберите SVG до 16 КБ.',
   svgReadFailed: 'Не удалось прочитать SVG.', svgPrepareFailed: 'Не удалось подготовить SVG-иконку.', checkProperties: 'Проверьте свойства тега.',
   tagExists: 'Такой тег уже существует. Выберите его в списке для настройки.', appearanceSaved: 'Оформление тега сохранено.',
   tagCreated: 'Тег создан. Назначьте его в списке тегов карточки.', appearanceNotSaved: 'Оформление не сохранено. Проверьте актуальную версию и повторите.',
@@ -73,9 +80,14 @@ const text = defineText({
   svgHelp: 'До 16 КБ. Ширина и высота viewBox должны совпадать. Простые векторные фигуры без скриптов, стилей и внешних ссылок.',
   tagCard: 'Карточка тега', cardPlaceholder: 'Найти карточку каталога…', removeCard: 'Снять карточку', projectCards: 'Карточки проекта', emptyCards: 'В проекте пока нет карточек.',
   cardHelp: 'Карточка описывает тег в каталоге, например сторону в колоде «Фракции»; у тега она одна.',
-  preview: 'Предпросмотр', tag: 'Тег', conflict: 'Теги изменились в файлах. Черновик сохранён.', useCurrent: 'Использовать актуальную версию', cancel: 'Отмена', save: 'Сохранить', create: 'Создать тег',
+  preview: 'Предпросмотр', tag: 'Тег', conflict: 'Теги изменились в файлах. Актуальная версия заменит черновик.',
+  tagRemoved: 'Этого тега больше нет в реестре. Сохранить черновик нельзя.',
+  newTagConflict: 'Теги изменились в файлах. Это название по-прежнему свободно.',
+  useCurrent: 'Использовать актуальную версию', keepNew: 'Оставить черновик нового тега', cancel: 'Отмена', save: 'Сохранить', create: 'Создать тег',
+  discardPrompt: 'У тега есть несохранённые изменения.', continueEditing: 'Продолжить правку', discard: 'Отменить изменения',
   outsideRegistry: 'Вне реестра', sharedTags: 'Эти теги тоже видны команде.',
   selected: (count: number) => `Выбрано: ${count}`, noSelected: 'Теги не выбраны.',
+  saving: 'Запись…', assigning: (name: string) => `Добавление тега: ${name}`, removing: (name: string) => `Снятие тега: ${name}`,
   presentOn: (count: number, total: number) => `Есть у ${count} из ${total}`,
   hex: 'HEX', invalidHex: 'Введите цвет в формате #RRGGBB.',
 });
@@ -138,27 +150,39 @@ async function lucideTagSvg(Icon: LucideIcon) {
   return squareTagSvg(markup.replace(/\s(?:class|aria-hidden)="[^"]*"/gu, ''));
 }
 
-export function TagSelectionList({ tags, definitions = [], selected, query, onQueryChange, onToggle, onConfigure, disabled = false,
+type TagAssignment = { name: string; mode: 'add' | 'remove' };
+
+export function TagSelectionList({ tags, definitions = [], selected, query, onQueryChange, onToggle, onConfigure, disabled = false, assignment,
   assignedCards, showSelected = false, autoFocus = true, inputId, choiceClassName = '' }: {
   tags: ProjectTag[]; definitions?: readonly ProjectTag[]; selected: readonly string[]; query: string; onQueryChange: (value: string) => void;
   onToggle?: (name: string) => void; onConfigure?: (tag: ProjectTag) => void; disabled?: boolean;
+  assignment?: TagAssignment | null;
   assignedCards?: readonly { tags?: readonly string[] }[]; showSelected?: boolean; autoFocus?: boolean; inputId?: string; choiceClassName?: string;
 }) {
   const t = useText(text);
+  const activated = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // 2026-11-18: moving a checked row to a new position can drop native focus even when React keeps the node.
+    const button = activated.current;
+    if (button?.isConnected && !button.disabled && document.activeElement === document.body) moveFocus(button);
+    if (!assignment) activated.current = null;
+  }, [assignment, selected]);
   const definitionsByName = new Map(definitions.map(tag => [tag.name, tag]));
   const counts = new Map<string, number>();
   for (const card of assignedCards ?? []) for (const name of new Set(card.tags)) counts.set(name, (counts.get(name) ?? 0) + 1);
   const matching = tags.filter(tag => tag.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     .sort((a, b) => Number(selected.includes(b.name)) - Number(selected.includes(a.name)) || a.name.localeCompare(b.name));
   const visible = matching.slice(0, 100);
+  const assignmentStatus = assignment?.mode === 'add' ? t.assigning(assignment.name) : t.removing(assignment?.name ?? '');
   const groups = [
     { label: t.projectTags, tags: visible.filter(tag => definitionsByName.has(tag.name)) },
     { label: t.outsideRegistry, tags: visible.filter(tag => !definitionsByName.has(tag.name)) },
   ];
   return <div>
-    <label className="tag-search"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findTag}</span><input id={inputId} type="search" autoFocus={autoFocus} value={query} disabled={disabled} onChange={event => onQueryChange(event.target.value)} placeholder={t.tagPlaceholder} /></label>
+    <label className="tag-search control-well"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findTag}</span><input id={inputId} type="search" autoFocus={autoFocus} value={query} disabled={disabled} onChange={event => onQueryChange(event.target.value)} placeholder={t.tagPlaceholder} /></label>
     {showSelected && <div className="tag-selected-summary"><p className="tag-help">{t.selected(selected.length)}</p>
       {selected.length ? <CardTags tags={selected} definitions={definitions} /> : <p className="tag-help">{t.noSelected}</p>}
+      <span className="visually-hidden" role="status">{assignment ? assignmentStatus : t.selected(selected.length)}</span>
     </div>}
     <div className="tag-choice-list" role="group" aria-label={t.allTags}>
       {groups.filter(group => group.tags.length).map(group => <div className="tag-choice-group" role="group" aria-label={group.label} key={group.label}>
@@ -166,11 +190,20 @@ export function TagSelectionList({ tags, definitions = [], selected, query, onQu
         {group.tags.map(tag => <div className="tag-choice-row" key={tag.name}>
           <button type="button" className={('tag-choice ' + choiceClassName).trim()} role={onConfigure ? undefined : 'checkbox'}
             aria-checked={onConfigure ? undefined : selected.includes(tag.name)}
-            aria-label={onConfigure ? t.configureTag(tag.name) : tag.name} disabled={disabled}
-            onClick={() => onConfigure ? onConfigure(tag) : onToggle?.(tag.name)}>
+            aria-label={onConfigure ? t.configureTag(tag.name) : tag.name} disabled={disabled && !assignment} aria-disabled={assignment ? true : undefined}
+            onBlur={event => { if (event.relatedTarget && activated.current === event.currentTarget) activated.current = null; }}
+            onClick={event => {
+              if (disabled || assignment) return;
+              if (onConfigure) onConfigure(tag);
+              else {
+                if (assignment !== undefined && document.activeElement === event.currentTarget) activated.current = event.currentTarget;
+                onToggle?.(tag.name);
+              }
+            }}>
             {!onConfigure && <span className="tag-choice-check" aria-hidden="true" />}
             <TagBadge name={tag.name} definition={definitionsByName.get(tag.name)} />
             {onConfigure && <Pencil className="tag-choice-action" size={14} aria-hidden="true" />}
+            {assignment?.name === tag.name && <span className="tag-choice-pending" aria-hidden="true">{t.saving}</span>}
           </button>
           {assignedCards && <span className="tag-choice-count">{t.presentOn(counts.get(tag.name) ?? 0, assignedCards.length)}</span>}
         </div>)}
@@ -185,6 +218,7 @@ export function TagSelectionList({ tags, definitions = [], selected, query, onQu
 }
 
 interface TagDraft extends ProjectTag { hash: string; existing: boolean }
+type DraftExit = 'list' | 'dialog';
 const colors = ['#687e9c', '#cc5c65', '#c27d38', '#8c8d39', '#3b9573', '#3c8caa', '#677bc5', '#a56bad'];
 const dotColors = colors.filter(color => color !== defaultTagColor);
 const decorations: readonly TagDecoration[] = ['none', 'color', 'emoji', 'icon'];
@@ -204,10 +238,16 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
   const [decoration, setDecoration] = useState<TagDecoration>('none');
   const [selectedIconName, setSelectedIconName] = useState('');
   const [draft, setDraft] = useState<TagDraft | null>(null);
+  const [draftExit, setDraftExit] = useState<DraftExit | null>(null);
   const [hexDraft, setHexDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [assignment, setAssignment] = useState<TagAssignment | null>(null);
   const [message, setMessage] = useState<TagFeedback | null>(null);
   const inFlight = useRef(false);
+  const originalDraft = useRef<TagDraft | null>(null);
+  const exitOpener = useRef<HTMLElement | null>(null);
+  const continueButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const inputId = useId();
   const cardInputId = useId();
@@ -217,6 +257,12 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
   const cardsById = useMemo(() => new Map(catalog.cards.map(item => [item.id, item])), [catalog.cards]);
   const current = catalog.cards.find(item => item.id === card.id) ?? card;
   const conflict = Boolean(draft && draft.hash !== (catalog.tagsHash ?? ''));
+  const savedTag = conflict && draft ? catalog.projectTags?.find(tag => tag.name === draft.name.trim()) : undefined;
+  const missingTagMessage = draft?.existing ? t.tagRemoved : t.newTagConflict;
+  const original = originalDraft.current;
+  const dirty = Boolean(draft && original && (draft.name !== original.name || draft.color !== original.color ||
+    draft.emoji !== original.emoji || draft.iconSvg !== original.iconSvg || draft.cardId !== original.cardId ||
+    decoration !== tagDecoration(original) || (hexDraft !== null && hexDraft !== original.color)));
   const invalidHex = hexDraft !== null && !/^#[0-9a-f]{6}$/iu.test(hexDraft);
   const unavailable = disabled || busy;
   const cardMatches = useMemo(() => {
@@ -227,15 +273,43 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
   const linkedCard = draft?.cardId ? cardsById.get(draft.cardId) : undefined;
   const matchingEmojis = findTagEmojis(emojiQuery);
   const matchingIcons = tagIcons.filter(([name]) => name.toLocaleLowerCase().includes(iconQuery.trim().toLocaleLowerCase()));
+  useLayoutEffect(() => {
+    if (draftExit) moveFocus(continueButton.current);
+    else if (exitOpener.current) {
+      const opener = exitOpener.current;
+      exitOpener.current = null;
+      if (draft) moveFocus(opener.isConnected ? opener : nameInput.current);
+    }
+  }, [draftExit, draft]);
+
+  function leaveEditor(target: DraftExit) {
+    setDraft(null); setDraftExit(null); setMessage(null);
+    if (target === 'dialog') { setOpen(false); onOpenChange?.(false); setCardQuery(''); }
+  }
+
+  function requestExit(target: DraftExit) {
+    if (inFlight.current || busy || draftExit) return;
+    if (!dirty) { leaveEditor(target); return; }
+    const focused = document.activeElement;
+    exitOpener.current = focused instanceof HTMLElement && focused.closest('.tag-picker-dialog') ? focused : nameInput.current;
+    setDraftExit(target);
+  }
+
+  function keepEditing() {
+    setDraftExit(null);
+  }
+
   function changeOpen(next: boolean) {
     if (inFlight.current || busy || (!open && disabled)) return;
-    setOpen(next); onOpenChange?.(next); setDraft(null); setMessage(null); setCardQuery('');
-    if (next) setQuery('');
+    if (!next) { requestExit('dialog'); return; }
+    setOpen(true); onOpenChange?.(true); setDraft(null); setMessage(null); setCardQuery(''); setQuery('');
   }
   function configure(tag?: ProjectTag) {
-    setDraft({ name: tag?.name ?? query.trim(), color: tag?.color ?? defaultTagColor,
+    const next = { name: tag?.name ?? query.trim(), color: tag?.color ?? defaultTagColor,
       ...(tag?.emoji ? { emoji: tag.emoji } : {}), ...(tag?.iconSvg ? { iconSvg: tag.iconSvg } : {}), ...(tag?.cardId ? { cardId: tag.cardId } : {}),
-      hash: catalog.tagsHash ?? '', existing: Boolean(tag && catalog.projectTags?.some(item => item.name === tag.name)) });
+      hash: catalog.tagsHash ?? '', existing: Boolean(tag && catalog.projectTags?.some(item => item.name === tag.name)) };
+    originalDraft.current = next;
+    setDraft(next);
     setDecoration(tag ? tagDecoration(tag) : 'none');
     setIconTab(tag?.iconSvg ? 'svg' : 'icons');
     setSelectedIconName('');
@@ -243,14 +317,15 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
   }
   async function toggle(name: string) {
     if (unavailable || inFlight.current) return;
-    inFlight.current = true; setBusy(true); setMessage(null);
+    const mode = current.tags?.includes(name) ? 'remove' : 'add';
+    inFlight.current = true; setBusy(true); setAssignment({ name, mode }); setMessage(null);
     try {
       const saved = await onEdit({ action: 'bulk-edit-cards', manifestHash: catalog.manifestHash, optionsHash: catalog.optionsHash ?? '',
         cards: [{ cardId: current.id, sourceHash: current.sourceHash }],
-        change: { kind: 'tags', tags: [name], mode: current.tags?.includes(name) ? 'remove' : 'add' } });
+        change: { kind: 'tags', tags: [name], mode } });
       if (!saved) setMessage({ key: 'tagNotSaved' });
     } catch { setMessage({ key: 'tagNotSaved' }); }
-    finally { inFlight.current = false; setBusy(false); }
+    finally { inFlight.current = false; setBusy(false); setAssignment(null); }
   }
   async function chooseIcon(file?: File) {
     if (!file || unavailable || !draft || inFlight.current) return;
@@ -285,7 +360,7 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
     else { setDraft({ ...draft, emoji: undefined }); setIconTab(draft.iconSvg ? 'svg' : 'icons'); }
   }
   async function saveDefinition() {
-    if (!draft || unavailable || conflict || invalidHex || inFlight.current) return;
+    if (!draft || unavailable || draftExit || conflict || invalidHex || inFlight.current) return;
     if (decoration === 'emoji' && !draft.emoji) { setMessage({ key: 'pickEmoji' }); return; }
     if (decoration === 'icon' && !draft.iconSvg) { setMessage({ key: 'pickIcon' }); return; }
     let tag: ProjectTag;
@@ -302,23 +377,31 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
     finally { inFlight.current = false; setBusy(false); }
   }
   const selection = <TagSelectionList tags={tags} definitions={catalog.projectTags} selected={current.tags ?? []} query={query} onQueryChange={setQuery}
-    onToggle={name => void toggle(name)} disabled={unavailable || open} showSelected autoFocus={false} choiceClassName="card-properties-tag-chip" />;
+    onToggle={name => void toggle(name)} disabled={unavailable || open} assignment={assignment} showSelected autoFocus={false} choiceClassName="card-properties-tag-chip" />;
   let heading = t.configureTags;
   if (draft) heading = draft.existing ? t.configure : t.newTag;
   return <div className={'card-tag-control' + (inline ? ' is-inline' : '')}>
     {inline ? selection : <CardTags tags={current.tags} definitions={catalog.projectTags} cardsById={cardsById} />}
     <Dialog.Root open={open} onOpenChange={changeOpen}>
       <Dialog.Trigger asChild><Button type="button" variant="ghost" size="sm" className="card-tag-open" disabled={unavailable} title={t.configureTags}><Tags size={14} />{t.configureTags}</Button></Dialog.Trigger>
-      <Dialog.Portal><Dialog.Overlay className="card-journey-overlay" /><Dialog.Content className="tag-picker-dialog dialog-panel" aria-busy={busy}
-        onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy || draft) event.preventDefault(); }}>
-        <header className="tag-picker-heading dialog-head"><div><Dialog.Title className="dialog-title">{heading}</Dialog.Title><Dialog.Description>{t.description}</Dialog.Description></div>
-          <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={t.close} onClick={() => changeOpen(false)}><X size={17} /></Button></header>
+      <Dialog.Portal><Dialog.Overlay className="card-journey-overlay" /><HeldWhileClosing open={open}><Dialog.Content className="tag-picker-dialog dialog-panel" aria-busy={busy}
+        onEscapeKeyDown={event => {
+          if (busy || draftExit || dirty) event.preventDefault();
+          if (draftExit) keepEditing();
+          else if (dirty) requestExit('dialog');
+        }} onPointerDownOutside={event => {
+          if (busy || draftExit || dirty) event.preventDefault();
+          if (dirty) requestExit('dialog');
+        }}>
+        <DialogHeader className="tag-picker-heading" title={heading} description={t.description}>
+          <DialogCloseButton disabled={busy || Boolean(draftExit)} aria-label={t.close} onClick={() => requestExit('dialog')} />
+        </DialogHeader>
         <div className="tag-picker-body dialog-body">
         {draft && <form id={formId} className="tag-editor" onSubmit={event => { event.preventDefault(); void saveDefinition(); }}>
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setDraft(null); setMessage(null); }}><ArrowLeft size={14} />{t.allTags}</Button>
+           <Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(draftExit)} onClick={() => requestExit('list')}><ArrowLeft size={14} />{t.allTags}</Button>
           <div className="tag-preview" aria-label={t.preview}><span className="tag-preview-label">{t.preview}</span><TagBadge name={draft.name || t.tag} definition={{ name: draft.name || t.tag, color: draft.color, emoji: draft.emoji, iconSvg: draft.iconSvg }} /></div>
-          <fieldset disabled={unavailable}>
-            <label>{t.name}<input value={draft.name} maxLength={80} readOnly={draft.existing} onChange={event => setDraft({ ...draft, name: event.target.value })} required autoFocus={!draft.existing} /></label>
+           <fieldset disabled={unavailable || Boolean(draftExit)}>
+             <label>{t.name}<input className="control-well" ref={nameInput} value={draft.name} maxLength={80} readOnly={draft.existing} onChange={event => setDraft({ ...draft, name: event.target.value })} required autoFocus={!draft.existing} /></label>
             {draft.existing && <p className="tag-help">{t.nameHelp}</p>}
             <section className="tag-icon-editor" aria-label={t.decoration}>
               <div className="tag-icon-heading"><span>{t.decoration}</span></div>
@@ -335,12 +418,12 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
               <p className="tag-help">{t.decorationHelp}</p>
               {(decoration === 'color' || decoration === 'icon') && <>
                 <div className="tag-colors" role="group" aria-label={decoration === 'icon' ? t.iconColor : t.tagColor}>{(decoration === 'icon' ? colors : dotColors).map(color => <button type="button" key={color} className="tag-color-swatch" aria-label={t.color(color)} aria-pressed={draft.color.toLowerCase() === color} style={{ backgroundColor: color }} onClick={() => { setDraft({ ...draft, color }); setHexDraft(null); }}>{draft.color.toLowerCase() === color && <Check size={14} />}</button>)}<label className="tag-custom-color"><span className="visually-hidden">{t.customColor}</span><input type="color" value={draft.color} onChange={event => { setDraft({ ...draft, color: event.target.value }); setHexDraft(null); }} /></label></div>
-                <label className="tag-hex">{t.hex}<input value={hexDraft ?? draft.color} spellCheck={false} maxLength={7} aria-invalid={invalidHex} aria-describedby={invalidHex ? formId + '-hex-error' : undefined}
+                <label className="tag-hex">{t.hex}<input className="control-well" value={hexDraft ?? draft.color} spellCheck={false} maxLength={7} aria-invalid={invalidHex} aria-describedby={invalidHex ? formId + '-hex-error' : undefined}
                   onChange={event => { const color = event.target.value; setHexDraft(color); if (/^#[0-9a-f]{6}$/iu.test(color)) setDraft({ ...draft, color }); }} /></label>
                 {invalidHex && <p id={formId + '-hex-error'} className="tag-help" role="alert">{t.invalidHex}</p>}
               </>}
               {decoration === 'emoji' && <div className="tag-icon-panel">
-                <label className="tag-search"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findEmoji}</span><input type="search" value={emojiQuery} onChange={event => setEmojiQuery(event.target.value)} placeholder={t.emojiPlaceholder} /></label>
+                <label className="tag-search control-well"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findEmoji}</span><input type="search" value={emojiQuery} onChange={event => setEmojiQuery(event.target.value)} placeholder={t.emojiPlaceholder} /></label>
                 <div className="tag-symbol-grid" role="group" aria-label={t.emoji}>
                   {matchingEmojis.map(item => <button type="button" className="tag-symbol-choice" key={item.emoji} aria-label={t.emojiName(item.emoji)} aria-pressed={draft.emoji === item.emoji} title={item.keywords} onClick={() => { setDraft({ ...draft, emoji: item.emoji, iconSvg: undefined }); setMessage(null); }}>{item.emoji}</button>)}
                 </div>
@@ -352,7 +435,7 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
                 </div>
                 <div className="tag-icon-panel" role="tabpanel" id={iconPanelId + '-panel'} aria-labelledby={iconPanelId + '-' + iconTab}>
                   {iconTab === 'icons' && <>
-                    <label className="tag-search"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findIcon}</span><input type="search" value={iconQuery} onChange={event => setIconQuery(event.target.value)} placeholder={t.iconPlaceholder} /></label>
+                <label className="tag-search control-well"><Search size={15} aria-hidden="true" /><span className="visually-hidden">{t.findIcon}</span><input type="search" value={iconQuery} onChange={event => setIconQuery(event.target.value)} placeholder={t.iconPlaceholder} /></label>
                     <div className="tag-symbol-grid" role="group" aria-label={t.lucideIcons}>
                       {matchingIcons.map(([name, Icon]) => <button type="button" className="tag-symbol-choice" key={name} aria-label={t.iconName(name)} aria-pressed={Boolean(draft.iconSvg) && selectedIconName === name} title={name} onClick={() => chooseLucideIcon(name, Icon)}><Icon size={20} /></button>)}
                     </div>
@@ -367,7 +450,7 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
             </section>
             <div className="tag-card-link">
               <label htmlFor={cardInputId}><Search size={15} />{t.tagCard}</label>
-              <input id={cardInputId} type="search" value={cardQuery} placeholder={t.cardPlaceholder} disabled={unavailable}
+              <input className="control-well" id={cardInputId} type="search" value={cardQuery} placeholder={t.cardPlaceholder} disabled={unavailable}
                 onChange={event => setCardQuery(event.target.value)} />
               {linkedCard && <div className="tag-card-selected"><span className="tag-card-selected-title">{linkedCard.title}</span><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setDraft({ ...draft, cardId: undefined })}>{t.removeCard}</Button></div>}
               {cardMatches.length > 0 && <div className="tag-card-results" role="listbox" aria-label={t.projectCards}>
@@ -381,15 +464,27 @@ export function TagPicker({ card, catalog, disabled, onEdit, onOpenChange, inlin
               <p className="tag-help">{t.cardHelp}</p>
             </div>
           </fieldset>
-          {conflict && <div className="tag-conflict" role="alert">{t.conflict}<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDraft({ ...draft, hash: catalog.tagsHash ?? '' })}>{t.useCurrent}</Button></div>}
         </form>}
         {!draft && <><TagSelectionList tags={tags} definitions={catalog.projectTags} selected={[]} query={query} onQueryChange={setQuery} onConfigure={configure} disabled={unavailable} />
           <Button type="button" variant="ghost" size="sm" className="tag-create" disabled={unavailable} onClick={() => configure()}><Plus size={15} />{t.create}{validTagName(query.trim()) && !tags.some(tag => tag.name === query.trim()) ? ' «' + query.trim() + '»' : ''}</Button>
         </>}
         {message && <p className="tag-feedback" role="status">{'key' in message ? t[message.key] : message.message}</p>}
         </div>
-        {draft && <footer className="tag-editor-actions dialog-foot"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>{t.cancel}</Button><Button type="submit" form={formId} disabled={unavailable || conflict || invalidHex || !validTagName(draft.name.trim())}>{busy && <LoaderCircle size={14} className="spin" />}{draft.existing ? t.save : t.create}</Button></footer>}
-      </Dialog.Content></Dialog.Portal>
+         {draft && <footer className="tag-editor-actions dialog-foot">
+           {draftExit ? <><p className="tag-editor-notice" role="alert">{t.discardPrompt}</p>
+             <Button ref={continueButton} type="button" variant="outline" onClick={keepEditing}>{t.continueEditing}</Button>
+             <Button type="button" className="destructive" onClick={() => leaveEditor(draftExit)}>{t.discard}</Button></>
+           : <>{conflict && <>
+             <p className="tag-editor-notice" role="alert">{savedTag ? t.conflict : missingTagMessage}</p>
+             {savedTag && <Button type="button" variant="outline" size="sm" disabled={unavailable} onClick={() => { configure(savedTag); moveFocus(nameInput.current); }}>{t.useCurrent}</Button>}
+             {!savedTag && !draft.existing && <Button type="button" variant="outline" size="sm" disabled={unavailable} onClick={() => {
+               setDraft({ ...draft, hash: catalog.tagsHash ?? '' }); setMessage(null); moveFocus(nameInput.current);
+             }}>{t.keepNew}</Button>}
+           </>}
+             <Button type="button" variant="ghost" disabled={busy} onClick={() => requestExit('list')}>{t.cancel}</Button>
+             <Button type="submit" form={formId} disabled={unavailable || conflict || invalidHex || !validTagName(draft.name.trim())}>{busy && <LoaderCircle size={14} className="spin" />}{draft.existing ? t.save : t.create}</Button></>}
+         </footer>}
+      </Dialog.Content></HeldWhileClosing></Dialog.Portal>
     </Dialog.Root>
     {inline && !open && message && <p className="tag-feedback" role="status">{'key' in message ? t[message.key] : message.message}</p>}
   </div>;

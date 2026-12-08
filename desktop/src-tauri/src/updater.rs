@@ -586,8 +586,13 @@ fn extract_summary(notes: &str) -> NotesSummary {
         } else if let Some(heading) = line.strip_prefix("### ") {
             section = heading.trim_end_matches('#').trim().to_lowercase();
         } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            // 2026-12-07: since 0.7.0 the changelog groups a release by topic (### Cards,
+            // ### Interface, ...), so every section except Fixed and Removed lends its bold
+            // lead-ins to the summary; listing only Added and Changed left the window empty.
             match section.as_str() {
-                "added" | "changed" | "добавлено" | "изменено" => {
+                "fixed" | "исправлено" => summary.fixes += 1,
+                "removed" | "удалено" => (),
+                _ => {
                     if let Some((title, _)) = item
                         .strip_prefix("**")
                         .and_then(|item| item.split_once("**"))
@@ -597,8 +602,6 @@ fn extract_summary(notes: &str) -> NotesSummary {
                         }
                     }
                 }
-                "fixed" | "исправлено" => summary.fixes += 1,
-                _ => (),
             }
         }
     }
@@ -1262,6 +1265,18 @@ mod tests {
             extract_summary("unstructured notes"),
             NotesSummary::default()
         );
+    }
+
+    #[test]
+    fn notes_summary_reads_topic_sections_but_not_removed_ones() {
+        let notes = "### Cards\n\n- **Readable history.** Details\n\n### Desktop shell\n\n- **Start-screen recovery.** More\n- No bold title.\n### Removed\n- **Old flag.** Gone\n### Fixed\n- **A crash.** Details";
+        assert_eq!(
+            summary_text(notes, "en"),
+            "Readable history.\nStart-screen recovery.\nFixed: 1"
+        );
+        let russian =
+            "### Карточки\n- **История.** Подробности\n### Удалено\n- **Старый флаг.** Нет";
+        assert_eq!(summary_text(russian, "ru"), "История.");
     }
 
     #[test]

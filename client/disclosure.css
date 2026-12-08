@@ -1,0 +1,10 @@
+/* 2026-11-29: one disclosure look on the board and the desktop pages. The platform triangle differed by engine and sat on
+   the baseline like a bullet; a 12px chevron in the text colour points right while closed and down while open. The
+   Timeline scope menu draws its own trigger. Kept at element specificity so a component can place the chevron inside its
+   own summary layout. */
+:root { --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:where(details:not(.planning-scope-menu)) > summary { list-style: none; cursor: pointer; }
+:where(details:not(.planning-scope-menu)) > summary::-webkit-details-marker { display: none; }
+:where(details:not(.planning-scope-menu)) > summary::before { content: ""; display: inline-block; flex-shrink: 0; width: 12px; height: 12px; margin-inline-end: var(--space-1); vertical-align: -1px; background: currentColor; -webkit-mask: var(--disclosure-chevron) center / contain no-repeat; mask: var(--disclosure-chevron) center / contain no-repeat; rotate: -90deg; transition: rotate var(--motion-feedback) var(--ease-out); }
+:where(details[open]:not(.planning-scope-menu)) > summary::before { rotate: 0deg; }
+@media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }

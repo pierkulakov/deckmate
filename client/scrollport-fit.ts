@@ -9,8 +9,21 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
  * so siblings (the open card's section column and Sub Cards panel) end at the same visible bottom; nothing happens when
  * the resolver finds no element (Focus Mode's portal lives outside .workspace-main).
  */
+/** The measured panel is the element that holds the ref. */
+export const fitSelf = (element: HTMLElement) => element;
+
+/**
+ * The element that scrolls the open card's text. 2026-12-07: a low or touch desktop window and the phone shell scroll all
+ * rows of the reading sheet above its band instead of its panels (card-preview.css, card-focus-mode.css), so a reading
+ * place saved or restored on the panels alone would always be zero there.
+ */
+export function cardReadingScroller(panels: HTMLElement): HTMLElement {
+  const rows = panels.parentElement;
+  return rows && getComputedStyle(rows).overflowY === 'auto' ? rows : panels;
+}
+
 export function useScrollportFitHeight(resolve: (start: HTMLElement) => HTMLElement | null, variable: string,
-  share?: (panel: HTMLElement) => HTMLElement | null): RefObject<HTMLElement | null> {
+  share?: (panel: HTMLElement) => HTMLElement | null, measureOnMount = false): RefObject<HTMLElement | null> {
   const start = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const element = start.current ? resolve(start.current) : null;
@@ -38,9 +51,14 @@ export function useScrollportFitHeight(resolve: (start: HTMLElement) => HTMLElem
     function schedule() {
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); });
     }
-    const observer = new ResizeObserver(schedule);
+    // 2026-11-26: the first size delivery already has the mounted layout; measuring inside React's
+    // commit forces it early, then measures exactly the same panel again. Scrolls still coalesce.
+    // 2026-11-29: a panel whose height (not only its cap) follows the measurement measures in its own commit. The first
+    // delivery of the observer came 150 ms later while a deck opened, and the Overview sheet showed the taller pinned-offset
+    // height until then.
+    if (measureOnMount) measure();
+    const observer = new ResizeObserver(measure);
     for (const node of [panel, scrollport, panel.closest('.catalog-view')]) if (node) observer.observe(node);
-    measure();
     scrollport?.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, { passive: true });
@@ -55,6 +73,6 @@ export function useScrollportFitHeight(resolve: (start: HTMLElement) => HTMLElem
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
     };
-  }, [resolve, variable, share]);
+  }, [resolve, variable, share, measureOnMount]);
   return start;
 }

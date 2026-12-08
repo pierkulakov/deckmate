@@ -101,7 +101,7 @@ describe.skipIf(!browserPath)('catalog refresh continuity with real file events'
     await page.send('Emulation.setCPUThrottlingRate', { rate: cpu });
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await page.send('Page.navigate', { url: origin + '/?view=deck&catalogSource=sandbox&' + query });
-    await page.until(`Boolean(document.querySelector('.deck-card, .catalog-deck-cover'))`, 400);
+    await page.until(`Boolean(document.querySelector('.first-screen[data-state="ready"]') && document.querySelector('.deck-card, .catalog-deck-cover'))`, 400);
     await page.callFunction(`theme => { document.documentElement.classList.toggle('dark', theme === 'dark'); localStorage.setItem('deckmate-theme', theme); }`, theme);
     await waitForLayout(page.evaluate, '.deck-card, .catalog-deck-cover, .topbar');
     await page.until(`window.refreshTest && window.refreshTest.catalog() !== null`, 600);
@@ -191,7 +191,9 @@ describe.skipIf(!browserPath)('catalog refresh continuity with real file events'
         window.editorFrames = [];
         const sample = () => {
           const reading = document.querySelector('.card-preview-document');
+          // 2026-11-18: the editor may stay visible while saving, but a frame without either view is a regression.
           if (reading) window.editorFrames.push(reading.textContent.includes(text));
+          else if (!document.querySelector('.card-edit-text')) window.editorFrames.push(false);
           window.editorFrame = requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -235,19 +237,27 @@ describe.skipIf(!browserPath)('catalog refresh continuity with real file events'
     expectStable(refresh);
   }, 30000);
 
-  it('retains visible DOM nodes when the card count crosses the virtualization threshold in either direction', async () => {
+  async function openGridProbe() {
+    // 2026-11-26: at desktop width all 50 cards fit, including the card deliberately removed on shrink.
+    // Both probes need a scrollable window regardless of the viewport left by the previous test.
     await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
     await page.send('Page.navigate', { url: new URL('?gridProbe', browserFixtureUrl('catalog-refresh')).href });
     await page.until(`document.querySelectorAll('[data-deck-card]').length === 49`);
+  }
+
+  it('retains visible DOM nodes when the card count crosses the virtualization threshold in either direction', async () => {
+    await openGridProbe();
     await waitForLayout(page.evaluate, '.deck-card');
     await page.evaluate(`document.querySelector('.workspace-main').scrollTop = 1500`);
     await waitForLayout(page.evaluate, '.deck-card');
-    await page.callFunction(startMeasurement, '[data-deck-card]', '.workspace-main');
+    expect(await page.evaluate(`document.querySelector('.workspace-main').scrollTop`)).toBeGreaterThan(0);
+    expect(await page.callFunction(startMeasurement, '[data-deck-card]', '.workspace-main')).toBeGreaterThan(0);
     await page.evaluate(`window.refreshTest.resize(50)`);
     await page.until(`Boolean(document.querySelector('[data-virtual-card-grid]'))`);
     await waitForLayout(page.evaluate, '.deck-card');
     const enabled = await measure('threshold 49→50');
-    await page.callFunction(startMeasurement, '[data-deck-card]', '.workspace-main');
+    expect(await page.callFunction(startMeasurement, '[data-deck-card]', '.workspace-main')).toBeGreaterThan(0);
     await page.evaluate(`window.refreshTest.resize(49)`);
     await page.until(`document.querySelectorAll('[data-deck-card]').length === 49`);
     await waitForLayout(page.evaluate, '.deck-card');
@@ -257,8 +267,7 @@ describe.skipIf(!browserPath)('catalog refresh continuity with real file events'
   }, 15000);
 
   it('keeps the virtual window while its ancestor moves and fresh card objects arrive', async () => {
-    await page.send('Page.navigate', { url: new URL('?gridProbe', browserFixtureUrl('catalog-refresh')).href });
-    await page.until(`document.querySelectorAll('[data-deck-card]').length === 49`);
+    await openGridProbe();
     await page.evaluate(`window.refreshTest.resize(80)`);
     await page.until(`Boolean(document.querySelector('[data-virtual-card-grid]'))`);
     await page.evaluate(`document.querySelector('.workspace-main').scrollTop = 1600`);

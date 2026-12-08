@@ -43,6 +43,7 @@ const messages = defineText({
   planSaved: "The plan was saved, but the updated catalog could not be loaded. Try again to verify the result.",
   journeyMissing: "Journey not found.",
   summaryFailed: "Could not build the summary.",
+  fileRange: "from/to require a Markdown file and an inclusive line range starting at 1.",
   contentStrings: "The card title and text must be strings.",
   importFailed: "Could not import CSV.",
   importChanged: "The source changed in the files. Refresh the catalog and import again.",
@@ -63,6 +64,7 @@ const messages = defineText({
   planSaved: "План сохранён, но обновлённый каталог не получен. Повторите действие для сверки результата.",
   journeyMissing: "Journey не найден.",
   summaryFailed: "Не удалось собрать сводку.",
+  fileRange: "Параметры from/to требуют Markdown-файл и включающий диапазон строк, начиная с 1.",
   contentStrings: "Название и текст карточки должны быть строками.",
   importFailed: "Не удалось импортировать CSV.",
   importChanged: "Источник изменился в файлах. Обновите каталог и повторите импорт.",
@@ -737,7 +739,7 @@ export async function createApp(config: ServerConfig, options: { deferStartup?: 
     reply.header('Content-Security-Policy', `default-src 'none'; sandbox; ${framingHeaders['Content-Security-Policy']}`);
     if (request.query.from !== undefined || request.query.to !== undefined) {
       if (extension !== '.md' || !/^[1-9]\d*$/u.test(request.query.from ?? '') || !/^[1-9]\d*$/u.test(request.query.to ?? '')) {
-        throw new CatalogError(422, 'from/to require a Markdown file and an inclusive line range starting at 1.');
+        throw new CatalogError(422, serverText(messages).fileRange);
       }
       try {
         const { readFileLines } = await import('./agent-brief.ts');

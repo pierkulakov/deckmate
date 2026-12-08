@@ -5,8 +5,8 @@
    The row's search, scope controls and track select are shared with the card scopes (catalog-header.css). */
 /* 2026-11-13: the live home scrollport owns the page light, so short loading, empty and error surfaces reach the window bottom. */
 .workspace-main.board-main:has(> .deck-gallery:not(.deck-transition-ghost)) { background-color: var(--canvas); background-image: var(--gallery-light); background-repeat: no-repeat; background-attachment: fixed; }
-.catalog-view.deck-gallery { --cover-width: var(--gallery-cover-width); --cover-height: var(--gallery-cover-height); --cover-radius: calc(var(--cover-width) / 16.5); --shelf-inset: var(--space-6); max-width: none; min-height: 100%; padding: 20px 24px 56px 16px; background: none; }
-.deck-gallery .deck-gallery-header { display: flex; align-items: flex-start; gap: var(--space-4); min-height: 52px; margin: 0 0 20px; padding: 0 0 0 var(--shelf-inset); border: 0; }
+.catalog-view.deck-gallery { --cover-width: var(--gallery-cover-width); --cover-height: var(--gallery-cover-height); --cover-radius: calc(var(--cover-width) / 16.5); max-width: none; background: none; }
+.deck-gallery .deck-gallery-header { display: flex; align-items: flex-start; gap: var(--space-4); min-height: 52px; margin: 0 0 var(--space-4); padding: 0 0 0 var(--shelf-inset); border: 0; }
 .deck-gallery .deck-gallery-project { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 0 1 auto; }
 @media (min-width: 1101px) {
   .deck-gallery .deck-gallery-project { flex: 1 1 0; }
@@ -17,13 +17,15 @@
 /* 2026-11-09: the file inventory is a caption under the project name rather than a footer line under the covers:
    numbers in Geist Mono like the scope choices' counts, parts wrap whole at the separators. */
 .deck-gallery .deck-gallery-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.deck-gallery .catalog-source { margin: 0; min-height: var(--text-help-leading); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--ink); font-size: 12px; line-height: 16px; }
+.deck-gallery .catalog-source { margin: 0; min-height: var(--text-help-leading); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--ink); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .deck-gallery .catalog-source-part { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+/* 2026-11-29: the counted parts are one reserved group (ReservedGroup); like the line before, they wrap on narrow screens. */
+.deck-gallery .catalog-source-parts > span { flex-wrap: wrap; }
 .deck-gallery .catalog-source.is-loading { flex-wrap: nowrap; gap: var(--space-2); color: var(--muted); }
 .deck-gallery .catalog-source.is-loading svg { flex: 0 0 var(--space-3); width: var(--space-3); height: var(--space-3); }
 .deck-gallery .catalog-source.is-loading span { min-width: 0; overflow-wrap: anywhere; }
 .deck-gallery .catalog-source.is-resolution { color: var(--muted); }
-.deck-gallery .catalog-source-count { color: var(--ink); font: 500 11px/16px 'Geist Mono', monospace; font-variant-numeric: tabular-nums; }
+.deck-gallery .catalog-source-count { color: var(--ink); }
 .deck-gallery .catalog-source .dot-separator { opacity: .6; }
 .deck-gallery .catalog-source-warnings { padding: 0; border: 0; border-radius: var(--control-radius); background: none; color: var(--warning-ink); font: inherit; font-weight: 500; letter-spacing: .01em; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 @media (hover: hover) { .deck-gallery .catalog-source-warnings:hover { text-decoration-thickness: 2px; } }
@@ -36,7 +38,6 @@
 .deck-gallery .deck-gallery-name h1 { min-width: 0; }
 .deck-gallery .catalog-warnings { max-height: 240px; margin: 0 0 12px var(--shelf-inset); padding: 10px 14px 10px 30px; overflow: auto; list-style: disc; border: .67px solid color-mix(in srgb, var(--warning-ink) 35%, transparent); border-radius: var(--glass-radius); background: var(--warning-bg); color: var(--warning-ink); font-size: 12px; line-height: 1.6; }
 .deck-gallery .catalog-warnings li { overflow-wrap: anywhere; }
-.deck-gallery .deck-gallery-search-status { margin: -12px 0 12px var(--shelf-inset); color: var(--muted); font-size: 12px; }
 /* 2026-11-10: the flat face and crisp edge stay behind the content so the frozen gallery can fade them while a row
    travels to an open deck, without adding a blur layer. */
 .deck-gallery .catalog-spaces { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
@@ -49,7 +50,7 @@
 .deck-gallery .catalog-space-heading h2 > button { align-items: flex-start; flex-wrap: nowrap; gap: var(--space-2); max-width: 100%; min-height: 32px; padding: 0; border-radius: var(--control-radius); font-size: 17px; font-weight: 600; line-height: 24px; color: var(--ink); }
 .deck-gallery .catalog-space-heading h2 > button > span { flex: 1; min-width: 0; padding-block: var(--space-1); font-weight: inherit; }
 .deck-gallery .catalog-space-heading h2 > button > svg { margin-top: 7.5px; }
-.deck-gallery .catalog-space-heading .catalog-space-count { flex-shrink: 0; margin: 0; padding-top: 9px; color: var(--muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.deck-gallery .catalog-space-heading .catalog-space-count { flex-shrink: 0; margin: 0; padding-top: 9px; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); font-variant-numeric: tabular-nums; }
 /* 2026-11-10: draw the cell around the text, excluding the existing baseline inset without moving the heading. */
 
 /* Search disables collapsing, not the heading's information. */
@@ -66,12 +67,11 @@
 }
 /* 2026-11-13: loading is the same table, not a second layout. Only opacity changes when confirmed content arrives. */
 .deck-gallery .gallery-body { min-width: 0; }
-.deck-gallery[data-state="ready"] > .gallery-body, .deck-gallery[data-state="empty"] > .gallery-body, .deck-gallery[data-state="error"] > .gallery-body { animation: gallery-reveal var(--motion-feedback) var(--ease-out); }
+.deck-gallery:is([data-state="ready"], [data-state="empty"], [data-state="error"]) > .gallery-body:not([data-cached]) { animation: gallery-reveal var(--motion-feedback) var(--ease-out); }
 @keyframes gallery-reveal { from { opacity: 0; } to { opacity: 1; } }
 /* Independent pulse values arrive in the reserved tracks; fading their content keeps the metric swap out of layout-shift scoring. */
-.project-pulse :is(.project-pulse-value, .project-pulse-detail, .project-pulse-days, .project-pulse-run-bottom) { animation: gallery-reveal var(--motion-feedback) var(--ease-out); }
+.project-pulse:not([data-cached]) :is(.project-pulse-value, .project-pulse-detail, .project-pulse-days, .project-pulse-run-bottom) { animation: gallery-reveal var(--motion-feedback) var(--ease-out); }
 .deck-gallery .catalog-heading-actions[aria-disabled="true"] .catalog-nav-count { visibility: hidden; }
-.deck-gallery .catalog-nav-count { min-width: 2ch; text-align: start; }
 .deck-gallery .catalog-space-heading .shape-heading { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-height: calc(var(--space-4) * 2); margin: 0; }
 .shape-line { display: block; width: var(--space-10); max-width: 100%; height: var(--space-2); border-radius: var(--control-radius); background: var(--pulse-track); }
 .shape-heading .shape-title { flex-shrink: 1; width: calc(var(--gallery-cover-width) + var(--space-6)); height: var(--space-3); }

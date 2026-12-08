@@ -56,16 +56,26 @@
 /* Both marks keep side bearings inside their boxes; the offsets put their ink on the band's 7px inset, in line with the Hero steps. */
 .deck-card-metrics svg.effort-icon { width: 16px; height: 16px; margin: 0 -2px 0 -3px; }
 .deck-card-metrics .priority-icon svg { display: block; margin-right: -2px; }
-/* 2026-11-11: an editable metric is a button whose target fills the band's height; the tint shows only under the pointer. */
+/* 2026-11-11: an editable metric is a button; its plate shows only under the pointer.
+   2026-12-08: the plate stands 2px above and below the metric's 16px row and 4px beside its ink, with the control corner:
+   a box that hugged the glyph read as a sticker pressed into the band's corner. */
 button.deck-card-metric { cursor: pointer; }
-button.deck-card-metric::after { content: ''; position: absolute; inset: -3px -4px; border-radius: 4px; }
-@media (hover: hover) { button.deck-card-metric:hover:not(:disabled)::after { background: color-mix(in srgb, currentColor 14%, transparent); } }
+button.deck-card-metric::after { content: ''; position: absolute; inset: -2px -4px; border-radius: var(--control-radius); }
+/* 2026-12-08: one lit plate on every metal: a light face with a light hairline, the same answer the open card's band
+   gives. A dark tint (2026-11-26) turned the pale metals grey under the pointer; the hairline is what keeps a light
+   plate readable on them, and light never takes the ink below 4.5:1. */
+@media (hover: hover) { button.deck-card-metric:hover:not(:disabled)::after { background-color: #ffffff38; box-shadow: inset 0 0 0 1px #ffffff6b; z-index: -1; } }
 .deck-card-band .priority-icon { color: inherit; }
 /* 2026-11-11: the ribbon's darkest stop needs deeper ink than the flat silver and accepted bands. */
-.deck-card.catalog-card-task > .deck-card-band { --card-metal-ink: var(--metal-shadow); }
+.deck-card.catalog-card-task > .deck-card-band { --card-metal-ink: color-mix(in srgb, var(--metal-shadow) 94%, black); }
 .deck-card.catalog-card-task.deck-state-accepted > .deck-card-band { --card-metal-ink: var(--tile-accepted-ink); }
 .deck-card.catalog-card-task.deck-state-working > .deck-card-band { --card-metal-ink: var(--started-metal-ink); }
-.deck-card.catalog-card-task.deck-state-review > .deck-card-band { --card-metal-ink: var(--review-metal-ink); }
+.deck-card.catalog-card-task.deck-state-review > .deck-card-band { --card-metal-ink: color-mix(in srgb, var(--review-metal-ink) 18%, black); }
+/* 2026-11-18: even black on the pressed green and amethyst can fall below 4.5:1. Keep their selection desaturation,
+   inset frame and press, but not the extra brightness cut. The other metals have room for the ordinary dim. */
+.catalog-card-grid .deck-card.is-multi-selected:is(.deck-state-review, .deck-state-accepted) > .deck-card-band { --card-metal-ink: black; filter: saturate(.85); }
+.deck-card.catalog-card-hero.is-multi-selected > .deck-card-band { --card-metal-ink: color-mix(in srgb, var(--hero-ink) 60%, black); }
+.deck-card.catalog-card-doc.is-multi-selected > .deck-card-band { --card-metal-ink: color-mix(in srgb, var(--doc-ink) 42%, black); }
 .deck-card-band > .deck-card-owner-medallion { position: absolute; z-index: 5; left: 50%; top: -12px; transform: translateX(-50%); border: 2px solid var(--metal-base, var(--card-metal)); border-radius: 50%; background: var(--card-face); }
 /* 2026-11-11: the ring is a shade deeper than the band, so it shows all the way round. In the band's own colour it vanished on the lower half, the disc read as taller than it is and the initials seemed to sit low. */
 .deck-card-band > .deck-card-owner-medallion:not(.deck-card-done-medallion) { border-width: 1px; border-color: color-mix(in srgb, var(--metal-base, var(--card-metal)) 72%, var(--metal-shadow)); }
@@ -73,7 +83,7 @@ button.deck-card-metric::after { content: ''; position: absolute; inset: -3px -4
 /* 2026-11-11: the medallion is a little smaller than the 24px band it sits on, half above the seam and half below. */
 .deck-card-owner-medallion .card-owner-avatar { width: 21px; height: 21px; border: 0; font-size: 8px; letter-spacing: -.02em; text-box: trim-both cap alphabetic; }
 /* 2026-11-11: the settings hit area follows the medallion; the avatar stays mounted during a save. */
-.deck-card-band > .deck-card-settings { position: absolute; z-index: 6; left: 50%; top: -12px; transform: translateX(-50%); display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 50%; background: var(--card-face); color: var(--card-muted); opacity: 0; pointer-events: none; transition: opacity var(--motion-feedback); }
+.deck-card-band > .deck-card-settings { position: absolute; z-index: 6; left: 50%; top: -12px; transform: translateX(-50%); display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 50%; background: var(--card-face); color: var(--card-muted); opacity: 0; pointer-events: none; transition: opacity var(--motion-feedback) var(--ease-out); }
 .deck-card:focus-within .deck-card-settings, .deck-card-settings[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 .deck-card-owner-medallion + .deck-card-settings { opacity: 1; pointer-events: auto; background: transparent; }
 @media (hover: hover) {
@@ -81,18 +91,20 @@ button.deck-card-metric::after { content: ''; position: absolute; inset: -3px -4
   .deck-card-settings:hover:not(:disabled) { background: color-mix(in srgb, var(--metal-base, var(--card-metal)) 16%, transparent); }
 }
 @media (hover: none), (pointer: coarse) {
-  /* 2026-11-11: the 44px owner target grows below the band rather than over the opener, wherever the tile is used. */
-  .deck-card-band > .deck-card-settings { top: 0; width: var(--control-target-touch); height: var(--control-target-touch); opacity: 1; pointer-events: auto; background: transparent; }
-  /* 2026-11-11: the metrics stay above that target. The band is too low for a 44px target, so each metric's own target
-     takes the band's full height from the tile's edge inward and runs on below the tile, where no other control lives. */
-  .deck-card-band > .deck-card-metrics { z-index: 7; pointer-events: none; }
-  .deck-card-metric { pointer-events: auto; }
-  button.deck-card-metric::after { inset: -4px -7px -14px; }
-  button.deck-card-metric:last-child::after { left: -16px; }
-  /* 2026-11-11: a Hand slot keeps its own controls 5px under the tile, so there the targets stop at that gap and the
-     owner's reaches up no further than the medallion itself does. */
+  /* 2026-11-18: keep the popover anchored to the band. Only the hit surface reaches up around the visible disc;
+     its rounded shoulders leave the face beside the disc open. In Hand its foot clears the slot actions. */
+  .deck-card-band > .deck-card-settings { top: 0; width: var(--control-target-touch); height: var(--control-target-touch); opacity: 1; pointer-events: none; background: transparent; }
+  .deck-card-band > .deck-card-settings::before { content: ''; position: absolute; inset: -12px 0 auto; height: 100%; border-radius: 50% 50% 0 0; pointer-events: auto; }
   .hand-slot .deck-card-band > .deck-card-settings { top: -15px; }
-  .hand-slot button.deck-card-metric::after { bottom: -8px; }
+  .hand-slot .deck-card-settings::before { inset-block-start: 0; }
+  /* 2026-11-18: three 44px buttons cannot fit side-by-side on a 115px tile. Give the shortcuts disjoint lanes
+     inside the band; the open card's full-size shortcuts work even when there is no owner button on the tile. */
+  .deck-card-band:has(> .deck-card-settings) { --owner-target: var(--control-target-touch); }
+  .deck-card-band > .deck-card-metrics { position: relative; pointer-events: none; }
+  button.deck-card-metric { position: static; pointer-events: none; }
+  button.deck-card-metric::after { inset: -4px auto -4px -7px; width: calc((100% + 14px - var(--owner-target, 0px)) / 2); pointer-events: auto; }
+  button.deck-card-metric:last-child:not(:first-child)::after { right: -7px; left: auto; }
+  .card-preview-material-band .card-preview-property-shortcut { min-width: var(--control-target-touch); }
 }
 .sub-card-progress { --sub-card-gap: 2px; display: flex; gap: var(--sub-card-gap); width: 100%; height: 8px; }
 /* 2026-11-09: a step is as long as its Sub Card's weight (subCardWeight), in exact proportion. The 3px floor keeps a
@@ -135,8 +147,11 @@ button.sub-card-progress-segment { cursor: pointer; }
    on a Hero; at its darkest stop the word count still holds 4.6:1. */
 .catalog-card-doc > .deck-card-band {
   --metal-glare-opacity: 1;
-  --card-metal-ink: var(--doc-ink);
+  --card-metal-ink: color-mix(in srgb, var(--doc-ink) 94%, black);
 }
+
+/* 2026-11-18: small gold labels see the full dark ribbon on a tile, unlike the flat reading band. */
+.deck-card.catalog-card-hero > .deck-card-band, .deck-card > .card-family-trigger { --card-metal-ink: color-mix(in srgb, var(--hero-ink) 94%, black); color: var(--card-metal-ink); }
 
 .deck-card > .deck-card-band,
 .deck-card > .card-family-trigger,
@@ -191,7 +206,6 @@ button.sub-card-progress-segment { cursor: pointer; }
 .deck-card > .card-family-trigger { --glare-band-y: 50cqh; }
 .deck-card > .deck-card-band { --glare-band-y: calc(var(--tile-height) - 2px - 50cqh); }
 /* done-impact.css registers --material-base without inheritance, so the ribbon reads copies made on the band. */
-.deck-card > :is(.card-family-trigger, .deck-card-band),
 .deck-card > :is(.card-family-trigger, .deck-card-band) > .card-material-glare,
 .deck-card > :is(.card-family-trigger, .deck-card-band) > .card-material-glare::before { --glare-shift: inherit; }
 .deck-card > :is(.card-family-trigger, .deck-card-band) {
@@ -253,8 +267,6 @@ button.sub-card-progress-segment { cursor: pointer; }
 /* z-index -1 keeps the light in the metal, under the ink and controls: the owner medallion is not lifted below the band
    edge (2026-11-08), and the parent bar's title and the band's labels keep their contrast (2026-11-09). */
 :is(.card-preview-sheet > .card-preview-material-band, .card-preview-main > .card-preview-parent) > .card-material-glare {
-  --glare-x: inherit;
-  --glare-opacity: inherit;
   z-index: -1;
   mix-blend-mode: soft-light;
   opacity: calc(.7 + var(--glare-opacity, 0) * .3);
@@ -278,8 +290,12 @@ button.sub-card-progress-segment { cursor: pointer; }
    are a faint emboss; under the pointer the foil's rainbow and a pool of light travel across them with the tilt. The
    film thins beside the edges, where the effort and priority marks sit, and stays under their ink. Only tiles in
    review pay for the mask and the blend layer; the open card's band takes the amethyst without the film. */
-:root { --review-eyes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12' viewBox='0 0 16 12'%3E%3Cg fill='none' stroke='%23fff' stroke-width='.9' stroke-linejoin='round'%3E%3Cpath id='e' d='M.5 3C2.3 1.3 3.7 1 5 1s2.7.3 4.5 2C7.7 4.7 6.3 5 5 5S2.3 4.7 .5 3Z'/%3E%3Cpath d='M8.5 9c1.8-1.7 3.2-2 4.5-2s2.7.3 4.5 2c-1.8 1.7-3.2 2-4.5 2s-2.7-.3-4.5-2ZM-7.5 9c1.8-1.7 3.2-2 4.5-2s2.7.3 4.5 2c-1.8 1.7-3.2 2-4.5 2s-2.7-.3-4.5-2Z'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='5' cy='3' r='1.1'/%3E%3Ccircle cx='13' cy='9' r='1.1'/%3E%3Ccircle cx='-3' cy='9' r='1.1'/%3E%3C/g%3E%3C/svg%3E"); }
-.deck-card.deck-state-review > .deck-card-band { --glare-x: inherit; --glare-y: inherit; --glare-opacity: inherit; }
+/* 2026-11-18: the eye repeat and its fading edges are one static mask at band size. Intersecting two CSS masks
+   forced a new mask composition as the reflection passed underneath, even though neither mask moved. */
+:root { --review-eyes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3Cpattern id='eyes' x='3' width='16' height='12' patternUnits='userSpaceOnUse' viewBox='0 0 16 12'%3E\
+%3Cg fill='none' stroke='%23fff' stroke-width='.9' stroke-linejoin='round'%3E%3Cpath id='e' d='M.5 3C2.3 1.3 3.7 1 5 1s2.7.3 4.5 2C7.7 4.7 6.3 5 5 5S2.3 4.7 .5 3Z'/%3E%3Cpath d='M8.5 9c1.8-1.7 3.2-2 4.5-2s2.7.3 4.5 2c-1.8 1.7-3.2 2-4.5 2s-2.7-.3-4.5-2ZM-7.5 9c1.8-1.7 3.2-2 4.5-2s2.7.3 4.5 2c-1.8 1.7-3.2 2-4.5 2s-2.7-.3-4.5-2Z'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='5' cy='3' r='1.1'/%3E%3Ccircle cx='13' cy='9' r='1.1'/%3E%3Ccircle cx='-3' cy='9' r='1.1'/%3E%3C/g%3E%3C/pattern%3E\
+%3ClinearGradient id='edge'%3E%3Cstop offset='.26' stop-color='white' stop-opacity='.22'/%3E%3Cstop offset='.4' stop-color='white'/%3E%3Cstop offset='.64' stop-color='white'/%3E%3Cstop offset='.82' stop-color='white' stop-opacity='.22'/%3E%3C/linearGradient%3E\
+%3Cmask id='fade'%3E%3Crect width='100%25' height='100%25' fill='url(%23edge)'/%3E%3C/mask%3E%3C/defs%3E%3Crect width='100%25' height='100%25' fill='url(%23eyes)' mask='url(%23fade)'/%3E%3C/svg%3E"); }
 .deck-card.deck-state-review > .deck-card-band::after {
   --glare-x: inherit;
   --glare-y: inherit;
@@ -293,13 +309,10 @@ button.sub-card-progress-segment { cursor: pointer; }
   background: radial-gradient(70px 44px at var(--glare-x, 50%) 50%, rgb(255 255 255 / .95), transparent 72%) no-repeat, var(--holo-stripes);
   background-size: 100% 100%, 420% 100%;
   background-position: 0 0, calc(var(--glare-x, 50%) * .7 + var(--glare-y, 50%) * .3) 0;
-  -webkit-mask: var(--review-eyes) 3px 0 / 16px 12px, linear-gradient(90deg, rgb(0 0 0 / .22) 0 26%, #000 40% 64%, rgb(0 0 0 / .22) 82% 100%);
-  mask: var(--review-eyes) 3px 0 / 16px 12px, linear-gradient(90deg, rgb(0 0 0 / .22) 0 26%, #000 40% 64%, rgb(0 0 0 / .22) 82% 100%);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
+  mask: var(--review-eyes) center / 100% 100% no-repeat;
   mix-blend-mode: screen;
   opacity: calc(.3 + var(--glare-opacity, 0) * .6);
-  transition: opacity 400ms ease-out;
+  transition: opacity var(--motion-material) var(--ease-out);
 }
 
 /* 2026-11-09: an accepted Hero turns holographic: its band keeps the working
@@ -307,14 +320,11 @@ button.sub-card-progress-segment { cursor: pointer; }
    the pointer. Only accepted Heroes pay for the blend layers; ink stays above the foil. */
 .deck-card-space > .deck-card.catalog-card-hero.is-family-done {
   --card-metal-ink: var(--hero-ink);
-  --holo-angle: calc(var(--glare-u, .5) * 240deg + var(--glare-v, .5) * 90deg);
   border: 2px solid transparent;
   background: linear-gradient(var(--hero-family-face, var(--card-face)), var(--hero-family-face, var(--card-face))) padding-box,
-    conic-gradient(from var(--holo-angle), var(--holo-amber), var(--holo-rose), var(--holo-violet), var(--holo-sky), var(--holo-mint), var(--holo-amber)) border-box;
+    conic-gradient(from var(--holo-angle, 165deg), var(--holo-amber), var(--holo-rose), var(--holo-violet), var(--holo-sky), var(--holo-mint), var(--holo-amber)) border-box;
 }
 .deck-card.catalog-card-hero.is-family-done > .deck-card-band {
-  --card-metal-ink: var(--hero-ink);
-  color: var(--hero-ink);
   /* Inside the 2px ring the card's inner radius is 3px; the bottom inset would read as a seam. */
   border-radius: 0 0 3px 3px;
   --material-inset: inset 0 1px 2px color-mix(in srgb, var(--metal-shadow) 12%, transparent);
@@ -325,57 +335,62 @@ button.sub-card-progress-segment { cursor: pointer; }
 .deck-card.catalog-card-hero.is-family-done .sub-card-progress-segment:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .deck-card.catalog-card-hero.is-family-done .sub-card-progress-segment:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 
-/* Face film and glitter sit under the band and title, preserving their ink. */
+/* 2026-11-18: keep the film printed in place. Only the clipped pool of glitter travels under the title; the
+   stationary pointer needs neither an animation clock nor fresh rasterization of four dot textures. */
 .deck-card.catalog-card-hero.is-family-done::before,
-.deck-card.catalog-card-hero.is-family-done::after {
-  --glare-x: inherit;
-  --glare-y: inherit;
-  --glare-opacity: inherit;
+.deck-card.catalog-card-hero.is-family-done > .deck-card-face::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  transition: opacity 300ms ease-out;
+  transition: opacity var(--motion-material) var(--ease-out);
 }
 .deck-card.catalog-card-hero.is-family-done::before {
   z-index: 1;
   background: var(--holo-stripes);
   background-size: 300% 100%;
-  background-position: calc(var(--glare-x, 50%) * .7 + var(--glare-y, 50%) * .3) 0;
+  background-position: 50% 0;
   mix-blend-mode: screen;
   opacity: calc(.06 + var(--glare-opacity, 0) * .12);
 }
 :root:not(.dark) .deck-card.catalog-card-hero.is-family-done::before { mix-blend-mode: multiply; opacity: calc(.08 + var(--glare-opacity, 0) * .12); }
-/* 2026-11-09: color-dodge lights the rainbow from the dark, strongest in a broad pool around the pointer. */
+/* 2026-11-18: the subdued base stays visible in the dark without competing with the travelling glint. */
 :root.dark .deck-card.catalog-card-hero.is-family-done::before {
   mix-blend-mode: color-dodge;
   opacity: calc(.14 + var(--glare-opacity, 0) * .2);
-  -webkit-mask: radial-gradient(140% 110% at var(--glare-x, 50%) var(--glare-y, 50%), #000, rgb(0 0 0 / .45) 45%, rgb(0 0 0 / .12));
-  mask: radial-gradient(140% 110% at var(--glare-x, 50%) var(--glare-y, 50%), #000, rgb(0 0 0 / .45) 45%, rgb(0 0 0 / .12));
+  mask: radial-gradient(140% 110%, #000, rgb(0 0 0 / .45) 45%, rgb(0 0 0 / .12));
 }
-:root.dark .deck-card.catalog-card-hero.is-family-done::after { opacity: calc(var(--glare-opacity, 0) * .6); }
-.deck-card.catalog-card-hero.is-family-done::after {
+.deck-card.catalog-card-hero.is-family-done > .deck-card-face { overflow: clip; }
+:root.dark .deck-card.catalog-card-hero.is-family-done > .deck-card-face::before { opacity: calc(var(--glare-opacity, 0) * .6); }
+.deck-card.catalog-card-hero.is-family-done > .deck-card-face::before {
+  --glare-x: inherit;
+  --glare-y: inherit;
+  --glare-opacity: inherit;
   z-index: 1;
   background: var(--holo-glitter);
   mix-blend-mode: screen;
   opacity: calc(var(--glare-opacity, 0) * .7);
-  -webkit-mask: radial-gradient(90px 70px at var(--glare-x, 50%) var(--glare-y, 50%), #000, transparent 75%);
-  mask: radial-gradient(90px 70px at var(--glare-x, 50%) var(--glare-y, 50%), #000, transparent 75%);
+  mask: radial-gradient(closest-side, #000, transparent);
+  transform: translate(calc(var(--glare-x, 50%) - 50%), calc(var(--glare-y, 50%) - 50%));
 }
-/* 2026-11-11: selection replaces the glitter layer with its frame while retaining the face's holographic film. */
+/* 2026-11-18: the ordinary selection frame stays above the 2px holographic rim. */
 .catalog-card-grid .deck-card.catalog-card-hero.is-family-done.is-multi-selected {
   --hero-family-face: color-mix(in srgb, var(--check-on-face) 18%, var(--card-face));
 }
 .catalog-card-grid .deck-card.catalog-card-hero.is-family-done.is-multi-selected::after {
-  inset: -2px; z-index: 5; background: none; opacity: 1; mix-blend-mode: normal; -webkit-mask: none; mask: none;
+  inset: -2px;
 }
-/* Each dot layer slides one tile in its own direction, keeping the hovered drift seamless. */
-@keyframes holo-glitter-drift {
-  to { background-position: 13px -11px, -12px 22px, 25px 26px, -18px -25px; }
-}
+
+/* 2026-11-18: only live tiles have data-deck-card. Drag presentations copy inline styles but must read the same
+   resting finish as touch, checked tiles and reduced motion, independent of the instant of capture. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .deck-card-space:hover > .deck-card.catalog-card-hero.is-family-done:not(.is-multi-selected):not(:has(.deck-card-open:disabled))::after { animation: holo-glitter-drift 3.2s linear infinite; }
+  [data-deck-card]:not(.is-multi-selected) > :is(.card-family-trigger, .deck-card-band) { --glare-shift: inherit; }
+  [data-deck-card].deck-state-review:not(.is-multi-selected) > .deck-card-band,
+  [data-deck-card].is-family-done:not(.is-multi-selected) > .deck-card-face { --glare-x: inherit; --glare-y: inherit; --glare-opacity: inherit; }
+  [data-deck-card].is-family-done:not(.is-multi-selected)::before { --glare-opacity: inherit; }
+  [data-deck-card].is-family-done:not(.is-multi-selected) { --holo-angle: calc(var(--glare-u, .5) * 240deg + var(--glare-v, .5) * 90deg); }
+  :is(.card-preview-sheet > .card-preview-material-band, .card-preview-main > .card-preview-parent) > .card-material-glare { --glare-x: inherit; --glare-opacity: inherit; }
 }
 .deck-card-owner-medallion.deck-card-done-medallion {
   display: grid;
@@ -386,10 +401,4 @@ button.sub-card-progress-segment { cursor: pointer; }
   color: #fff;
   background: var(--accepted-metal);
   box-shadow: 0 1px 4px rgb(0 0 0 / .3);
-}
-
-@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse) {
-  /* The ribbon and the open card's glow are the material at rest, so both stay — the ribbon pinned where it rests;
-     the glow does not drift because useCardTilt ignores touch and reduced motion. */
-  .deck-card > :is(.card-family-trigger, .deck-card-band) > .card-material-glare { --glare-shift: var(--glare-rest); }
 }

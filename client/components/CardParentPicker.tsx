@@ -3,8 +3,9 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, Check, Crown, Layers, LoaderCircle, NotebookText, Search, X } from 'lucide-react';
 import { deckAcceptsCard, type CatalogCard, type CatalogView } from '../../src/catalog-contracts.ts';
 import { cardReferenceQuery, shortReference } from '../../src/references.ts';
+import { EmptyState } from './EmptyState.tsx';
 import { Button } from './ui/button.tsx';
-import { CardOwnerAvatar } from './CardQuickSettings.tsx';
+import { OwnerLabel } from './CardOwnerAvatar.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
 import { defineText, locale, useLang, useText } from '../i18n.ts';
@@ -18,13 +19,13 @@ const text = defineText({
   journeyLocked: 'The parent link is set by Journey and cannot be changed separately.',
   hasChildren: 'This card has Sub Cards. Nested families are not supported.',
   heroChild: 'A Hero Card cannot become a Sub Card.',
-  promoteIncomplete: 'Not all changes were confirmed. The selected card is preserved in the form. Check the catalog message; after a partial save, reopen Select with current data.',
+  promoteIncomplete: 'Not all changes were confirmed. The selected card is preserved in the form. See the error message in Decks; after a partial save, reopen Select with current data.',
   promoteFailed: 'Could not promote the card to Hero. The selection is preserved.',
   deckUnavailable: 'Deck unavailable',
   noDeck: 'No deck',
   owner: (owner: string) => `Owner: ${owner}`,
   unassigned: 'Unassigned',
-  chooseFailed: 'The link was not confirmed. Check the catalog message; the selected card is preserved in the form.',
+  chooseFailed: 'The link was not confirmed. See the error message in Decks; the selected card is preserved in the form.',
   chooseError: 'Could not change the parent card.',
   title: 'Select parent card',
   description: (title: string) => `${title}: click a Hero or Doc Card to assign a parent.`,
@@ -64,13 +65,13 @@ const text = defineText({
   journeyLocked: 'Родительская связь задана Journey и не меняется отдельно.',
   hasChildren: 'У этой карточки есть Sub Cards. Вложенные семьи не поддерживаются.',
   heroChild: 'Hero Card не может стать Sub Card.',
-  promoteIncomplete: 'Не все изменения подтверждены. Выбранная карточка сохранена в форме. Проверьте сообщение каталога; после частичного сохранения заново откройте выбор с актуальными данными.',
+  promoteIncomplete: 'Не все изменения подтверждены. Выбранная карточка сохранена в форме. Прочитайте сообщение об ошибке в Decks; после частичного сохранения заново откройте выбор с актуальными данными.',
   promoteFailed: 'Не удалось повысить карточку до Hero. Выбор сохранён.',
   deckUnavailable: 'Колода недоступна',
   noDeck: 'Без колоды',
   owner: (owner: string) => `Исполнитель: ${owner}`,
   unassigned: 'Без исполнителя',
-  chooseFailed: 'Связь не подтверждена. Проверьте сообщение каталога; выбранная карточка сохранена в форме.',
+  chooseFailed: 'Связь не подтверждена. Прочитайте сообщение об ошибке в Decks; выбранная карточка сохранена в форме.',
   chooseError: 'Не удалось изменить родительскую карточку.',
   title: 'Выбрать родительскую карточку',
   description: (title: string) => `${title}: нажмите Hero или Doc Card, чтобы назначить родителя.`,
@@ -231,7 +232,7 @@ export function CardParentPicker({ card, catalog, pending, embedded = false, onC
     const priority = candidate.priority ? priorityLabel(candidate.priority, lang) : '—';
     return <><Icon className="card-parent-option-kind" size={16} /><span className="card-parent-option-content"><strong>{candidate.title}</strong>
       <span className="card-parent-option-metrics"><span title={t.effort}><EffortIcon size={12} />{candidate.effort ?? '—'}</span><span title={t.priority}><PriorityIcon priority={candidate.priority} size={12} />{priority}</span>
-        <span className="card-parent-option-owner" title={t.owner(candidate.owner ?? t.unassigned)}><CardOwnerAvatar owner={candidate.owner} members={catalog.members ?? []} /><span>{candidate.owner ?? t.unassigned}</span></span></span>
+        <span className="card-parent-option-owner" title={t.owner(candidate.owner ?? t.unassigned)}><OwnerLabel owner={candidate.owner} members={catalog.members ?? []} label={candidate.owner ?? t.unassigned} /></span></span>
       <small>{candidate.deckId ? deckTitles.get(candidate.deckId) ?? t.deckUnavailable : t.noDeck} · {requiresPromotion(candidate) ? t.promoteToHero : candidate.kind === 'doc' ? t.docCard : t.heroCard} · {shortReference('c', candidate.id)}</small>
     </span>{saving && selected.id === candidate.id ? <LoaderCircle size={15} className="spin" /> : base.parentId === candidate.id && <Check size={15} />}</>;
   }
@@ -280,7 +281,7 @@ export function CardParentPicker({ card, catalog, pending, embedded = false, onC
         <Button type="button" variant="ghost" size="icon" disabled={busy} onClick={close} aria-label={t.close}><X size={18} /></Button>
       </header>}
       <form onSubmit={event => { event.preventDefault(); if (promotion) void promote(); else if (!embedded) void save(); }}>
-        {!promotion && <label className="card-family-search"><Search size={15} /><span className="visually-hidden">{t.search}</span>
+        {!promotion && <label className="card-family-search control-well"><Search size={15} /><span className="visually-hidden">{t.search}</span>
           <input ref={searchField} type="search" value={search} disabled={busy} onChange={event => setSearch(event.target.value)} placeholder={t.searchPlaceholder} />
         </label>}
         {blockedReason && <p className="card-parent-picker-notice" role="alert">{blockedReason}</p>}
@@ -289,7 +290,7 @@ export function CardParentPicker({ card, catalog, pending, embedded = false, onC
           <div className="card-parent-picker-option card-parent-option-card" data-kind={promotion.kind} data-state={promotion.state ?? undefined}>{candidateContent(promotion)}</div>
           <p>{t.promotion(card.title)}{promotion.parentId && <>{t.leavesFamily(catalog.cards.find(candidate => candidate.id === promotion.parentId)?.title ?? shortReference('c', promotion.parentId))}</>}</p>
           {promotion.kind === 'task' && <p>{t.taskState}</p>}
-          <label className="card-parent-promotion-deck"><span>{t.heroDeck}</span><select autoFocus value={promotionDeck} disabled={busy} onChange={event => setPromotionDeck(event.target.value)}>
+          <label className="card-parent-promotion-deck"><span>{t.heroDeck}</span><select className="control-well" autoFocus value={promotionDeck} disabled={busy} onChange={event => setPromotionDeck(event.target.value)}>
             <option value="" disabled>{t.chooseHeroDeck}</option>
             {heroDecks.map(deck => <option key={deck.id} value={'deck:' + deck.id}>{deck.title}</option>)}
             <option value="__none__">{t.withoutDeck}</option>
@@ -318,7 +319,7 @@ export function CardParentPicker({ card, catalog, pending, embedded = false, onC
               </label>)}
             </div>;
           })}
-          {!shown.length && <p className="card-family-empty">{candidates.length ? t.noMatches : t.noCandidates}</p>}
+          {!shown.length && <EmptyState compact className="card-family-empty" message={candidates.length ? t.noMatches : t.noCandidates} />}
         </fieldset>}
         {error && <p className="card-parent-picker-notice" role="alert">{error}</p>}
         {!embedded && !promotion && <footer className="card-parent-picker-footer"><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>{t.cancel}</Button>

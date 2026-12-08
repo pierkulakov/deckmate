@@ -11,7 +11,7 @@ const text = defineText({
   guardians: 'Deck guardians',
   hint: (names: string) => 'Deck guardians' + (names ? ': ' + names : '') + ' · only a guardian can accept a card',
   label: (names: string) => 'Deck guardians: ' + (names || 'none'),
-  saveFailed: 'Guardians were not saved. Check the catalog message and try again.',
+  saveFailed: 'Guardians were not saved. See the error message in Decks and try again.',
   heading: 'Guardians',
   note: (state: string) => `Only a guardian can accept a card in this deck (“${state}”). Agents can be guardians too.`,
   agent: 'agent', human: 'human', sandboxOnly: 'Guardians can only be changed in the test copy.',
@@ -20,7 +20,7 @@ const text = defineText({
   guardians: 'Стражи колоды',
   hint: (names: string) => 'Стражи колоды' + (names ? ': ' + names : '') + ' · принять карточку может только страж',
   label: (names: string) => 'Стражи колоды: ' + (names || 'нет'),
-  saveFailed: 'Стражи не сохранены. Проверьте сообщение каталога и повторите.',
+  saveFailed: 'Стражи не сохранены. Прочитайте сообщение об ошибке в Decks и повторите.',
   heading: 'Стражи колоды',
   note: (state: string) => `Принять карточку этой колоды («${state.toLocaleLowerCase('ru-RU')}») может только страж. Агенты тоже могут быть стражами.`,
   agent: 'агент', human: 'человек', sandboxOnly: 'Стражи меняются только в тестовой копии.',
@@ -60,10 +60,16 @@ export function DeckGuardians({ deck, members, manifestHash, pending, writable, 
     if (saving || pending || !writable) return;
     setSaving(true);
     setError(null);
-    const saved = await onSave(deck.id, chosen, manifestHash);
-    setSaving(false);
-    if (saved) setOpen(false);
-    else setError('saveFailed');
+    try {
+      const saved = await onSave(deck.id, chosen, manifestHash);
+      if (saved) setOpen(false);
+      else setError('saveFailed');
+    } catch {
+      // 2026-11-16: a rejected request must not leave the menu locked in its saving state with no close path.
+      setError('saveFailed');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return <DropdownMenu.Root open={open} onOpenChange={changeOpen}>

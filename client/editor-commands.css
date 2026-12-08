@@ -3,6 +3,7 @@
 .editor-command-heading { display: flex; justify-content: space-between; flex-shrink: 0; padding: 9px 12px; color: var(--edit-hint); font-weight: 500; }
 .editor-command-heading > span { font-variant-numeric: tabular-nums; }
 .editor-command-options { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 4px; scrollbar-width: thin; scrollbar-color: var(--line) var(--edit-bg); }
+.editor-command-options .editor-command-empty { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2); }
 .editor-command-option { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 7px 8px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--ink); text-align: left; font: inherit; font-weight: 500; }
 .editor-command-option > svg { flex-shrink: 0; color: var(--edit-hint); }
 .editor-command-option[aria-selected="true"] { background: var(--mark-tint); color: var(--mark); outline: 1px solid var(--mark); outline-offset: -1px; }
@@ -19,20 +20,18 @@
 .editor-command-emoji { font-size: 20px; line-height: 24px; }
 .editor-member-mention { display: inline-flex; vertical-align: middle; align-items: center; gap: 4px; max-width: 100%; padding: 1px 5px 1px 2px; border-radius: var(--control-radius); background: var(--accent-soft); color: var(--ink); font-size: inherit; overflow-wrap: anywhere; }
 .editor-member-mention .card-owner-avatar { width: 22px; height: 22px; }
-/* 2026-11-10: card reference chips keep their gold material, with the Foil 2px corner and 500 label.
+/* 2026-11-10: card reference chips keep their gold material, with the control corner and 500 label.
    Both themes define the colours in styles.css. clone preserves padding on wrapped lines. */
 .markdown .card-reference-chip { padding: 0 4px; border-radius: var(--control-radius); background: var(--gold-chip); color: var(--gold-chip-ink); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .markdown a.card-reference-chip:hover { background: color-mix(in srgb, var(--gold-chip) 84%, var(--gold-chip-ink)); }
 .markdown .card-reference-chip-id { font-weight: 400; color: color-mix(in srgb, var(--gold-chip-ink) 80%, var(--gold-chip)); }
 .markdown .card-reference-chip.is-missing { background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); font-weight: 400; }
-.markdown .card-reference-chip.is-image { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: bottom; }
-.markdown .card-reference-chip.is-image svg { flex: none; }
 .editor-checklist-count { width: fit-content; margin-block: 4px 12px; color: var(--muted); font: 500 12px/18px var(--font-sans); font-variant-numeric: tabular-nums; }
 .card-edit-text.is-dragging-media { outline: 2px dashed var(--mint-edge, var(--focus)); outline-offset: -4px; }
 .editor-media-insert { padding: 12px; color: var(--ink); border-top: 1px solid var(--edit-line); background: var(--edit-bg); font: 400 13px/18px var(--font-sans); }
 .editor-media-insert p { margin: 0 0 12px; }
 .editor-media-insert label { display: grid; gap: 4px; margin-bottom: 12px; overflow-wrap: anywhere; }
-.editor-media-insert input { min-width: 0; width: 100%; padding: 6px 8px; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); }
+.editor-media-insert input { min-width: 0; width: 100%; padding: 6px 8px; color: var(--ink); }
 .editor-media-insert > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-media-insert button { padding: 6px 10px; border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); color: var(--ink); background: transparent; font-weight: 500; cursor: pointer; }
 .editor-media-insert button:hover { border-color: var(--button-line); background: var(--hover); }

@@ -198,7 +198,7 @@ function expectMenuLanguage(window: NativeWindow, language: string): void {
   assert.deepEqual(view.at(-1)!.children.map(item => item.checked), [!russian, russian]);
   assert.deepEqual(labels(help), russian
     ? [...(main ? ['Проверить обновления…', 'Проверять обновления автоматически'] : []), 'Что нового', 'Открыть папку журналов', 'О программе Deckmate']
-    : [...(main ? ['Check for updates…', 'Check for updates automatically'] : []), "What's new", 'Open logs folder', 'About Deckmate']);
+    : [...(main ? ['Check for updates…', 'Check for updates automatically'] : []), 'What’s new', 'Open logs folder', 'About Deckmate']);
   if (main) {
     assert.equal(file[3].enabled, false, 'Add current project is disabled on the launcher');
     assert.equal(file[4].enabled, false, 'Reveal project is disabled on the launcher');

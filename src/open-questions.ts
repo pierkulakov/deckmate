@@ -261,7 +261,8 @@ function decisionInline(value: string, context = ''): string {
 
 const lettersOf = (text: string): string[] => [...text.replace(/\P{L}+/gu, '')];
 const openTitleLetters = openSectionTitles.map(title => lettersOf(title.toLowerCase()));
-const questionSectionLetters = [...openTitleLetters, ...decidedSectionTitles.map(title => lettersOf(title.toLowerCase()))];
+const decidedTitleLetters = decidedSectionTitles.map(title => lettersOf(title.toLowerCase()));
+const questionSectionLetters = [...openTitleLetters, ...decidedTitleLetters];
 
 function containsInOrder(letters: readonly string[], wanted: readonly string[]): boolean {
   let found = 0;
@@ -288,6 +289,11 @@ function mayHaveSection(markdown: string, titles = openTitleLetters): boolean {
     if (titles.some(title => containsInOrder(letters, title))) return true;
   }
   return false;
+}
+
+/** 2026-11-27: a reader of the decided section alone shares the scan; false means the section cannot be present. */
+export function mayHaveDecisions(markdown: string): boolean {
+  return mayHaveSection(markdown, decidedTitleLetters);
 }
 
 export function parseOpenQuestions(markdown: string, lang: Lang = defaultLang, depth?: number): OpenQuestions {

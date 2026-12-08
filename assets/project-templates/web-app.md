@@ -26,6 +26,7 @@ decks:
     icon: flag
     color: "#5e7bd6"
     art: design-notes
+    journey: feature
     description: "Feature briefs: the problem, the behavior and how it is accepted."
   - id: screens
     space: spec
@@ -94,7 +95,7 @@ samples:
     markdown: "Create a session from email and password. Returns the user and a token on success; unknown credentials get a 401 with a generic message. Rate limit: five attempts per minute per account."
   - deck: bugs
     title: Coupon freezes checkout
-    markdown: "Applying a coupon on the review step spins forever on the second attempt. Reproduces with an expired code only; the first attempt shows the correct error message."
+    markdown: "Steps: Apply an expired coupon twice on the checkout review step.\nExpected: Each attempt shows an error.\nActual: The first attempt shows an error; the second spins indefinitely.\nEnvironment: Web checkout, expired coupon.\nVersion: Not recorded."
 ---
 
-A product spine for SaaS and web tools: features, screens and API contracts in the spec; engineering and quality in production. The Bugs deck runs the Bug Fix Journey from reproduction to verified fix. Release slices stay visible as cards in Features, tagged for the release they ship in.
+A product spine for SaaS and web tools: features, screens and API contracts in the spec; engineering and quality in production. Features run the Feature Journey; the Bugs deck runs the Bug Fix Journey from reproduction to verified fix. Release slices stay visible as cards in Features, tagged for the release they ship in.

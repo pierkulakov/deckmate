@@ -114,12 +114,10 @@ export class CatalogStore {
   private request: Promise<void> | null = null;
   private refreshQueued = false;
   private bulkNeedsRefresh = false;
-  private connectionReady: Promise<void> | undefined;
   readonly source: DataSource;
 
-  constructor(source: DataSource, connectionReady?: Promise<void>) {
+  constructor(source: DataSource) {
     this.source = source;
-    this.connectionReady = connectionReady?.then(() => { this.connectionReady = undefined; });
   }
   getSnapshot = (): CatalogState => this.state;
   subscribe = (listener: () => void) => {
@@ -147,14 +145,15 @@ export class CatalogStore {
     return this.load();
   };
 
-  load = (): Promise<void> => {
-    if (this.connectionReady) return this.connectionReady.then(() => this.load());
+  load = (quiet = false): Promise<void> => {
     if (this.request) return this.request;
     if (this.confirmed && this.loadedRevision === this.revision) return Promise.resolve();
-    this.publish({ loading: true });
+    // 2026-11-26: the subscription fence re-reads a catalog already on screen without the update indicator.
+    const shown = !quiet || !this.confirmed;
+    if (shown) this.publish({ loading: true });
     this.request = this.readUntilCurrent().finally(() => {
       this.request = null;
-      this.publish({ loading: false });
+      if (shown) this.publish({ loading: false });
     });
     return this.request;
   };
@@ -254,7 +253,9 @@ export class CatalogStore {
         await this.load();
         // 2026-11-10: false keeps form/editor drafts open even when recovery already wrote part of the Journey.
         if (saved) this.publish({ warning: failureMessage(failure) });
-        else this.publish({ error: failureMessage(failure) });
+        // 2026-12-07: every caller of a card text write shows its own conflict for the reloaded text, so the page
+        // banner would repeat it with advice that has already been carried out.
+        else if (action.action !== 'update-card-content') this.publish({ error: failureMessage(failure) });
         return false;
       }
       if (failure && typeof failure === 'object' && 'saved' in failure && failure.saved === true) {
@@ -280,40 +281,28 @@ export class CatalogStore {
 
 const stores = new Map<DataSource, CatalogStore>();
 let session: string | undefined;
-let connectionReady: Promise<void> | undefined;
-let releaseConnection: (() => void) | undefined;
 
-/** Subscribe before the first GET, so no file edit can fall between the read and the socket opening. */
+// 2026-11-26: the first snapshot adopts the parallel GET; only a change of server invalidates both source stores.
 export function prepareCatalogSession(token: string) {
   if (token === session) return;
-  stores.clear();
+  if (session !== undefined) stores.clear();
   session = token;
-  connectionReady = new Promise(resolve => { releaseConnection = resolve; });
-}
-
-export function releaseCatalogSession(token: string) {
-  if (token !== session) return;
-  connectionReady = undefined;
-  releaseConnection?.();
-  releaseConnection = undefined;
 }
 
 export function catalogStore(source: DataSource, token?: string): CatalogStore {
-  if (token !== undefined && token !== session) {
-    stores.clear();
-    session = token;
-    connectionReady = undefined;
-    releaseConnection = undefined;
-  }
+  if (token !== undefined) prepareCatalogSession(token);
   let store = stores.get(source);
-  if (!store) { store = new CatalogStore(source, connectionReady); stores.set(source, store); }
+  if (!store) { store = new CatalogStore(source); stores.set(source, store); }
   return store;
 }
 
 /** Paths with no catalog representation still refresh their own consumers (Vision/activity/notifications). */
 export function affectsCatalog(relativePath?: string): boolean {
-  return !relativePath || (!/^boards\/[^/]+\.excalidraw$/u.test(relativePath)
-    && !/^tasks\/(?:deckmate|freetion)-activity\//u.test(relativePath));
+  return !relativePath || (!/^boards\/[^/]+\.excalidraw$/u.test(relativePath) && !activityJournalPath(relativePath));
+}
+
+export function activityJournalPath(relativePath: string): boolean {
+  return /^tasks\/(?:deckmate|freetion)-activity\//u.test(relativePath);
 }
 
 export function invalidateCatalogs() {

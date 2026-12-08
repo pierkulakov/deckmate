@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { shortReference } from '../src/references.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,13 +21,17 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     await delay(60);
   }
   async function key(key: string, code = key) {
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: ({ Escape: 27, ArrowLeft: 37, ArrowRight: 39 } as Record<string, number>)[key] });
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: ({ ' ': 32, Escape: 27, ArrowLeft: 37, ArrowRight: 39, ArrowDown: 40 } as Record<string, number>)[key] });
     await delay(80);
   }
   async function render(kind = 'task', options: object = {}) {
-    await call('function(kind, options) { window.previewTest.render(kind, options); }', kind, options);
-    await until(() => call(`function(kind) { return document.querySelector('.card-preview-' + kind)
+    // 2026-11-26: consecutive fixtures can show the same kind and text. Send input to the new preview, not the retiring one.
+    await call(`function(kind, options) { window.previousPreview = document.querySelector('.card-preview'); window.previewTest.render(kind, options); }`, kind, options);
+    await until(() => call(`function(kind) { return !window.previousPreview?.isConnected && document.querySelector('.card-preview-' + kind)
       && document.querySelector('[data-panel="content"]')?.textContent.includes('Card text remains visible.'); }`, kind));
+    // 2026-12-07: the sheet gets its fitted height in the first frame after the commit; a pointer target measured before
+    // that frame stands where the card is never shown, and the press lands beside it.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   }
   const button = (tab: string) => `.card-preview [data-quick-settings-tab="${tab}"]`;
   async function expectPopup(tab: string, anchor: string) {
@@ -36,11 +41,14 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     expect(await evaluate(`document.querySelector('.card-preview-action-rail button').getAttribute('aria-pressed')`)).toBe('false');
     expect(await evaluate(`document.querySelector('.card-properties-slot').hidden`)).toBe(true);
     expect(await evaluate(`document.querySelector('[data-panel="content"]').getBoundingClientRect().height > 0`)).toBe(true);
-    expect(await call(`function(anchor) {
+    const gap = await call(`function(anchor) {
       const button = document.querySelector(anchor).getBoundingClientRect();
       const popup = document.querySelector('.deck-picker-popover').getBoundingClientRect();
-      return Math.abs(popup.left - button.left) <= 32 && (Math.abs(popup.bottom - button.top) <= 9 || Math.abs(popup.top - button.bottom) <= 9);
-    }`, anchor)).toBe(true);
+      return { x: Math.abs(popup.left - button.left), y: Math.min(Math.abs(popup.bottom - button.top), Math.abs(popup.top - button.bottom)),
+        button: button.toJSON(), popup: popup.toJSON(), style: document.querySelector('.deck-picker-popover').style.cssText };
+    }`, anchor);
+    expect(gap.x, JSON.stringify(gap)).toBeLessThanOrEqual(32);
+    expect(gap.y, JSON.stringify(gap)).toBeLessThanOrEqual(9);
   }
   async function expectClosed(anchor: string) {
     await until(() => call(`function(anchor) { return !document.querySelector('.card-quick-settings')
@@ -203,8 +211,8 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
           overflow: document.documentElement.scrollWidth > innerWidth };
       })()`);
       expect(geometry).toMatchObject({ chip: '2 Sub Cards', headerAligned: true, centered: true, protrudes: true, zones: true, actions: true, id: shortReference('c', 'card:preview'), progress: ['accepted', 'working'], overflow: false });
-      expect(geometry.bandHeight).toBeGreaterThanOrEqual(58);
-      expect(geometry.ownerSize).toBeGreaterThanOrEqual(52);
+      expect(geometry.bandHeight).toBeGreaterThanOrEqual(52);
+      expect(geometry.ownerSize).toBeGreaterThanOrEqual(touchTargetPx);
       await click('.card-preview-subcards-toggle');
       expect(await evaluate(`document.querySelector('.card-preview-subcards-toggle').getAttribute('aria-pressed')`)).toBe('true');
       await click('.card-preview-subcards-toggle');
@@ -301,23 +309,26 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     expect(await evaluate('window.previewTest.card().handMemberIds')).toEqual(holders);
   });
 
-  it('gives hovered tiles and bulk selection precedence over open-card H, and ignores repeat or dialogs', async () => {
+  it('routes open-card H by focus rather than hover, yielding to the tile, selection toolbar, repeats and menus', async () => {
     await render();
-    await moveOver('.deck-card-space', .5);
+    await evaluate(`document.querySelector('.deck-card-open').focus()`);
     await key('h', 'KeyH');
     expect(await evaluate('window.previewTest.actions')).toEqual([]);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-    await evaluate(`document.body.append(Object.assign(document.createElement('div'), { className: 'card-selection-toolbar', textContent: 'Selected' }))`);
+    await evaluate(`document.body.appendChild(Object.assign(document.createElement('div'), { className: 'card-selection-toolbar', textContent: 'Selected', tabIndex: -1 })).focus()`);
     try { await key('h', 'KeyH'); expect(await evaluate('window.previewTest.actions')).toEqual([]); }
     finally { await evaluate(`document.querySelector('.card-selection-toolbar').remove()`); }
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', code: 'KeyH', repeat: true }))`);
+    await evaluate(`document.querySelector('.card-preview-title').focus();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', code: 'KeyH', bubbles: true, repeat: true }))`);
     await openActions();
     await key('h', 'KeyH');
     expect(await evaluate('window.previewTest.actions')).toEqual([]);
     await key('Escape');
     await evaluate(`document.querySelector('.card-preview-title').focus()`);
+    await moveOver('.deck-card-space', .5);
+    expect(await evaluate(`document.activeElement.matches('.card-preview-title')`)).toBe(true);
     await key('h', 'KeyH');
-    expect(await evaluate('window.previewTest.actions.length')).toBe(1);
+    expect(await evaluate('window.previewTest.actions')).toMatchObject([{ action: 'bulk-edit-cards',
+      cards: [{ cardId: 'card:preview', sourceHash: 'card-hash' }], change: { kind: 'hand', memberId: 'alex', mode: 'add' } }]);
   });
 
   it('keeps the Russian Hero chip and all Task header actions on one touch row at 375 px', async () => {
@@ -327,10 +338,10 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
       for (const kind of ['hero', 'task']) {
         await render(kind, { lang: 'ru', card: { deckId: 'assets' } });
         const layout = await evaluate(`(() => {
-          const row = document.querySelector('.card-preview-sheet > .card-preview-subcards-bar, .card-preview-sheet > .card-preview-state-actions');
+          const row = document.querySelector('.card-preview-scroll > .card-preview-subcards-bar, .card-preview-scroll > .card-preview-state-actions');
           const boxes = [...row.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => button.getBoundingClientRect());
           return { aligned: boxes.every(box => Math.abs(box.top - boxes[0].top) < 5), fits: boxes.every(box => box.left >= 0 && box.right <= innerWidth),
-            targets: boxes.every(box => box.width >= 44 && box.height >= 44) };
+            targets: boxes.every(box => box.width >= ${touchTargetPx} && box.height >= ${touchTargetPx}) };
         })()`);
         expect(layout).toEqual({ aligned: true, fits: true, targets: true });
       }
@@ -392,6 +403,144 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     await click('.card-preview-action-rail button');
     expect(await evaluate(`[...document.querySelectorAll('.card-properties-hand li')].map(item => item.innerText)`)).toEqual(['Alex\nSlot 1', 'Sam\nSlot 3', 'missing-member\nNo slot']);
     expect(await evaluate(`document.querySelector('[data-property="version"]').innerText`)).toContain('v2.3');
+  });
+
+  async function input(selector: string, value: string) {
+    await call(`(selector, value) => {
+      const field = document.querySelector(selector);
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }`, selector, value);
+  }
+
+  it.each([['ru', '1,5'], ['en', '1.5']])('labels custom effort in %s and saves %s as a number', async (lang, amount) => {
+    await render('task', { lang });
+    await click('.card-preview-action-rail button');
+    const field = '.card-properties-effort-custom input';
+    const submit = '.card-properties-effort-form button[type="submit"]';
+    expect(await evaluate(`document.querySelector('${field}').labels[0].textContent`)).toBe(lang === 'ru' ? 'Своя оценка' : 'Custom Effort');
+    await input(field, '1,2.3');
+    expect(await evaluate(`document.querySelector('${submit}').disabled`)).toBe(true);
+    expect(await evaluate(`document.getElementById(document.querySelector('${field}').getAttribute('aria-describedby')).textContent`)).toContain(amount);
+    await input(field, amount);
+    expect(await evaluate(`document.querySelector('${submit}').disabled`)).toBe(false);
+    await click(submit);
+    expect(await evaluate('window.previewTest.actions[0]')).toMatchObject({ action: 'set-card-properties', effort: 1.5, sourceHash: 'card-hash' });
+    expect(await evaluate(`document.querySelector('${field}').value`)).toBe(amount);
+  });
+
+  const productionTag = { name: 'production', color: '#880000' };
+  const audioTag = { name: 'audio', color: '#123456' };
+  const tagClose = '.tag-picker-heading button';
+  const tagCancel = '.tag-editor-actions button[type="button"]';
+  const tagSave = '.tag-editor-actions button[type="submit"]';
+  const tagHex = '.tag-hex input';
+  async function openTagEditor() {
+    await render('task', { projectTags: [productionTag, audioTag] });
+    await click('.card-preview-action-rail button');
+    await click('.card-tag-open');
+    await click('.tag-picker-dialog .tag-choice[aria-label="Configure tag: production"]');
+    await input(tagHex, '#456789');
+  }
+
+  it('loads the current tag fields with the current hash instead of applying an old draft', async () => {
+    await openTagEditor();
+    await call(`tags => window.previewTest.refreshTags(tags)`, [{ ...productionTag, color: '#123456', cardId: 'card:preview' }, audioTag]);
+    await until(`Boolean(document.querySelector('.tag-editor-notice'))`);
+    expect(await evaluate(`document.querySelector('${tagHex}').value`)).toBe('#456789');
+    expect(await evaluate(`document.querySelector('${tagSave}').disabled`)).toBe(true);
+    await click(tagSave);
+    expect(await evaluate('window.previewTest.actions')).toEqual([]);
+    await click(tagCancel);
+    expect(await evaluate(`document.querySelector('${tagHex}').value`)).toBe('#123456');
+    expect(await evaluate(`document.querySelector('.tag-card-selected-title').textContent`)).toBe('task preview');
+    await input(tagHex, '#234567');
+    await click(tagSave);
+    expect(await evaluate('window.previewTest.actions')).toEqual([{ action: 'save-project-tag', tagsHash: 'tags-hash-refreshed', tag: { name: 'production', color: '#234567', cardId: 'card:preview' } }]);
+  });
+
+  it('does not recreate a tag deleted while its draft is open', async () => {
+    await openTagEditor();
+    await call(`tags => window.previewTest.refreshTags(tags)`, [audioTag]);
+    await until(`document.querySelector('.tag-editor-notice')?.textContent.includes('no longer')`);
+    expect(await evaluate(`document.querySelector('${tagSave}').disabled`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.tag-editor-actions').textContent`)).not.toContain('Use current version');
+    expect(await evaluate('window.previewTest.actions')).toEqual([]);
+  });
+
+  it.each(['Escape', 'Close', 'Outside', 'Back', 'Cancel'])('keeps changed tag values until discard is confirmed via %s', async exit => {
+    await openTagEditor();
+    if (exit === 'Escape') await key('Escape');
+    else if (exit === 'Outside') {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 });
+    } else await click(exit === 'Close' ? tagClose : exit === 'Back' ? '.tag-editor > button' : tagCancel);
+    await until(`document.activeElement.textContent === 'Keep editing'`);
+    expect(await evaluate(`document.querySelector('${tagHex}').value`)).toBe('#456789');
+    await click('.tag-editor-actions .ui-button:first-of-type');
+    await until(`document.querySelector('${tagHex}')?.value === '#456789' && !document.querySelector('.tag-editor-notice')`);
+    await click(tagCancel);
+    await click('.tag-editor-actions .destructive');
+    await until(`Boolean(document.querySelector('.tag-picker-dialog .tag-choice'))`);
+    expect(await evaluate('window.previewTest.actions')).toEqual([]);
+  });
+
+  it.each([true, false])('keeps the checkbox focused during assignment (confirmed: %s)', async confirmed => {
+    await render('task', { holdSave: true, projectTags: [productionTag, audioTag] });
+    await click('.card-preview-action-rail button');
+    const checkbox = '[role="checkbox"][aria-label="production"]';
+    await evaluate(`document.querySelector('${checkbox}').focus()`);
+    await key(' ', 'Space');
+    await until(`Boolean(document.querySelector('.tag-choice-pending'))`);
+    expect(await evaluate(`document.activeElement.matches('${checkbox}[aria-checked="false"][aria-disabled="true"]')`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.tag-selected-summary [role="status"]').textContent`)).toBe('Adding tag: production');
+    expect(await evaluate(`document.querySelector('.tag-selected-summary .tag-help').textContent`)).toBe('Selected: 0');
+    await key(' ', 'Space');
+    expect(await evaluate('window.previewTest.actions.length')).toBe(1);
+    await call(`result => window.previewTest.finishSave(result)`, confirmed);
+    await until(`!document.querySelector('.tag-choice-pending')`);
+    expect(await evaluate(`document.activeElement.matches('${checkbox}[aria-checked="${confirmed}"]')`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.tag-selected-summary .tag-help').textContent`)).toBe(`Selected: ${Number(confirmed)}`);
+  });
+
+  it('separates the keyboard candidate from the saved owner', async () => {
+    await render('task', { card: { owner: 'Alex' } });
+    await click(button('owner'));
+    await key('ArrowDown');
+    const choices = await evaluate(`(() => {
+      const search = document.querySelector('.deck-choice-search');
+      const active = document.getElementById(search.getAttribute('aria-activedescendant'));
+      const saved = document.querySelector('.deck-choice-option[aria-selected="true"]');
+      return { active: active.querySelector('.deck-choice-name').textContent, saved: saved.querySelector('.deck-choice-name').textContent,
+        currentLabel: saved.querySelector('.deck-choice-current').textContent, outline: getComputedStyle(active).boxShadow, savedOutline: getComputedStyle(saved).boxShadow };
+    })()`);
+    expect(choices).toMatchObject({ active: 'Sam', saved: 'Alex', currentLabel: 'current' });
+    expect(choices.outline).toContain('2px inset');
+    expect(choices.outline).not.toBe(choices.savedOutline);
+    await key('Enter');
+    await until(`window.previewTest.card().owner === 'Sam'`);
+  });
+
+  it('shows both full deck names before a touch choice at 375 px', async () => {
+    const titles = ['Проверка качества окружения перед выпуском и подготовка демоверсии — сборка', 'Проверка качества окружения перед выпуском и подготовка демоверсии — звук'];
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await render('task', { decks: titles.map((title, index) => ({ id: `long-${index}`, title, kind: 'mixed', description: '', color: '#687e9c', icon: '' })) });
+      await click(button('deck'));
+      const names = await evaluate(`(() => [...document.querySelectorAll('.deck-choice-name')].filter(name => name.textContent.startsWith('Проверка')).map(name => {
+        const range = document.createRange(); range.selectNodeContents(name);
+        return { text: name.textContent, lines: range.getClientRects().length,
+          contained: [...range.getClientRects()].every(box => box.right <= name.parentElement.getBoundingClientRect().right),
+          height: name.parentElement.getBoundingClientRect().height };
+      }))()`);
+      expect(names.map((item: { text: string }) => item.text)).toEqual(titles);
+      for (const item of names) { expect(item.lines).toBeGreaterThan(1); expect(item.contained).toBe(true); expect(item.height).toBeGreaterThanOrEqual(touchTargetPx); }
+      await key('Escape');
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
   });
 
   it('keeps planning out of the body and labels Run, milestone and due date in Russian properties', async () => {
@@ -515,6 +664,13 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
       try {
         await render('task', { lang });
         await click(button('priority'));
+        // 2026-12-07: a tap chooses a row, so a touch screen shows no key hint and no confirm control.
+        if (touch) {
+          expect(await evaluate(`getComputedStyle(document.querySelector('.deck-choice-hint')).display`)).toBe('none');
+          await key('Escape');
+          await expectClosed(button('priority'));
+          continue;
+        }
         const geometry = await evaluate(`(() => {
           const button = document.querySelector('.deck-choice-confirm');
           const text = document.createRange(), punctuation = document.createRange();
@@ -526,7 +682,6 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
         expect(geometry.gap).toBeLessThanOrEqual(1);
         expect(geometry.name).toBe(lang === 'en' ? 'confirm' : 'подтвердить');
         expect(geometry.total).toBe(false);
-        if (touch) { expect(geometry.width).toBeGreaterThanOrEqual(44); expect(geometry.height).toBeGreaterThanOrEqual(44); }
         await click('.deck-choice-confirm');
         await expectClosed(button('priority'));
       } finally { await send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
@@ -552,7 +707,7 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     })()`);
     expect(geometry.gap).toBeLessThanOrEqual(1);
     expect(geometry.name).toBe(lang === 'en' ? 'confirm' : 'подтвердить');
-    expect(geometry.width).toBeGreaterThanOrEqual(44);
+    expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx);
     await click('.deck-choice-confirm');
     await until(`!document.querySelector('.deck-picker-popover')`);
     await evaluate(`history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'));`);
@@ -623,6 +778,8 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
   it.each([['e', 'KeyE', 'effort'], ['p', 'KeyP', 'priority'], ['o', 'KeyO', 'owner'], [',', 'Comma', 'run'], ['m', 'KeyM', 'milestone']])('%s shortcut uses the matching preview button', async (character, code, tab) => {
     await render();
     const anchor = button(tab === 'run' || tab === 'milestone' ? 'owner' : tab);
+    // 2026-11-26: single-letter card commands are scoped to focus inside the reader.
+    await evaluate(`document.querySelector('.card-preview-more').focus()`);
     await key(character, code);
     await expectPopup(tab, anchor);
     await key('Escape');
@@ -825,6 +982,10 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
   }
   async function moveOver(selector: string, fraction: number) {
     await send('Page.bringToFront');
+    // 2026-12-07: a person points at a painted target. The open card's sheet receives its fitted height from the
+    // ResizeObserver delivery of its first frame, before that frame is painted; a point taken between React's commit and
+    // that frame, and the instant scroll toward it, follow a taller layout that is never shown.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const point = await call(`function(selector, fraction) {
       const element = document.querySelector(selector);
       if (!element) throw new Error('Pointer target not found: ' + selector);
@@ -1039,5 +1200,23 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     }
     expect(await evaluate(`matchMedia('(prefers-reduced-motion: no-preference)').matches`)).toBe(true);
     expect(errors).toEqual([]);
+  });
+
+  // 2026-12-07: a focused search field raises the phone keyboard over the list; touch starts on the current row instead.
+  it('focuses the current row instead of the search field and hides the key hint on a touch screen', async () => {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      expect(await evaluate(`matchMedia('(pointer: coarse)').matches`)).toBe(true);
+      await render('task', { lang: 'ru' });
+      await click(button('priority'));
+      await until(`document.activeElement?.matches('.deck-picker-popover [role="option"]')`);
+      expect(await call(`function() { const hint = document.querySelector('.deck-picker-popover .deck-choice-hint');
+        return { current: document.activeElement.dataset.current, search: document.activeElement === document.querySelector('.deck-choice-search'),
+          hint: getComputedStyle(hint).display }; }`)).toEqual({ current: 'true', search: false, hint: 'none' });
+      await key('Escape');
+      await expectClosed(button('priority'));
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
   });
 });

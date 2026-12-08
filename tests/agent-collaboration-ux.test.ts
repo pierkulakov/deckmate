@@ -14,6 +14,7 @@ import { createManagedMarkdown } from '../server/native-cards.ts';
 import { appendActivity } from '../server/activity.ts';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { restingPoint } from './browser-layout.ts';
 import { freePort } from './free-port.ts';
 
 const execute = promisify(execFile);
@@ -230,12 +231,45 @@ describe.skipIf(!browserPath)('agent collaboration on a private demo (browser + 
     await click('[data-card-family]');
     await until(`Boolean(document.querySelector('[title="История изменений открытой карточки"]'))`);
     await click('[title="История изменений открытой карточки"]');
-    await until(`Boolean(document.querySelector('.card-history .activity-attribution'))`);
-    const history = await page!.evaluate(`document.querySelector('.card-history').innerText`);
-    expect(history).toContain('Maya Chen · Человек');
-    expect(history).toContain(reason);
+    await until(`Boolean(document.querySelector('.card-history-caption'))`);
+    expect(await page!.evaluate(`document.querySelector('.card-history-caption > span:last-child').innerText`)).toContain('Maya Chen · ');
+    expect(await page!.evaluate(`document.querySelector('.card-history-caption .visually-hidden').textContent`)).toContain('Человек');
+    expect(await page!.evaluate(`document.querySelector('.card-history-reason').innerText`)).toBe('Причина возврата: ' + reason);
     await capture('10-card-history-author-reason-ru');
   }, 30000);
+
+  it('counts only attachable results and keeps the selection outside the filter', async () => {
+    const { cards } = await readProjectCatalog(root);
+    const parent = cards.find(card => card.title === 'Tidekeeper Ferry')!;
+    await navigate({ card: parent.id });
+    await until(`Boolean(document.querySelector('[data-card-family]:not(:disabled)'))`);
+    await click('[data-card-family]');
+    await click('.card-family-actions button:has(.lucide-link-2)');
+    await until(`Boolean(document.querySelector('.attach-subcards-row'))`);
+    const count = (selector: string) => page!.callFunction(`selector => document.querySelectorAll(selector).length`, selector) as Promise<number>;
+    const selectable = await count('.attach-subcards-row input:enabled');
+    const attached = await count('.attach-subcards-attached'), locked = await count('.attach-subcards-locked');
+    expect(Math.min(attached, locked, selectable)).toBeGreaterThan(0);
+    const label = '.attach-subcards-selection label';
+    expect(await page!.evaluate(`document.querySelector('${label} span').textContent`)).toBe(String(selectable));
+    const breakdown = await page!.evaluate(`document.getElementById(document.querySelector('${label} input').getAttribute('aria-describedby')).textContent`);
+    expect(breakdown.match(/\d+/gu)).toEqual([attached + locked, attached, locked].map(String));
+    await click(label + ' input');
+    expect(await count('.attach-subcards-row input:checked:enabled')).toBe(selectable);
+    await page!.evaluate(`document.querySelector('.attach-subcards-search input').focus()`);
+    await page!.send('Input.insertText', { text: 'Moonwake Lantern' });
+    await until(`document.querySelector('${label} input').disabled`);
+    expect(await page!.evaluate(`document.querySelector('${label} span').textContent`)).toBe('0');
+    expect(await page!.evaluate(`document.querySelector('.attach-subcards-selection [role="status"]').innerText`)).toBe(`Выбрано ${selectable} · ${selectable} вне фильтра`);
+    await click('.attach-subcards-header button');
+    await navigate({ card: docId });
+    await until(`Boolean(document.querySelector('[data-card-family]:not(:disabled)'))`);
+    await click('[data-card-family]');
+    await click('.card-family-empty button');
+    await until(`Boolean(document.querySelector('.attach-subcards-dialog'))`);
+    expect(await page!.evaluate(`document.querySelector('.attach-subcards-header strong').textContent`)).toBe('Agent acceptance rules');
+    await click('.attach-subcards-header button');
+  });
 
   it('explains agent assignment and queueing in context and keeps deck automation separate from models', async () => {
     await navigate({ card: returnedId });
@@ -263,7 +297,10 @@ describe.skipIf(!browserPath)('agent collaboration on a private demo (browser + 
     await click('.deck-actions-toggle');
     await until(`Boolean(document.querySelector('.deck-automation-toggle'))`);
     expect(await page!.evaluate(`document.querySelector('.deck-automation-toggle').getAttribute('aria-label')`)).toContain('Теги и шаблон колоды');
-    const point = await page!.evaluate(`(() => { const r = document.querySelector('.deck-automation-toggle').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    // 2026-12-07: the watch toggle is named by its visible text, so speaking that text reaches it.
+    expect(await page!.evaluate(`(() => { const toggle = document.querySelector('.deck-actions-menu [aria-pressed]'); return { label: toggle.getAttribute('aria-label'), text: toggle.textContent }; })()`))
+      .toEqual({ label: null, text: expect.stringMatching(/наблюдать за колодой$/iu) });
+    const point = await restingPoint(page!.evaluate, '.deck-automation-toggle');
     await page!.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await page!.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     await until(`Boolean(document.querySelector('.deck-automation-menu'))`);

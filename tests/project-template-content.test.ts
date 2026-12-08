@@ -287,6 +287,46 @@ const observedDecks = {
   roguelike: { gdd: ['Characters', 'Items & Power-ups', 'Enemies', 'Room Types', 'Meta-Progression', 'Design Notes'], production: ['Coding', 'Art', 'Game Design', 'Audio', 'Bugs & QA'] },
 };
 
+it('connects software Journeys without replacing bug fixes', () => {
+  for (const [project, deck, journey] of [
+    ['web-app', 'features', 'feature'], ['web-app', 'bugs', 'bug-fix'],
+    ['backend-service', 'incidents', 'incident'], ['mobile-app', 'store-releases', 'release'],
+    ['mobile-app', 'bugs', 'bug-fix'], ['open-source-library', 'releases', 'release'],
+    ['open-source-library', 'issues', 'bug-fix'],
+  ]) {
+    expect(templates.find(template => template.id === project)!.decks.find(item => item.id === deck)?.journey).toBe(journey);
+  }
+});
+
+it.each([
+  ['feature', ['brief', 'design-note', 'implement', 'tests', 'docs', 'release-note']],
+  ['release', ['freeze', 'changelog', 'ci', 'publish', 'smoke']],
+  ['incident', ['triage', 'mitigate', 'root-cause', 'postmortem', 'follow-up']],
+] as const)('%s ships complete software steps', (id, stepIds) => {
+  const journey = journeys.get(id)!;
+  expect(journey).toBeDefined();
+  expect(journey.roles.map(role => role.id).sort()).toEqual(['code', 'qa']);
+  expect(journey.steps.map(step => step.id)).toEqual(stepIds);
+  for (const [index, step] of journey.steps.entries()) {
+    expect(['code', 'qa']).toContain(step.roleId);
+    expect([1, 2, 3, 5, 8]).toContain(step.effort);
+    expect(step.dependsOn).toEqual(index ? [stepIds[index - 1]] : []);
+    expect((step.markdown.match(/^- \[ \] .+$/gmu) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((step.markdown.match(/^- \[ \] .+$/gmu) ?? []).length).toBeLessThanOrEqual(4);
+  }
+});
+
+it.each([
+  ['web-app', 'bugs'], ['backend-service', 'incidents'], ['mobile-app', 'bugs'],
+  ['cli-tool', 'issues'], ['open-source-library', 'issues'],
+])('%s / %s includes a structured defect example', (project, deck) => {
+  const sample = templates.find(template => template.id === project)!.samples.find(item => item.deck === deck)!;
+  expect(sample).toBeDefined();
+  for (const field of ['Steps', 'Expected', 'Actual', 'Environment', 'Version']) {
+    expect(sample.markdown).toMatch(new RegExp(`^${field}: .+`, 'mu'));
+  }
+});
+
 it.each(['strategy', 'roguelike'] as const)('%s preserves the observed deck structure without personal additions', genreId => {
   const template = templates.find(candidate => candidate.id === genreId)!;
   expect(template.spaces.map(space => space.id)).toEqual(['gdd', 'production']);

@@ -1,6 +1,6 @@
-import { defineText, locale, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, locale, russianPlural, useLang, useText } from '../i18n.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LazySection } from './LazySection.tsx';
 import { ArrowDownWideNarrow, Info, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -18,7 +18,7 @@ import { MilestoneForm, PlanningPopover } from './PlanningPopover.tsx';
 import { useConfirmStrip } from './ConfirmStrip.tsx';
 import { SelectionToolbar, useCardSelection } from './CardSelection.tsx';
 import { CardComposer, composerResource } from './card-composer-resource.ts';
-import { preload } from '../prepared-resource.ts';
+import { preparedNavigation, preload } from '../prepared-resource.ts';
 import { PlanningStats } from './PlanningStats.tsx';
 import { PlanningDetails } from './PlanningDetails.tsx';
 import { RunControls } from './RunControls.tsx';
@@ -28,12 +28,14 @@ import { planningGroupings, usePlanningPreference, type PlanningGrouping } from 
 import { moveFocus } from '../focus.ts';
 import { orderedRunChoices, runChoiceLabel } from '../run-label.ts';
 import { Button } from './ui/button.tsx';
+import { HeldLayer, HeldWhileClosing } from './ui/held-while-closing.tsx';
 import type { SavePlanning } from './TimelineView.tsx';
 import { EmptyState } from './EmptyState.tsx';
 // 2026-11-10: the Timeline card scope uses the open deck's action rail, so both rails share one button style.
 import '../deck-workbench.css';
 
 const text = defineText({
+  tasksDone: 'Tasks done',
   progress: (done: string, tasks: string) => `${done} of ${tasks} tasks done`,
   noDeck: "No deck",
   noRun: "No Run",
@@ -67,20 +69,21 @@ const text = defineText({
   priority: "Priority",
   owner: "Owner",
   deck: "Deck",
-  cardCount: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"}`,
+  cardCount: (count: number) => `${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")}`,
   noResults: "No cards match this search.",
   filteredTitle: "No matching cards",
   filteredHint: "No cards match the current search or filters.",
   empty: "No cards in this plan yet.",
   emptyHint: "Cards assigned to this plan will appear here.",
   confirmDelete: (title: string) => `Delete Milestone “${title}”?`,
-  deleteDescription: (active: number, total: string, pinned: boolean) => `${active > 0 ? `This Milestone has ${new Intl.NumberFormat(locale("en")).format(active)} ${new Intl.PluralRules(locale("en")).select(active) === "one" ? "unarchived card" : "unarchived cards"}. ` : ""}All its cards (${total}), including Archive and Trash, will be unlinked. The cards will stay in the project.${pinned ? " The Milestone will be unpinned from Hand." : ""}`,
+  deleteDescription: (active: number, total: string, pinned: boolean) => `${active > 0 ? `This Milestone has ${new Intl.NumberFormat(locale("en")).format(active)} ${englishPlural(active, "unarchived card", "unarchived cards")}. ` : ""}All its cards (${total}), including Archive and Trash, will be unlinked. The cards will stay in the project.${pinned ? " The Milestone will be unpinned from Hand." : ""}`,
   cancel: "Cancel",
   deleting: "Deleting…",
   uiManual: "Manual",
   uiRun: "Run",
   uiMilestone: "Milestone"
 }, {
+  tasksDone: 'Принято задач',
   progress: (done: string, tasks: string) => `${done} из ${tasks} задач принято`,
   noDeck: "Без колоды",
   noRun: "Без Run",
@@ -122,7 +125,7 @@ const text = defineText({
   empty: "В плане ещё нет карточек.",
   emptyHint: "Здесь появятся карточки, добавленные в план.",
   confirmDelete: (title: string) => `Удалить Milestone «${title}»?`,
-  deleteDescription: (active: number, total: string, pinned: boolean) => `${active > 0 ? `В Milestone ${new Intl.NumberFormat(locale("ru")).format(active)} карточек вне архива. ` : ""}Связь с Milestone будет снята со всех его карточек (${total}), включая архив и корзину. Карточки останутся в проекте.${pinned ? " Закрепление в Hand будет снято." : ""}`,
+  deleteDescription: (active: number, total: string, pinned: boolean) => `${active > 0 ? `В Milestone ${new Intl.NumberFormat(locale("ru")).format(active)} ${russianPlural(active, "карточка", "карточки", "карточек")} вне архива. ` : ""}Связь с Milestone будет снята со всех его карточек (${total}), включая архив и корзину. Карточки останутся в проекте.${pinned ? " Закрепление в Hand будет снято." : ""}`,
   cancel: "Отмена",
   deleting: "Удаляем…",
   uiManual: "Вручную",
@@ -137,21 +140,28 @@ function GroupEffort({ cards }: { cards: CatalogCard[] }) {
   const t = useText(text);
   const lang = useLang();
   const summary = metrics(cards);
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang)).format(value);
+  const amount = (value: number) => formatNumber(value, 3, lang);
   return <span className="planning-group-effort" title={t.groupEffort} aria-label={`${t.groupEffort}: ${amount(summary.doneEffort)} / ${amount(summary.effort)}; ${t.unestimated}: ${amount(summary.unestimated)}`}>
     <span>{t.effortShort}</span> <span className="page-number">{amount(summary.doneEffort)} / {amount(summary.effort)}</span>
     {summary.unestimated > 0 && <span>{t.unestimated}: <span className="page-number">{amount(summary.unestimated)}</span></span>}
   </span>;
 }
 
+export function PlanningCount({ summary }: { summary: Pick<ReturnType<typeof metrics>, 'done' | 'tasks' | 'effort' | 'doneEffort'> }) {
+  const t = useText(text);
+  return <div className="planning-count"><span>{t.tasksDone} <span className="page-number">{formatNumber(summary.done)} / {formatNumber(summary.tasks)}</span></span><span>{t.remainingEffort} <span className="page-number">{formatNumber(summary.effort - summary.doneEffort, 3)}</span></span></div>;
+}
+
 export function PlanningProgress({ cards }: { cards: CatalogCard[] }) {
   const t = useText(text);
   const lang = useLang();
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang)).format(value);
+  const amount = (value: number) => formatNumber(value, 3, lang);
   const summary = metrics(cards);
   return <span className="planning-progress" role="img" aria-label={t.progress(amount(summary.done), amount(summary.tasks))}>
     {boardColumns.map(column => {
-      const count = cards.filter(card => card.kind === 'task' && (card.state ?? 'not-started') === column.id).length;
+      // Segments must agree with the metrics-based label: Timeline and the calendar pass unfiltered cards,
+      // and archived or trashed tasks are outside every counted total (2026-11-16).
+      const count = cards.filter(card => card.kind === 'task' && !card.archived && !card.deleted && (card.state ?? 'not-started') === column.id).length;
       return count > 0 && <span key={column.id} className={`status-${statusClass(column.id)}`} style={{ width: `${count / Math.max(1, summary.tasks) * 100}%` }} />;
     })}
   </span>;
@@ -168,7 +178,7 @@ export function PlanningScope({ title, subtitle, target, retainedPlan, cards, ca
 }) {
   const t = useText(text);
   const lang = useLang();
-  const amount = (value: number) => new Intl.NumberFormat(locale(lang)).format(value);
+  const amount = (value: number) => formatNumber(value, 3, lang);
   const preferenceKey = `deckmate-planning:${JSON.stringify([catalog.rootIdentity, snapshot.source, target?.kind ?? 'dueDate', target?.id ?? title])}`;
   const [informationPreference, setInformationPreference] = usePlanningPreference(`${preferenceKey}:information`, ['open', 'closed'], 'closed');
   const information = informationPreference === 'open';
@@ -214,9 +224,11 @@ export function PlanningScope({ title, subtitle, target, retainedPlan, cards, ca
   useEffect(() => { onDirtyChange(draftOpen || runControlsDirty); }, [draftOpen, runControlsDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
-  function closeComposer() { setComposing(false); setComposerDirty(false); }
-  // 2026-11-12: keep the plan visible while the first editor import installs its styles.
-  function openComposer() { startTransition(() => setComposing(true)); }
+  const [composerNavigation] = useState(preparedNavigation);
+  useEffect(() => () => composerNavigation.cancel(), [composerNavigation, preferenceKey, mutationDisabled]);
+  function closeComposer() { composerNavigation.cancel(); setComposing(false); setComposerDirty(false); }
+  // 2026-11-26: both the rail and the empty plan keep their controls until the editor and its styles are ready.
+  function openComposer() { if (!mutationDisabled) composerNavigation.run(composerResource, () => setComposing(true)); }
 
   async function createInPlan(action: CatalogAction): Promise<boolean> {
     if (missingPlan || !writable || pending) return false;
@@ -324,19 +336,19 @@ export function PlanningScope({ title, subtitle, target, retainedPlan, cards, ca
       </div>}
       {run && onPlanningEdit && <RunControls catalog={catalog} run={run} pending={pending} writable={writable && !draftOpen && !createdId && !missingPlan} onSave={onPlanningEdit} onDeleted={onDeleted} onOpenChange={setRunControlsOpen} onDirtyChange={setRunControlsDirty} />}
       </div></details>}
-      <div className="planning-count"><span>{stateLabel('done', lang)} <span className="page-number">{amount(summary.done)} / {amount(summary.tasks)}</span></span><span>{t.remainingEffort} <span className="page-number">{amount(summary.effort - summary.doneEffort)}</span></span></div>
+      <PlanningCount summary={summary} />
     </header>
-    {editAnchor && milestone && onPlanningEdit && <PlanningPopover anchor={editAnchor} placement="below" wide={false} title={t.editMilestoneTitle} closeLabel={t.closeEdit} dirty={editDirty} pending={pending}
+    <HeldLayer>{editAnchor && milestone && onPlanningEdit && <PlanningPopover anchor={editAnchor} placement="below" wide={false} title={t.editMilestoneTitle} closeLabel={t.closeEdit} dirty={editDirty} pending={pending}
       onClose={closeMilestoneEdit}
       confirm={editStrip.confirming ? { onKeep: editStrip.keep, onDiscard: closeMilestoneEditNow } : null}
       onInteract={editStrip.settle}>
       <MilestoneForm date={milestone.date} milestone={milestone} catalog={catalog} pending={pending} onSave={onPlanningEdit} onDirtyChange={setEditDirty}
         onDone={() => { setEditDirty(false); setEditAnchor(null); }} />
-    </PlanningPopover>}
+    </PlanningPopover>}</HeldLayer>
     <PlanningProgress cards={activeCards} />
     <div className="planning-collection-tools">
       <Button ref={informationButton} variant="outline" size="sm" aria-label={t.information} aria-expanded={information} aria-pressed={information} disabled={detailsDirty} onClick={() => setInformation(!information)}><Info size={16} />{t.information}</Button>
-      <label className="planning-search"><Search size={15} /><input aria-label={t.search} placeholder={t.searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <label className="planning-search control-well"><Search size={15} /><input aria-label={t.search} placeholder={t.searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)} /></label>
       {target && <button type="button" className="planning-mine control" aria-pressed={mine} title={t.myCardsHint} onClick={() => setMine(value => !value)}>{t.myCards}</button>}
     </div>
     <SelectionToolbar selectedCards={selection} catalog={catalog} source={snapshot.source} totalShown={visible.length} pending={mutationDisabled}
@@ -374,11 +386,11 @@ export function PlanningScope({ title, subtitle, target, retainedPlan, cards, ca
           : <EmptyState variant="first-run" art="first-card" title={t.empty} message={t.emptyHint} action={addCardAction} />)}
       </div>
     </div>
-    <Dialog.Root open={Boolean(deletion)} onOpenChange={open => { if (!open && !pending) setDeletion(null); }}><Dialog.Portal><Dialog.Overlay className="planning-calendar-overlay" /><Dialog.Content className="planning-calendar planning-delete-dialog dialog-panel">
+    <Dialog.Root open={Boolean(deletion)} onOpenChange={open => { if (!open && !pending) setDeletion(null); }}><Dialog.Portal><Dialog.Overlay className="planning-calendar-overlay" /><HeldWhileClosing open={Boolean(deletion)}><Dialog.Content className="planning-calendar planning-delete-dialog dialog-panel">
       <header className="dialog-head"><Dialog.Title className="dialog-title">{t.confirmDelete(title)}</Dialog.Title></header>
       <div className="dialog-body"><Dialog.Description className="dialog-description">{t.deleteDescription(unarchivedCount, amount(affectedCards.length), pinned)}</Dialog.Description>
       {planningError && <p className="error-banner" role="alert">{planningError}</p>}
       </div><footer className="dialog-foot"><Button variant="ghost" disabled={pending} onClick={() => setDeletion(null)}>{t.cancel}</Button><Button className="destructive" disabled={pending} onClick={() => void deleteMilestone()}>{pending ? t.deleting : t.deleteMilestone}</Button></footer>
-    </Dialog.Content></Dialog.Portal></Dialog.Root>
+    </Dialog.Content></HeldWhileClosing></Dialog.Portal></Dialog.Root>
   </section>;
 }

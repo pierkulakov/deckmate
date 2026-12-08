@@ -3,5 +3,5 @@
 .deck-header-hint svg { fill: var(--mint, var(--accent-soft)); }
 .deck-header-hint.has-keys { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--kbd-gap); }
 .deck-header-hint-keys { display: inline-flex; align-items: center; gap: var(--kbd-gap); }
-.deck-header-hint kbd { background: var(--count-face); color: var(--mint-ink, var(--ink)); }
+.deck-header-hint kbd { border-color: transparent; background: var(--count-face); color: var(--mint-ink, var(--ink)); }
 .deck-header-hint-note { display: block; flex-basis: 100%; margin-top: 2px; opacity: .8; }

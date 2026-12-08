@@ -5,14 +5,14 @@
    dark slabs (2026-11-10). Switching scopes keeps the title where the home's project name is, and
    a list of cards reads the same with or without a deck around it. */
 .catalog-view.card-scope-view { --shelf-inset: var(--space-6); max-width: none; padding: 20px 16px 0; }
-/* The tools end where the home's do, 24px from the edge; caption parts wrap whole at the separator. */
-.card-scope-header { padding-inline-end: var(--space-2); }
+/* Caption parts wrap whole at the separator. */
 .card-scope-header .page-caption > span { white-space: nowrap; }
 /* Up to 1100px the tools take their own line from the left edge, as on the home. */
 @media (max-width: 1100px) { .card-scope-header > .page-tools { flex-basis: 100%; justify-content: flex-start; margin-inline-start: 0; } }
 
 /* 2026-11-10: the track context shares the flat panel edge under the header, on the cards' left edge. */
-.card-scope-view .catalog-track-context { align-items: center; gap: var(--space-3); margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--glass-radius); background: var(--glass-face); box-shadow: var(--glass-rim), var(--glass-lift); font-size: 13px; }
+.card-scope-view .catalog-track-context { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--glass-radius); background: var(--glass-face); box-shadow: var(--glass-rim), var(--glass-lift); font-size: 13px; }
+.card-scope-view .catalog-track-context > div { overflow-wrap: anywhere; }
 .card-scope-view .catalog-track-context > svg { flex-shrink: 0; color: var(--mint-edge); }
 .card-scope-view .catalog-track-context strong { font-size: 14px; font-weight: 600; }
 .card-scope-view .catalog-track-context span { font-size: 12px; }
@@ -24,4 +24,6 @@
 
 @media (max-width: 420px) {
   .catalog-view.card-scope-view { --shelf-inset: var(--space-2); padding-inline: var(--space-2); }
+  .card-scope-view .catalog-track-context { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .card-scope-view .catalog-track-context > button { grid-column: 2; justify-self: start; }
 }

@@ -54,18 +54,18 @@
   display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .deckmate-card-properties { margin-top: auto; display: flex; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--card-edge); padding-top: 6px; }
 
-/* 2026-11-11: a Task in progress or on review carries its state metal in Vision as it does on the tile and in Hand
-   (DESIGN.md, Type bands): started is cool steel, review is amethyst. The node's footer row becomes the band, so the
-   documented node sizes stay; the state word moves off the meta rows onto the metal, as on the tile face. No review foil here. */
+/* 2026-11-18: the existing footer carries the Task's state metal without changing its footprint in the saved diagram. */
 .deckmate-vision-card.kind-task[data-state="started"] { --state-band-metal: var(--started-metal); --state-band-ink: var(--started-metal-ink); }
 .deckmate-vision-card.kind-task[data-state="review"] { --state-band-metal: var(--review-metal); --state-band-ink: var(--review-metal-ink); }
+.deckmate-vision-card.kind-task[data-state="done"] { --state-band-metal: var(--accepted-metal); --state-band-ink: var(--accepted-metal-ink); }
+.deckmate-vision-card.is-lane .deckmate-card-state-word { padding-inline: var(--space-1); border-radius: var(--control-radius); background: var(--state-band-metal); color: var(--state-band-ink); }
 .deckmate-card-state-word { flex-shrink: 0; font-size: 10px; font-weight: 600; line-height: 14px; letter-spacing: .02em; white-space: nowrap; }
 .deckmate-card-foot.is-state-band, .deckmate-card-properties.is-state-band {
   gap: var(--space-2);
-  border-top: 1px solid color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 84%, var(--metal-shadow, #241b24));
+  border-top: 1px solid color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 84%, var(--metal-shadow));
   background-color: var(--state-band-metal, var(--card-metal));
   /* The Task band's satin: one quiet sweep of the same metal, without the tile's moving ribbon. */
-  background-image: linear-gradient(110deg, color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 94%, #fff), var(--state-band-metal, var(--card-metal)) 55%, color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 94%, #364057));
+  background-image: linear-gradient(110deg, color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 94%, var(--metal-sheen)), var(--state-band-metal, var(--card-metal)) 55%, color-mix(in srgb, var(--state-band-metal, var(--card-metal)) 94%, var(--metal-shadow)));
   color: var(--state-band-ink, var(--card-metal-ink));
 }
 .is-state-band :is(.deckmate-card-state-word, .deckmate-card-owner, .vision-card-priority-icon, .tag-badge.is-personal) { color: inherit; }
@@ -74,7 +74,7 @@
 .is-full .deckmate-card-properties.is-state-band { margin: auto -12px -11px; padding: 0 12px; min-height: 23px; align-items: center; }
 /* The state word wraps the property row onto a second line (measured 2026-11-11: the 230px node has no slack); the
    excerpt yields two of its six lines to the band, so a node in progress keeps its size without dropping properties. */
-.deckmate-vision-card.kind-task:is([data-state="started"], [data-state="review"]) .deckmate-card-excerpt { -webkit-line-clamp: 4; }
+.deckmate-vision-card.kind-task:is([data-state="started"], [data-state="review"], [data-state="done"]) .deckmate-card-excerpt { -webkit-line-clamp: 4; }
 
 .deckmate-vision-smart { padding: 10px 12px; gap: 7px; justify-content: center; }
 .deckmate-vision-video {
@@ -85,15 +85,15 @@
 .deckmate-vision-video p { margin: 0; color: var(--muted); }
 .vision-video-address { max-width: 100%; overflow-wrap: anywhere; color: var(--muted); }
 .deckmate-vision-video a { flex-shrink: 0; }
-.deckmate-smart-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.deckmate-smart-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; letter-spacing: -.2px; }
+.deckmate-smart-head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.deckmate-smart-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-ui-size); line-height: var(--text-help-leading); font-weight: 500; letter-spacing: -.2px; }
 .deckmate-smart-state { flex-shrink: 0; padding: 1px 6px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-size: 10px; }
-.deckmate-smart-bar { position: relative; height: 10px; border-radius: 5px; background: var(--ground); border: 1px solid var(--card-edge); overflow: hidden; }
-.deckmate-smart-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accepted-metal); transition: width var(--motion-material) var(--ease-out); }
-.deckmate-smart-caption { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--card-muted); }
+.deckmate-smart-bar { position: relative; flex-shrink: 0; height: 10px; border-radius: 5px; background: var(--ground); border: 1px solid var(--card-edge); overflow: hidden; }
+/* 2026-11-26: the fill spans the track and slides in from the left, so progress moves without relaying out the node. */
+.deckmate-smart-bar > span { position: absolute; inset: 0; border-radius: 4px; background: var(--accepted-metal); transition: transform var(--motion-material) var(--ease-out); }
+.deckmate-smart-caption { display: flex; flex-shrink: 0; align-items: baseline; gap: var(--space-2); font-size: var(--text-help-size); line-height: var(--text-help-leading); color: var(--card-muted); }
 .deckmate-smart-caption strong { font-family: 'Geist Mono', monospace; font-weight: 500; color: var(--card-ink); }
 .deckmate-smart-capped { margin-left: auto; font-size: 9px; border-radius: 3px; padding: 1px 5px; background: var(--warning-bg); color: var(--warning-ink); }
-.deckmate-smart-label { margin: 0; font-size: 9px; color: var(--card-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* --- 2026-11-10: the tab chrome builds on the shared home grammar (surface.css) -------------------------------- */
 /* 2026-11-10: the sidebar uses one flat sheet; --shelf-inset narrows its inner inset. */
@@ -105,7 +105,6 @@
 .vision-panel .panel-title > svg { flex-shrink: 0; color: var(--muted); }
 .vision-links :is(.vision-note, .vision-ref-note) { margin: 0 0 var(--space-2); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .vision-workspace .reserved-text { max-width: 100%; grid-template-columns: minmax(0, 1fr); }
-.vision-ref-note .reserved-text { white-space: pre-wrap; }
 /* Panel fields use the shared recessed well. */
 .vision-tools select, .vision-tools input, .vision-selected-row select, .vision-selected-row input { min-height: 30px; padding: 0 var(--space-2); font-size: var(--text-ui-size); }
 .vision-tools .ui-button { flex-shrink: 0; }
@@ -143,12 +142,15 @@
 .vision-title-field:has(.vision-title-reserve) { display: grid; }
 .vision-title-reserve, .vision-title-field:has(.vision-title-reserve) .vision-board-name { grid-area: 1 / 1; min-width: 0; }
 .vision-title-reserve { visibility: hidden; padding: 0 var(--space-1); white-space: nowrap; }
-.vision-toolbar .vision-title-field:has(.vision-title-reserve) .vision-board-name { width: 100%; field-sizing: fixed; }
+/* 2026-11-29: the reserve alone sizes the cell; the input's default 20-character width made it 327px around a 141px
+   "New board" and set the New board action far off. */
+.vision-toolbar .vision-title-field:has(.vision-title-reserve) .vision-board-name { width: 100%; field-sizing: fixed; contain: inline-size; }
 /* 2026-11-11: the name sizes to its content, so a title that fits the row is never ellipsized while free
    space remains before the tools; it shrinks with the ellipsis only on a real collision (the 375px case). */
 .vision-toolbar .vision-board-name { width: auto; max-width: 100%; field-sizing: content; border: 0; border-radius: var(--control-radius); padding: 0 var(--space-1); background: transparent; text-overflow: ellipsis; }
 .vision-board-name:focus { text-overflow: clip; }
-.vision-title-full { display: none; position: absolute; inset: 100% 0 auto; z-index: 5; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 20px; overflow-wrap: anywhere; }
+/* 2026-11-18: the full name takes a line in the heading, so it never covers the picker while the field has focus. */
+.vision-title-full { display: none; contain: inline-size; padding: var(--space-1); color: var(--muted); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); overflow-wrap: anywhere; }
 .vision-title-field:focus-within .vision-title-full:not([data-dismissed="true"]) { display: block; }
 @media (hover: hover) { .vision-board-name:hover:not(:disabled) { background: var(--hover); } }
 .vision-board-name:disabled { opacity: .6; }
@@ -156,13 +158,14 @@
 .vision-toolbar .vision-save-state { display: inline; margin: 0; }
 /* 2026-11-13: the saved reference adds a 26px caption; reserve it while a remembered board is read. */
 .vision-toolbar .page-caption { min-height: 26px; }
-.vision-toolbar[aria-busy="true"] > :is(.page-head-main, .page-tools) { visibility: hidden; }
-/* workspace.css boxes .vision-toolbar select by element; the picker needs the recessed field at higher specificity.
-   2026-11-10: flex-shrink must be 0 — a shrinkable item contributes its min-content to the row's intrinsic width and
-   the action buttons wrapped under it at every window width. */
-.vision-toolbar .vision-board-picker { flex: 0 0 230px; min-width: 140px; width: auto; padding: 0 8px; font-size: 12px;
-  border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); }
-.vision-toolbar .vision-board-picker:focus { border-color: var(--focus); }
+.vision-toolbar[data-initial-wait] > :is(.page-head-main, .page-tools) { visibility: hidden; }
+.vision-toolbar .page-caption .ui-loading-indicator { padding-block: 0; font-size: var(--text-help-size); }
+.vision-confirm-row { flex: 1 0 100%; display: flex; justify-content: flex-end; min-width: 0; }
+.vision-confirm-row .confirm-strip { max-width: min(100%, 75ch); }
+.vision-body[hidden], .vision-toolbar-actions[hidden] { display: none; }
+/* 2026-11-18: the shared field owns the edge; a non-shrinking picker keeps the actions on the toolbar row. */
+.vision-toolbar .vision-board-picker { flex: 0 0 230px; min-width: 140px; width: auto; padding: 0 8px; font-size: 12px; }
+.vision-toolbar .vision-board-picker:disabled { color: var(--ink); background-color: var(--control-field); }
 .vision-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .vision-access { display: inline-flex; padding: 0 9px; }
 .vision-access-state { font-size: var(--text-help-size); color: var(--muted); }
@@ -185,6 +188,7 @@
 .vision-viewport-tools { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); background: var(--ground); }
 .vision-viewport-tools [data-vision-viewport="actual"] { font-family: 'Geist Mono', monospace; }
 .vision-viewport-tools .ui-button { white-space: nowrap; }
+.vision-viewport-tools .vision-add-card { display: none; }
 
 /* 2026-11-08: the canvas has its own palette; a token-backed hint remains readable over any drawing background. */
 .vision-canvas .excalidraw .ToolIcon__keybinding { color: var(--ink); }
@@ -202,6 +206,11 @@
   .vision-toolbar .vision-board-picker { flex-basis: 100%; }
   /* 2026-11-13: a dedicated action row keeps translated access labels from resizing the canvas. */
   .vision-toolbar-actions { flex-basis: 100%; justify-content: flex-end; }
+  .vision-viewport-tools { flex-wrap: wrap; }
+  .vision-viewport-tools:has(.vision-add-card) .ui-button { padding-inline: var(--space-1); }
+  .vision-viewport-tools .vision-add-card { display: inline-flex; margin-inline-start: auto; }
+  .vision-error { justify-content: flex-start; }
+  .vision-error > span { flex-basis: 100%; }
   .vision-body { display: flex; flex-direction: column; }
   .vision-board { flex: 0 0 auto; }
   .vision-board > .vision-canvas { --vision-canvas-height: 400px; height: var(--vision-canvas-height); flex: none; }
@@ -211,7 +220,8 @@
 }
 
 @media (pointer: coarse) {
-  .vision-viewport-tools .ui-button, .vision-tools :is(input, select), .vision-selected-row :is(input, select), .vision-ref-row { min-height: var(--control-target-touch, 44px); }
+  .vision-toolbar-actions .ui-button, .vision-confirm-row .ui-button, .vision-viewport-tools .ui-button, .vision-tools :is(.ui-button, input, select), .vision-selected-row :is(input, select), .vision-ref-row { min-height: var(--control-target-touch); }
+  .vision-viewport-tools .ui-button { min-width: var(--control-target-touch); }
 }
 
 /* 2026-11-06: while the remembered board is read, the canvas area shows the shared loading state instead of an empty board that

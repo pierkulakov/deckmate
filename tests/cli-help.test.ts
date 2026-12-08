@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runCli } from '../server/cli.ts';
@@ -65,7 +67,7 @@ it('shows arguments, options and one example for every agent-route command', asy
     ['question', /Usage: deckmate project question <c-ref#N>/u, /Example: deckmate project question c-1a2b3c4d5e#1/u],
     ['answer', /Usage: deckmate project answer <c-ref#N> "<answer>" \[--as <human-id>\]/u, /Example: deckmate project answer c-1a2b3c4d5e#1/u],
     ['apply', /Usage: deckmate project apply <c-ref> <index> \[--note <text>\]/u, /Example: deckmate project apply c-1a2b3c4d5e 0/u],
-    ['report', /Usage: deckmate project report <c-ref> \[--file <path>\] \[--member <id>\] \[--state <state>\]/u, /Example: deckmate project report c-1a2b3c4d5e --file report\.md --member agent --state review/u],
+    ['report', /Usage: deckmate project report <c-ref> \[--file <path>\] \[--member <id>\] \[--state <state>\] \[--rev <rev>\]/u, /Example: deckmate project report c-1a2b3c4d5e --file report\.md --member agent --state review/u],
     ['state', /Usage: deckmate project state <c-ref> <state> \[--member <id>\] \[--reason <text>\]/u, /Example: deckmate project state c-1a2b3c4d5e done --member reviewer/u],
     ['organize', /Usage: deckmate project organize \[--about <new thing>\]/u, /Example: deckmate project organize --about "new unit" --data <project>/u],
   ];
@@ -79,6 +81,9 @@ it('shows arguments, options and one example for every agent-route command', asy
   const read = await capturedOutput(() => runCli(['project', 'show', '--help']));
   expect(read).toMatch(/Usage: deckmate project show <c-ref> \[--fields <brief>\] \[--lines <a-b>\]/u);
   expect(read).toMatch(/Example: deckmate project show c-1a2b3c4d5e --lines 12-40/u);
+  const map = await capturedOutput(() => runCli(['project', 'map', '--help']));
+  expect(map).toMatch(/Usage: deckmate project map \[--strict\] \[--data <project>\]/u);
+  expect(map).toMatch(/Example: deckmate project map --data <project>/u);
 });
 
 it('prints the same skills help for deckmate skills --help, -h and the npm script entry', async () => {
@@ -122,4 +127,28 @@ it('treats the word form `help` as usage only, even when followed by a writing c
   const state = await capturedOutput(() => projectCli(['help', 'state', 'c-0000000000', 'started', '--member', 'nobody', '--data', path.join(workspace, 'no-such-project')]));
   expect(state).toBe(await capturedOutput(() => projectCli(['state', '--help'])));
   await expect(projectCli(['help', 'no-such-command'])).rejects.toThrow(/no-such-command/u);
+});
+
+it('names the missing --data folder and an unknown launcher option in its own words', async () => {
+  const missing = path.join(workspace, '.deckmate', 'no-such-project-folder');
+  await expect(runCli(['--data', missing])).rejects.toThrow(`Folder not found: ${missing}. Check --data, or create a project with deckmate init <folder>.`);
+  await expect(projectCli(['summary', '--data', missing])).rejects.toThrow(`Folder not found: ${missing}.`);
+  await expect(runCli(['--bogus'])).rejects.toThrow(/^Unknown option --bogus\. Run deckmate --help to list the options\.$/u);
+});
+
+it('points the general help to the full project command list and spells --source as project help does', async () => {
+  const general = await capturedOutput(() => runCli(['--help']));
+  const project = await capturedOutput(() => projectCli(['--help']));
+  expect(general).toContain('deckmate project --help lists them all');
+  expect(general).toContain('[--source <live|sandbox>]');
+  expect(project).toContain('[--source <live|sandbox>]');
+});
+
+it('asks for the card when show, brief or changes is given none', async () => {
+  const project = await mkdtemp(path.join(tmpdir(), 'deckmate-cli-help-'));
+  try {
+    for (const command of ['show', 'brief', 'changes']) {
+      await expect(projectCli([command, '--data', project])).rejects.toThrow(`${command}: pass a card ID or c-ref.`);
+    }
+  } finally { await rm(project, { recursive: true, force: true }); }
 });

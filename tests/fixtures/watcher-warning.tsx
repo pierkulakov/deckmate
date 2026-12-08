@@ -85,7 +85,7 @@ function render(options: { theme?: string; scene?: 'empty' | 'deck' | 'cards'; f
   setLang('ru');
   document.documentElement.classList.toggle('dark', options.theme !== 'light');
   history.replaceState(null, '', `/?view=deck&catalogSource=sandbox${hasDeck ? '&deck=empty' : ''}`);
-  root.render(<App />);
+  root.render(<App navigationStart={performance.now()} />);
 }
 Object.assign(window, { watcherTest: {
   render,

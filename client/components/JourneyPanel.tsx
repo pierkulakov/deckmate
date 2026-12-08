@@ -13,7 +13,7 @@ import { copyText } from '../clipboard.ts';
 import { readFreshCatalog } from '../catalog-store.ts';
 import { Button } from './ui/button.tsx';
 import { EmptyState } from './EmptyState.tsx';
-import { defineText, formatNumber, locale, useText } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, russianPlural, useText } from '../i18n.ts';
 import { currentSourceLabels } from '../source-access.ts';
 import { journeyDraft, visibleSteps } from './JourneyDraft.tsx';
 import '../journey-apply.css';
@@ -41,16 +41,16 @@ const text = defineText({
   journeySteps: 'Journey steps',
   stepNumber: (number: number) => `Step ${formatNumber(number, 3, 'en')}`,
   applied: 'Applied',
-  dependencies: (count: number) => `${formatNumber(count, 3, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'dependency' : 'dependencies'}`,
-  taskCard: 'Task Card',
+  dependencies: (count: number) => `${formatNumber(count, 3, 'en')} ${englishPlural(count, 'dependency', 'dependencies')}`,
+  noDependencies: 'No dependencies',
   chooseDeck: 'Choose Deck',
   stepTitle: (title: string) => `Step: ${title}`,
   selected: 'Selected',
   notSelected: 'Not selected',
   targetDeck: 'Target Deck',
   dependsOn: 'Depends on: ',
-  newCards: (count: number, applied: number) => `${formatNumber(count, 3, 'en')} new ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards'}${applied ? ` · ${formatNumber(applied, 3, 'en')} already applied` : ''}`,
-  createCards: (count: number) => `Create ${formatNumber(count, 3, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'Card' : 'Cards'}`,
+  newCards: (count: number, applied: number) => `${formatNumber(count, 3, 'en')} new ${englishPlural(count, 'card', 'cards')}${applied ? ` · ${formatNumber(applied, 3, 'en')} already applied` : ''}`,
+  createCards: (count: number) => `Create ${formatNumber(count, 3, 'en')} ${englishPlural(count, 'Card', 'Cards')}`,
   cancel: 'Cancel',
   copied: 'Copied',
   copyError: 'Could not copy; the link is available nearby.',
@@ -64,6 +64,7 @@ const text = defineText({
   journeyUnavailable: 'Journey unavailable — choose another',
   alreadyAppliedDetails: ' — already created; show details',
   showDetails: ' — show details',
+  backToStep: 'Back to step',
   selectStep: (title: string) => `Select step ${title}`,
   deselectedDependencies: (titles: string) => `Dependent steps also deselected: ${titles}.`,
   existingVersions: (versions: string) => `This Hero already has cards from this Journey: ${versions}.`,
@@ -90,28 +91,16 @@ const text = defineText({
   journeySteps: 'Шаги Journey',
   stepNumber: (number: number) => `Шаг ${formatNumber(number, 3, 'ru')}`,
   applied: 'Применено',
-  dependencies: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    const noun = { one: 'зависимость', few: 'зависимости', many: 'зависимостей', zero: 'зависимостей', two: 'зависимости', other: 'зависимости' }[rule]!;
-    return `${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
-  taskCard: 'Task Card',
+  dependencies: (count: number) => `${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'зависимость', 'зависимости', 'зависимостей')}`,
+  noDependencies: 'Без зависимостей',
   chooseDeck: 'Выбрать колоду',
   stepTitle: (title: string) => `Шаг: ${title}`,
   selected: 'Выбрано',
   notSelected: 'Не выбрано',
   targetDeck: 'Целевая колода',
   dependsOn: 'Зависит от: ',
-  newCards: (count: number, applied: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    const noun = { one: 'новая карточка', few: 'новые карточки', many: 'новых карточек', zero: 'новых карточек', two: 'новые карточки', other: 'новые карточки' }[rule]!;
-    return `${formatNumber(count, 3, 'ru')} ${noun}${applied ? ` · уже применено ${formatNumber(applied, 3, 'ru')}` : ''}`;
-  },
-  createCards: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    const noun = { one: 'карточку', few: 'карточки', many: 'карточек', zero: 'карточек', two: 'карточки', other: 'карточки' }[rule]!;
-    return `Создать ${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
+  newCards: (count: number, applied: number) => `${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'новая карточка', 'новые карточки', 'новых карточек')}${applied ? ` · уже применено ${formatNumber(applied, 3, 'ru')}` : ''}`,
+  createCards: (count: number) => `Создать ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'карточку', 'карточки', 'карточек')}`,
   cancel: 'Отмена',
   copied: 'Скопировано',
   copyError: 'Не удалось скопировать; ссылка доступна рядом.',
@@ -125,6 +114,7 @@ const text = defineText({
   journeyUnavailable: 'Journey недоступен — выберите другой',
   alreadyAppliedDetails: ' — уже создана; показать подробности',
   showDetails: ' — показать подробности',
+  backToStep: 'Вернуться к шагу',
   selectStep: (title: string) => `Выбрать шаг ${title}`,
   deselectedDependencies: (titles: string) => `Также снят выбор зависимых шагов: ${titles}.`,
   existingVersions: (versions: string) => `У Hero уже есть карточки этого Journey: ${versions}.`,
@@ -134,7 +124,7 @@ const text = defineText({
   deckUnavailable: 'Колода недоступна',
   requiredSteps: ' Необходимые шаги выбираются вместе.',
   stepInstruction: 'Инструкция шага',
-  validTargets: 'Для каждого выбранного шага нужна существующая Task или Mixed Deck. Выберите шаг и укажите целевую колоду.',
+  validTargets: 'Для каждого выбранного шага нужна существующая колода Task или Mixed. Выберите шаг и укажите целевую колоду.',
 });
 
 type EditCatalog = (action: CatalogAction) => Promise<boolean>;
@@ -202,6 +192,8 @@ export function ApplyJourneyPanel({ catalog, card, source, pending, writable, on
   const [selectionNotice, setSelectionNotice] = useState('');
   const applyingRef = useRef(false);
   const detailsId = useId();
+  const detailsRef = useRef<HTMLElement>(null);
+  const inspectedButton = useRef<HTMLButtonElement | null>(null);
   const busy = pending || applying;
   const selected = journey ? stepSelection(journey, selectedIds, applied) : new Set<string>();
   const validTargets = journey && [...selected].every(id => targets.some(deck => deck.id === (assignments[id] ?? journey.steps.find(step => step.id === id)?.deckId)));
@@ -266,16 +258,24 @@ export function ApplyJourneyPanel({ catalog, card, source, pending, writable, on
           const checked = alreadyApplied || selected.has(step.id);
           const target = catalog.decks.find(deck => deck.id === (assignments[step.id] ?? step.deckId));
           return <div key={step.id} className="journey-step-choice"><button type="button" className={'journey-step-card' + (checked ? ' is-selected' : '') + (inspected?.id === step.id ? ' is-inspected' : '')} disabled={busy} aria-current={inspected?.id === step.id ? 'true' : undefined} aria-controls={detailsId}
-            aria-label={stepTitle(step) + (alreadyApplied ? t.alreadyAppliedDetails : t.showDetails)} title={stepTitle(step)} onClick={() => setInspectedId(step.id)}>
+            aria-label={stepTitle(step) + (alreadyApplied ? t.alreadyAppliedDetails : t.showDetails)} title={stepTitle(step)} onClick={event => {
+              inspectedButton.current = event.currentTarget;
+              setInspectedId(step.id);
+              if (window.matchMedia('(max-width: 640px)').matches) {
+                detailsRef.current?.focus({ preventScroll: true });
+                detailsRef.current?.scrollIntoView({ block: 'nearest' });
+              }
+            }}>
             <span className="journey-step-card-top"><span>{t.stepNumber(index + 1)}</span></span>
             <strong>{stepTitle(step)}</strong>
-            <span className="journey-step-card-status">{alreadyApplied ? <><Check size={11} />{t.applied}</> : step.dependsOn.length > 0 ? <><Link2 size={11} />{t.dependencies(step.dependsOn.length)}</> : t.taskCard}</span>
+            <span className="journey-step-card-status">{alreadyApplied ? <><Check size={11} />{t.applied}</> : step.dependsOn.length > 0 ? <><Link2 size={11} />{t.dependencies(step.dependsOn.length)}</> : t.noDependencies}</span>
             <span className="journey-step-card-deck"><Layers size={12} aria-hidden="true" /><span>{target?.title ?? t.chooseDeck}</span></span>
           </button>{writable && <label className="journey-step-card-selection"><input type="checkbox" aria-label={t.selectStep(stepTitle(step))} checked={checked} disabled={busy || alreadyApplied} onChange={event => toggleStep(step.id, event.target.checked)} /></label>}</div>;
         })}</div>
         {selectionNotice && <p className="journey-picker-selection-notice journey-picker-note" role="status">{selectionNotice}</p>}
         {availableCount === 0 && <p className="journey-picker-note" role="status">{t.allStepsCreated}</p>}
-        {inspected && <section id={detailsId} className="journey-picker-details glass-panel" aria-label={t.stepTitle(stepTitle(inspected))}>
+        {inspected && <section ref={detailsRef} tabIndex={-1} id={detailsId} className="journey-picker-details glass-panel" aria-label={t.stepTitle(stepTitle(inspected))}>
+          <Button type="button" variant="ghost" size="sm" className="journey-picker-back" onClick={() => inspectedButton.current?.focus()}>{t.backToStep}</Button>
           <header className="panel-head"><h4 className="panel-title">{stepTitle(inspected)}</h4><span>{applied.has(inspected.id) ? t.applied : selected.has(inspected.id) ? t.selected : t.notSelected}</span></header>
           <div className="journey-picker-step-settings"><label className="catalog-field">{t.targetDeck}<select className="control-field" disabled={busy || !writable || !selected.has(inspected.id)} value={assignments[inspected.id] ?? inspected.deckId} onChange={event => setAssignments(previous => ({ ...previous, [inspected.id]: event.target.value }))}><option value="">{t.chooseDeck}</option>{targets.map(target => <option key={target.id} value={target.id}>{target.title}</option>)}{!targets.some(target => target.id === (assignments[inspected.id] ?? inspected.deckId)) && (assignments[inspected.id] ?? inspected.deckId) && <option value={assignments[inspected.id] ?? inspected.deckId} disabled>{t.deckUnavailable}</option>}</select></label>
             {inspected.owner && <span className="journey-picker-owner"><UserRound size={14} aria-hidden="true" />{inspected.owner}</span>}
@@ -289,7 +289,7 @@ export function ApplyJourneyPanel({ catalog, card, source, pending, writable, on
     </>}
     {applyError && <p className="journey-picker-error" role="alert">{applyError}</p>}
     </div>
-    <footer className="journey-picker-footer dialog-foot"><span role="status">{journey ? t.newCards(selected.size, applied.size) : ''}</span><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{t.cancel}</Button>{journey && writable && <Button type="button" className="action-mint" title={applyBlocked} disabled={!!applyBlocked || busy || selected.size === 0 || !validTargets} onClick={() => void apply()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Plus size={14} />}{t.createCards(selected.size)}</Button>}</footer>
+    <footer className="journey-picker-footer dialog-foot"><span role="status">{journey ? t.newCards(selected.size, applied.size) : ''}</span><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{t.cancel}</Button>{journey && writable && <Button type="button" variant="outline" className="action-mint" title={applyBlocked} disabled={!!applyBlocked || busy || selected.size === 0 || !validTargets} onClick={() => void apply()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Plus size={14} />}{t.createCards(selected.size)}</Button>}</footer>
   </section>;
 }
 

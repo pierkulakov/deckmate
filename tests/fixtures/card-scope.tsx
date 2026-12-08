@@ -53,6 +53,19 @@ if (query.has('checklist')) {
     { ...card(4, 'Accepted checklist'), owner: 'Maya Chen', markdown: markdown.replaceAll('[ ]', '[x]'), state: 'done' },
   ];
 }
+if (query.has('tableRow')) {
+  const [task, prerequisite, hero] = catalog.cards;
+  hero.kind = 'hero';
+  task.title = 'Подготовить материалы для вечернего показа гавани: вариант с фонарём';
+  task.parentId = hero.id;
+  task.owner = 'Alex';
+  task.dueDate = '2000-01-01';
+  task.dependsOn = [prerequisite.id];
+  task.handMemberIds = ['alex'];
+  task.tags = ['production', 'уточнить-освещение'];
+  task.markdown = '- [x] Review\n- [ ] Deliver';
+  catalog.projectTags = [{ name: 'production', color: '#52b7a7' }];
+}
 const active = catalog.cards.filter(item => !item.archived && !item.deleted);
 const pulse: ProjectPulse = {
   inProgress: { count: active.filter(item => item.state === 'started').length, ownerIds: [] },

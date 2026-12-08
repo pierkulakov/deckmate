@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { lstat } from 'node:fs/promises';
-import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity } from './guarded-files.ts';
+import { lstat, realpath } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
+import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, withinRoot } from './guarded-files.ts';
 import { defineText, serverText } from './i18n.ts';
 import { resolveSystemFileLauncher } from './launch-process.ts';
 
@@ -41,19 +42,34 @@ export function isProjectFilePath(value: unknown): value is string {
     && value.split('/').every(part => part !== '' && part !== '.' && part !== '..');
 }
 
+const missingFileCodes = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EINVAL', 'ENAMETOOLONG']);
+
 /** Every ancestor and the final file are checked again for each local launch (2026-11-14). */
 export async function checkedProjectFile(root: string, relative: string) {
   if (!isProjectFilePath(relative)) throw new Error(serverText(text).invalidPath);
   const guard = await guardedDirectory(root, path.posix.dirname(relative), {
-    create: false, missing: 'throw', rootReference: 'absolute',
+    create: false, missing: 'null', rootReference: 'absolute',
     messages: () => ({ invalidRoot: serverText(text).invalidRoot,
       pathChanged: serverText(text).unsafePath, directoryLink: serverText(text).unsafePath }),
   });
   if (!guard) throw new Error(serverText(text).invalidFile);
-  const filename = path.join(guard.root, relative);
-  const stat = await checkGuardedFile(guard, filename, { invalidFile: () => serverText(text).invalidFile });
+  // 2026-12-07: the segment check above keeps the path inside the root; every file system call below receives this
+  // name, so the same containment is checked on the final path before the first of them.
+  const filename = withinRoot(guard.root, path.resolve(guard.root, relative));
+  if (filename === null) throw new Error(serverText(text).invalidPath);
+  let stat: BigIntStats;
+  let canonical: string;
+  try {
+    stat = await checkGuardedFile(guard, filename, { invalidFile: () => serverText(text).invalidFile });
+    canonical = path.relative(guard.root, await realpath(filename)).split(path.sep).join('/');
+  } catch (error) {
+    // 2026-12-07: a mistyped or reserved name surfaces as ENOENT/EINVAL with an absolute path; the person needs the plain reason.
+    if (missingFileCodes.has(String((error as NodeJS.ErrnoException | null)?.code))) throw new Error(serverText(text).invalidFile);
+    throw error;
+  }
   if (stat.nlink !== 1n) throw new Error(serverText(text).unsafePath);
-  return { filename, bytes: Number(stat.size), stat, guard };
+  // 2026-12-07: the on-disk spelling, so one file has one link and links resolve on case-sensitive systems.
+  return { filename, relative: canonical, bytes: Number(stat.size), stat, guard };
 }
 
 export type ProjectFileAction = 'open' | 'reveal';

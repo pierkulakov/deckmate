@@ -265,9 +265,9 @@ export async function agentsCli(args = process.argv.slice(2)): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
     options: { project: { type: 'string' }, dry: { type: 'boolean' }, roles: { type: 'string' },
       lens: { type: 'string' }, out: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
-  // 2026-11-09: --help and -h answer with usage before the positional check, like the other entries.
-  if (values.help) { console.log(serverText(messages).agentsHelp); return 0; }
   const text = serverText(messages);
+  // 2026-11-09: --help and -h answer with usage before the positional check, like the other entries.
+  if (values.help) { console.log(text.agentsHelp); return 0; }
   if (positionals.length !== 3 || positionals[0] !== 'run') {
     throw new Error(text.usage);
   }

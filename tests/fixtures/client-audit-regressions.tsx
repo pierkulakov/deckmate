@@ -68,5 +68,5 @@ function render(mode = state.mode) {
 function change(index?: number, prefix = 'deckmate', source: 'sandbox' | 'live' = 'sandbox') {
   publishWorkspaceFileChange({ source, relativePath: index === undefined ? undefined : `tasks/${prefix}-assets/cards/${cards[index].id.slice(5)}/attachments.md` });
 }
-Object.assign(window, { audit: { state, cards, render, change } });
+Object.assign(window, { audit: { state, cards, render, change, setLang } });
 render();

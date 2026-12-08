@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogCard, CatalogView } from '../src/catalog-contracts.ts';
 import { buildCatalogLookups } from '../client/catalog-lookups.ts';
-import { cardTileData, sameCardTileData, type TileData } from '../client/card-tile-equality.ts';
+import { tileProjector, sameCardTileData, type TileData, type TileProjection } from '../client/card-tile-equality.ts';
 
 function card(id: string, overrides: Partial<CatalogCard> = {}): CatalogCard {
   return { id, kind: 'task', path: `cards/${id}.md`, version: null, title: id, state: 'not-started', owner: null,
@@ -47,7 +47,11 @@ describe('card tile catalog equality', () => {
     const cards = [card('shown', { markdown: '- [x] First\n- [ ] Second' }), card('other', { markdown: '- [ ] Other' })];
     const previous = tile(cards);
     const catalog = { ...previous.catalog, cards } as CatalogView;
-    const compact = cardTileData(cards[0], buildCatalogLookups(cards), catalog);
+    const cache = new WeakMap<CatalogCard, TileProjection>();
+    const project = () => tileProjector(cache, buildCatalogLookups(cards), catalog, new Map([['shown', { human: 2 }]]));
+    const compact = project()(cards[0]);
+    expect(cache.has(cards[1])).toBe(false);
+    expect(project()(cards[0])).toBe(compact);
     expect([...compact.lookups.checklistByCard]).toEqual([['shown', { done: 1, total: 2 }]]);
     expect(sameCardTileData(previous, { ...previous, ...compact })).toBe(true);
     const clone = { ...compact, lookups: structuredClone(compact.lookups) };
@@ -72,6 +76,7 @@ describe('card tile catalog equality', () => {
     expect(sameCardTileData(previous, tile([shown, incoming, { ...outgoing, dependsOn: [] }]))).toBe(false);
     expect(sameCardTileData(previous, tile([shown, incoming, outgoing, card('another', { dependsOn: ['shown'] })]))).toBe(false);
     expect(sameCardTileData(previous, tile([shown, { ...incoming, title: 'Renamed', state: 'started' }, outgoing]))).toBe(true);
+    expect(sameCardTileData(previous, tile([shown, { ...incoming, archived: true }, outgoing]))).toBe(false);
   });
 
   it('refreshes parent and ordered siblings in an open family popup', () => {
@@ -93,6 +98,11 @@ describe('card tile catalog equality', () => {
     expect(sameCardTileData(previous, tile([hero, { ...child, effort: 5 }, dependency]))).toBe(false);
     expect(sameCardTileData(previous, tile([hero, child, { ...dependency, state: 'done' }]))).toBe(false);
     expect(sameCardTileData(previous, tile([hero, child, { ...dependency, state: 'started' }]))).toBe(true);
+    for (const patch of [{ archived: true }, { deleted: true }]) {
+      const shelved = tile([hero, child, { ...dependency, ...patch }]);
+      expect(sameCardTileData(previous, shelved)).toBe(false);
+      expect(sameCardTileData(shelved, previous)).toBe(false);
+    }
   });
 
   it('detects relevant run/milestone registry changes and milestone progress', () => {

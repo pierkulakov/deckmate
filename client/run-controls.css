@@ -1,10 +1,11 @@
 /* Recurrence controls, 2026-11-05: use the shared planning form and theme palette. */
 .run-carry-fields { border: 0; padding: 0; margin: 0; }
 .run-carry-fields legend { padding: 0 0 12px; font-weight: 600; font-size: 13px; }
+.run-finish-source { display: block; color: var(--ink); font-size: var(--text-ui-size); overflow-wrap: anywhere; }
+.run-finish-target { margin: var(--space-4) 0 0; color: var(--ink); font-size: var(--text-ui-size); overflow-wrap: anywhere; }
 .run-configuration-form { margin-top: 20px; }
 .run-configuration-form select { height: 36px; padding: 6px 10px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--ground); color: var(--ink); font: inherit; }
-.run-schedule-list { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 16px; }
-.run-schedule-list h3 { font-size: 14px; margin: 0 0 12px; }
+.run-schedule-list { overflow: auto; padding: var(--space-2) var(--space-4); }
 .run-schedule-list > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; font-size: 12px; }
 .run-schedule-list > div > span:not(.run-schedule-color), .run-schedule-list small { color: var(--muted); }
 .run-schedule-list > div > strong, .run-schedule-list > div > span:not(.run-schedule-color) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

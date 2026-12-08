@@ -1,271 +1,374 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import type { RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react';
 import { moveFocus } from './focus.ts';
+import { decodedImage, loadDecodedImage } from './decoded-image.ts';
 import { readDurationMs } from './motion.ts';
-import { prepareEntrance } from './prepared-motion.ts';
+import { trackMotion } from './running-motion.ts';
 import './deck-transition.css';
 
-// 2026-11-09: the frozen gallery owns the moving frame. Only after its row becomes the clipped shelf do the live tools
-// and cards appear; moving both pages together exposes controls through the departing Add deck tile.
-
-function motionTokens(section: HTMLElement) {
-  const style = getComputedStyle(section);
-  return { easing: style.getPropertyValue('--ease-scroll').trim(), feedback: readDurationMs('--motion-feedback') };
-}
-
 type Direction = 'open' | 'close';
+interface Bounds { left: number; right: number; top: number; bottom: number }
+interface Slice { ghost: HTMLElement; page: DOMRect; home: DOMRect }
+interface Trip {
+  direction: Direction; id: string; from: DOMRect; cut: number; galleryX: number; galleryScroll: number | null;
+  port: DOMRect; feedback: number; easing: string; shelfOpacity?: string; stage: ReturnType<typeof stage> | null;
+}
 
-interface Snapshot {
-  direction: Direction;
-  deckId: string;
-  from: DOMRect;
-  page: DOMRect;
-  /** Where the shelf cuts its covers; the returning row is cut there too until it is below it. */
-  shelfTop: number | null;
-  galleryScrollTop: number | null;
-  ghost: HTMLElement | null;
+function faceOf(scope: ParentNode, id: string) {
+  const button = scope.querySelector<HTMLElement>(`[data-deck-cover="${CSS.escape(id)}"]`);
+  return button?.closest<HTMLElement>('.catalog-cover-item') ?? button?.querySelector<HTMLElement>('.catalog-deck-cover') ?? button;
+}
+
+function shifted(rect: DOMRect, x: number, y: number) {
+  return new DOMRect(rect.x + x, rect.y + y, rect.width, rect.height);
+}
+
+function transform(home: DOMRect, face: DOMRect) {
+  return `translate(${face.x - home.x}px, ${face.y - home.y}px) scale(${face.width / home.width})`;
 }
 
 /**
- * Half a millisecond per pixel of travel, 200–300 ms: rows further down take the full 300 ms, and a deck in the first row
- * would flash by in 100 ms without the floor.
+ * 2026-11-29: the flight carries the clicked deck's gallery row. On a narrower window the shelf also shows decks from the
+ * rows below, and they appeared in the frame that removed the stage; they join with the feedback fade instead, ending at
+ * whatever opacity the shelf gives them (a muted neighbour stays muted).
  */
-function travelDuration(distance: number) {
-  return Math.max(200, Math.min(300, Math.abs(distance) * .5));
+function fadeInUncarried(rail: HTMLElement, ghost: HTMLElement, duration: number, easing: string) {
+  const carried = new Set([...ghost.querySelectorAll<HTMLElement>('[data-deck-cover]')].map(face => face.dataset.deckCover));
+  for (const face of rail.querySelectorAll<HTMLElement>('[data-deck-cover]')) {
+    if (carried.has(face.dataset.deckCover)) continue;
+    (face.closest<HTMLElement>('.catalog-cover-item') ?? face).animate([{ opacity: 0, offset: 0 }], { duration, easing });
+  }
 }
 
-/** 2026-11-10: scale from the second box to the first in either direction; differences under 1% are the same size. */
-function sizeRatio(first: DOMRect, second: DOMRect) {
-  const ratio = second.width > 0 ? first.width / second.width : 1;
-  return Math.abs(ratio - 1) < .01 ? 1 : ratio;
+const pulseFigures = '.project-pulse-value, .project-pulse-detail, .project-pulse-days, .project-pulse-run-bottom';
+const shelfGlass = '.catalog-spaces > .catalog-space';
+const shelfTools = '.catalog-add-deck, .catalog-cover-settings, .catalog-space-heading';
+const shelfCovers = '.catalog-cover-item[data-card-id], .deck-neighbor-rail > [data-deck-cover]';
+const shelfParts = `${shelfGlass}, ${shelfTools}, ${shelfCovers}`;
+const faceOpacity = '--deck-face-opacity';
+
+function shelfPaint(element: HTMLElement): [string, string] {
+  if (element.matches(shelfCovers)) return [faceOpacity, getComputedStyle(element.querySelector('.catalog-cover-backdrop')!, '::after').opacity];
+  return element.matches('.catalog-space') ? ['--deck-glass-opacity', getComputedStyle(element, '::before').opacity]
+    : ['opacity', getComputedStyle(element).opacity];
 }
 
-function coverOf(scope: ParentNode, deckId: string) {
-  return scope.querySelector<HTMLElement>(`[data-deck-cover="${CSS.escape(deckId)}"]`);
+/** 2026-11-26: freeze the intersecting blocks at their laid-out positions. Offscreen rows need neither a DOM copy
+ * nor spacers; taking flex/grid items out of flow must not wrap the remaining row or move a centered column. */
+function freeze(section: HTMLElement, page: DOMRect, home: DOMRect, visible: Bounds, shelfOnly: boolean, rectOf: (node: HTMLElement) => DOMRect): Slice {
+  const returning = section.classList.contains('is-transition-returning');
+  function copyBlock(node: HTMLElement, parent: HTMLElement, origin: DOMRect) {
+    if (node.hidden) return;
+    // This wrapper is display:contents; its own rectangle is empty even when its child is visible.
+    if (node.classList.contains('deck-gallery-pulse')) {
+      for (const part of node.children) if (part instanceof HTMLElement) copyBlock(part, parent, origin);
+      return;
+    }
+    const box = rectOf(node);
+    if (!box.width || !box.height || box.bottom <= visible.top || box.top >= visible.bottom || box.right <= visible.left || box.left >= visible.right) return;
+    const branch = node.matches('.catalog-spaces, .catalog-space, .catalog-deck-grid, .catalog-space > div:has(> .catalog-deck-grid), .deck-neighbor-rail');
+    const copy = node.cloneNode(!branch) as HTMLElement;
+    if ((returning || shelfOnly) && node.matches(shelfParts)) copy.style.setProperty(...shelfPaint(node));
+    if (node.classList.contains('catalog-cover-item')) {
+      const backdrop = node.querySelector('.catalog-cover-backdrop');
+      if (backdrop) {
+        const fill = getComputedStyle(backdrop, '::before').opacity;
+        if (fill === '1') copy.classList.add('is-transition-hover');
+        else if (fill !== '0') copy.style.setProperty('--cover-rf', fill);
+      }
+      const pencil = node.querySelector('.catalog-cover-settings'), frozen = copy.querySelector<HTMLElement>('.catalog-cover-settings');
+      if (pencil && frozen) {
+        // 2026-11-26: a click can interrupt hover feedback. Keep the painted opacity, including on touch.
+        const opacity = getComputedStyle(pencil).opacity;
+        if (opacity === '0') frozen.remove();
+        else frozen.style.opacity = opacity;
+      }
+    } else if (node.classList.contains('gallery-body')) copy.style.opacity = getComputedStyle(node).opacity;
+    else if (node.classList.contains('project-pulse')) {
+      const figures = copy.querySelectorAll<HTMLElement>(pulseFigures);
+      node.querySelectorAll(pulseFigures).forEach((figure, i) => { figures[i].style.opacity = getComputedStyle(figure).opacity; });
+    }
+    Object.assign(copy.style, { position: 'absolute', margin: '0', left: `${box.left - origin.left}px`, top: `${box.top - origin.top}px`, width: `${box.width}px` });
+    // A column-oriented flex header with a definite height wraps its tools sideways on phones.
+    if (branch) copy.style.height = `${box.height}px`;
+    if (branch) for (const child of node.children) if (child instanceof HTMLElement) copyBlock(child, copy, box);
+    parent.append(copy);
+  }
+  const ghost = section.cloneNode(false) as HTMLElement;
+  if (shelfOnly) ghost.classList.remove('is-deck-open');
+  ghost.classList.remove('is-transition-returning', 'deck-transition-live');
+  ghost.style.removeProperty('--deck-return-opacity');
+  ghost.classList.add('deck-transition-ghost');
+  ghost.removeAttribute('data-transition-pending');
+  ghost.style.visibility = 'visible';
+  ghost.style.height = `${page.height}px`;
+  ghost.style.width = `${page.width}px`;
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  for (const part of section.children) {
+    if (part instanceof HTMLElement && (!shelfOnly || part.matches('.deck-neighbor-rail'))) copyBlock(part, ghost, page);
+  }
+  for (const element of ghost.querySelectorAll('[id]')) element.removeAttribute('id');
+  return { ghost, page, home };
 }
 
-function reducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function position(slice: Slice, port: DOMRect, from: DOMRect) {
+  const { ghost, home, page } = slice;
+  Object.assign(ghost.style, { left: `${page.left - port.left}px`, top: `${page.top - port.top}px`,
+    transformOrigin: `${home.left - page.left}px ${home.top - page.top}px`, transform: transform(home, from) });
 }
 
-/**
- * Call the returned function right before the deck opens or closes, while the old layout is still on screen.
- * The motion runs once, on the commit that shows the requested deck; every other render is left alone.
- */
-export function useDeckTransition(page: RefObject<HTMLElement | null>, openDeckId: string | null) {
-  const pending = useRef<Snapshot | null>(null);
-  const stop = useRef<(() => void) | null>(null);
-  const galleryScrollTop = useRef<number | null>(null);
+function stage(source: Slice, port: DOMRect, width: number, cut: number, from: DOMRect, open: boolean) {
+  const layer = document.createElement('div'), light = document.createElement('div');
+  layer.className = 'deck-transition-layer'; light.className = 'deck-transition-light';
+  layer.setAttribute('aria-hidden', 'true');
+  Object.assign(layer.style, { left: `${port.left}px`, top: `${port.top}px`, width: `${width}px`, height: `${port.height}px`, clipPath: `inset(${cut}px 0 0)` });
+  if (!open) light.style.opacity = '0';
+  position(source, port, from);
+  layer.append(light, source.ghost);
+  // 2026-11-26: a frozen visible cover no longer receives React's decode update. Share the original
+  // request, but never hold travel for it or reveal an image in a superseded drawing.
+  for (const image of source.ghost.querySelectorAll<HTMLImageElement>('.catalog-cover-art img:is([data-image-state="loading"], [data-initial-placeholder])')) {
+    const reveal = () => { delete image.dataset.initialPlaceholder; image.dataset.imageCached = 'true'; image.dataset.imageState = 'ready'; };
+    if (decodedImage(image.src)) reveal();
+    else void loadDecodedImage(image.src).then(() => { if (layer.isConnected && layer.contains(image)) reveal(); }, () => {});
+  }
+  return { layer, light, source };
+}
 
-  const capture = useCallback((direction: Direction, deckId: string) => {
-    stop.current?.();
-    stop.current = null;
-    pending.current = null;
-    const section = page.current;
-    const cover = section && coverOf(section, deckId);
-    if (!section || !cover) return;
-    const still = reducedMotion();
-    if (direction === 'open') galleryScrollTop.current = scrollportOf(section)?.scrollTop ?? null;
-    const shelf = cover.closest('.deck-neighbor-rail');
-    const face = shelf ? cover.querySelector<HTMLElement>('.catalog-deck-cover') ?? cover : cover.closest<HTMLElement>('.catalog-cover-item') ?? cover;
-    const snapshot: Snapshot = { direction, deckId, from: face.getBoundingClientRect(), page: section.getBoundingClientRect(), shelfTop: shelf ? shelf.getBoundingClientRect().top : null, galleryScrollTop: galleryScrollTop.current, ghost: direction === 'open' && !still ? freeze(section, deckId) : null };
-    pending.current = snapshot;
-    // A navigation that did not happen must not animate a later one from stale positions.
-    window.setTimeout(() => { if (pending.current === snapshot) pending.current = null; }, 1000);
+// Half a millisecond per pixel; very short and very long flights keep the same legible travel time.
+function travelDuration(distance: number) { return Math.max(200, Math.min(300, Math.abs(distance) * .5)); }
+
+export function useDeckTransition(page: RefObject<HTMLElement | null>, scope: { kind: string; id?: string }, tilesReserved: boolean, reverse: (id: string) => void) {
+  const pending = useRef<Trip | null>(null);
+  const flight = useRef<{ layer: HTMLElement | null; drawing?: Slice; live?: Slice; showTiles: () => void; cancel: () => void } | null>(null);
+  const galleryScroll = useRef<number | null>(null);
+  const onReverse = useEffectEvent(reverse);
+
+  const capture = useCallback((direction: Direction, id: string) => {
+    const section = page.current, scrollport = section?.closest<HTMLElement>('.workspace-main');
+    const face = section && faceOf(section, id);
+    if (!section || !scrollport || !face) return;
+    const open = direction === 'open';
+    const port = scrollport.getBoundingClientRect(), visualPage = section.getBoundingClientRect();
+    const bounds = flight.current?.live?.page ?? visualPage;
+    const rectOf = (node: HTMLElement) => {
+      const rect = node.getBoundingClientRect();
+      if (bounds === visualPage) return rect;
+      const ratio = bounds.width / visualPage.width;
+      return new DOMRect(bounds.left + (rect.left - visualPage.left) * ratio, bounds.top + (rect.top - visualPage.top) * ratio, rect.width * ratio, rect.height * ratio);
+    };
+    const home = rectOf(face);
+    const oldLayer = flight.current?.layer;
+    const moving = oldLayer?.isConnected ? faceOf(flight.current?.live?.ghost ?? oldLayer, id) : null;
+    const from = moving?.getBoundingClientRect() ?? home;
+    const railTop = face.closest('.deck-neighbor-rail')?.getBoundingClientRect().top ?? port.top;
+    const cut = moving && oldLayer ? parseFloat(getComputedStyle(oldLayer).clipPath.slice(6)) || 0 : Math.max(0, railTop - port.top);
+    if (open) galleryScroll.current = scrollport.scrollTop;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || (!open && Boolean(section.querySelector('.project-pulse-loading')));
+    const visible = { left: port.left, right: port.right, top: port.top, bottom: open ? home.bottom : port.bottom };
+    const movingDrawing = moving && !open ? flight.current?.drawing : null;
+    const source = still ? null : movingDrawing ?? freeze(section, bounds, home, visible, !open, rectOf);
+    // Detaching a CSS animation restarts its clock. Sample all painted values before touching the old layer.
+    const paint = movingDrawing && [...movingDrawing.ghost.querySelectorAll<HTMLElement>(shelfParts)]
+      .map(element => ({ element, value: shelfPaint(element) }));
+    const shelfOpacity = paint?.find(({ element }) => element.matches('.catalog-space'))?.value[1];
+    if (open && source) source.ghost.style.clipPath = `inset(0 0 ${Math.max(0, bounds.bottom - home.bottom)}px 0)`;
+    const width = scrollport.clientWidth;
+    const easing = getComputedStyle(section).getPropertyValue('--ease-scroll').trim(), feedback = readDurationMs('--motion-feedback');
+    // Removing a focused subtree in the middle of a React commit otherwise flushes a partly replaced layout.
+    if (document.activeElement instanceof HTMLElement && section.contains(document.activeElement)) document.activeElement.blur();
+    flight.current?.cancel();
+    pending.current?.stage?.layer.remove();
+    if (movingDrawing) {
+      movingDrawing.ghost.classList.remove('is-traveling');
+      for (const { element, value } of paint ?? []) element.style.setProperty(...value);
+    }
+    const held = source && stage(source, port, width, cut, from, open);
+    if (held) scrollport.append(held.layer);
+    pending.current = { direction, id, from, cut, galleryX: home.x, galleryScroll: galleryScroll.current, port, easing, feedback, shelfOpacity, stage: held };
+    return !still;
   }, [page]);
 
   useLayoutEffect(() => {
-    const snapshot = pending.current;
-    const section = page.current;
-    if (!snapshot || !section) return;
-    const arrived = snapshot.direction === 'open' ? openDeckId === snapshot.deckId : openDeckId === null;
-    if (!arrived) return;
+    const trip = pending.current;
     pending.current = null;
-    // 2026-11-10: focusing in the navigation commit fails while the live page is inert (and closing hides it).
-    // The visible handoff owns focus too; preventScroll keeps it from moving the measured landing point.
-    const ready = () => {
-      if (!section.isConnected) return;
-      // 2026-11-10: opening lands on the deck's title, not on Close: a focused Close opened its "Close deck" tooltip right
-      // away. The title stays quiet; returning to a cover keeps the keyboard ring so its position is visible.
-      const target = snapshot.direction === 'open' ? section.querySelector<HTMLElement>('.deck-open-toolbar .page-title') : coverOf(section, snapshot.deckId);
-      moveFocus(target, { preventScroll: true, quiet: snapshot.direction === 'open' });
+    const section = page.current, scrollport = section?.closest<HTMLElement>('.workspace-main');
+    if (!trip || !section || !scrollport) return;
+    const open = trip.direction === 'open';
+    if (open ? scope.id !== trip.id : scope.kind !== 'catalog') { trip.stage?.layer.remove(); return; }
+    const target = faceOf(section, trip.id);
+    if (!target) { trip.stage?.layer.remove(); return; }
+    const { port, from } = trip;
+    const source = trip.stage?.source;
+    if (open && trip.galleryScroll) scrollport.scrollTo({ top: 0, behavior: 'instant' });
+    const rail = target.closest<HTMLElement>('.deck-neighbor-rail');
+    const restoreFocus = () => {
+      if (open && document.activeElement?.closest('.catalog-preview-slot')) return;
+      const destination = open ? section.querySelector<HTMLElement>('.catalog-preview-slot:not([hidden]) .card-preview-title[tabindex]')
+        ?? section.querySelector<HTMLElement>('.deck-open-toolbar .page-title') : target.querySelector<HTMLElement>('[data-deck-cover]');
+      moveFocus(destination, { preventScroll: true, quiet: open });
     };
-    stop.current = snapshot.direction === 'open' ? arrive(section, snapshot, ready) : comeBack(section, snapshot, ready);
-    if (!stop.current) ready();
-  }, [openDeckId, page]);
-
-  useEffect(() => () => { stop.current?.(); }, []);
-  return capture;
-}
-
-/** A static copy of a page as it looks now: no ids, no focus, no pointer. */
-function freeze(section: HTMLElement, hoveredDeckId: string) {
-  const copy = section.cloneNode(true) as HTMLElement;
-  for (const element of copy.querySelectorAll('[id]')) element.removeAttribute('id');
-  copy.removeAttribute('id');
-  copy.setAttribute('aria-hidden', 'true');
-  copy.inert = true;
-  copy.classList.add('deck-transition-ghost');
-  // 2026-11-09: do not invent hover on a touch opening; preserve only an actual pointer or keyboard light.
-  const original = coverOf(section, hoveredDeckId);
-  const lit = original?.matches(':focus-visible') || (window.matchMedia('(hover: hover)').matches && original?.closest('.catalog-cover-item')?.matches(':hover'));
-  if (lit) coverItemOf(copy, hoveredDeckId)?.classList.add('is-transition-hover');
-  return copy;
-}
-
-function coverItemOf(copy: HTMLElement, deckId: string) {
-  return coverOf(copy, deckId)?.closest<HTMLElement>('.catalog-cover-item');
-}
-
-function scrollportOf(section: HTMLElement) {
-  return section.closest<HTMLElement>('.workspace-main');
-}
-
-function scrollBy(scrollport: HTMLElement, delta: number) {
-  if (Math.abs(delta) >= 1) scrollport.scrollTo({ top: scrollport.scrollTop + delta, behavior: 'instant' });
-}
-
-// 2026-11-10: both directions move a frozen page outside layout. Scaling the live gallery changes its scrollable
-// overflow; its scrollbar and scroll anchoring must not move the landing point during the animation.
-function stage(scrollport: HTMLElement, ghost: HTMLElement, page: DOMRect) {
-  const port = scrollport.getBoundingClientRect();
-  const layer = document.createElement('div');
-  layer.className = 'deck-transition-layer';
-  layer.setAttribute('aria-hidden', 'true');
-  Object.assign(layer.style, { left: port.left + 'px', top: port.top + 'px', width: scrollport.clientWidth + 'px', height: port.height + 'px' });
-  Object.assign(ghost.style, { left: page.left - port.left + 'px', top: page.top - port.top + 'px', width: page.width + 'px' });
-  // 2026-11-13: the live scrollport owns the page light; the frozen section needs that viewport-fixed layer beneath it.
-  const light = document.createElement('div');
-  light.className = 'deck-transition-light';
-  layer.append(light, ghost);
-  scrollport.append(layer);
-  return layer;
-}
-
-function arrive(section: HTMLElement, snapshot: Snapshot, ready: () => void) {
-  const scrollport = scrollportOf(section);
-  const target = coverOf(section.querySelector('.deck-neighbor-rail') ?? section, snapshot.deckId);
-  const rail = target?.parentElement;
-  if (!scrollport || !target || !rail) { snapshot.ghost?.remove(); return null; }
-  // The open deck starts at its shelf: a scrolled gallery must not leave the deck view scrolled into its cards.
-  const port = scrollport.getBoundingClientRect();
-  if (rail.getBoundingClientRect().top < port.top) scrollBy(scrollport, section.getBoundingClientRect().top - port.top);
-  // Keep the row's columns: scroll the shelf so the opened deck stays at the x it had in the gallery.
-  rail.scrollLeft += target.getBoundingClientRect().left - snapshot.from.left;
-  const ghost = snapshot.ghost;
-  // 2026-11-10: the shelf button is 120px, but its clipped face is 225px. Landing at the button's top leaves 105px
-  // of the departing cover on the Journey toolbar. Match the full face instead.
-  const to = (target.querySelector<HTMLElement>('.catalog-deck-cover') ?? target).getBoundingClientRect();
-  const dx = snapshot.from.left - to.left;
-  const dy = snapshot.from.top - to.top;
-  // 2026-11-10: the 165px shelf face is 9/8 of the 146.67px gallery box, and both are one drawing in --u, so the
-  // frozen row grows around the opened box's corner and lands on the face line for line. Measured gaps scale with it.
-  const scale = sizeRatio(to, snapshot.from);
-  if (!ghost || (Math.abs(dx) < 1 && Math.abs(dy) < 1 && scale === 1)) { ghost?.remove(); return null; }
-
-  const shelfInset = Math.max(0, rail.getBoundingClientRect().top - port.top);
-  // 2026-11-09: an opaque, inert stage prevents even a single frame with the gallery and the open workbench interleaved.
-  Object.assign(ghost.style, { transformOrigin: `${snapshot.from.left - snapshot.page.left}px ${snapshot.from.top - snapshot.page.top}px`, clipPath: `inset(0 0 ${Math.max(0, snapshot.page.bottom - snapshot.from.bottom)}px 0)` });
-  const layer = stage(scrollport, ghost, snapshot.page);
-
-  const duration = travelDuration(dy);
-  const tokens = motionTokens(section);
-  const timing: KeyframeAnimationOptions = { duration, easing: tokens.easing };
-  const wasInert = section.inert;
-  section.inert = true;
-  const motions = [
-    ghost.animate([{ transform: 'none' }, { transform: `translate(${-dx}px, ${-dy}px) scale(${scale})` }], { ...timing, fill: 'forwards' }),
-    // 2026-11-10: the home's top padding belongs to its snapshot too. Cutting the stage at the shelf immediately
-    // exposed the new padding before travel; move the viewport cut with the row instead of switching it in one frame.
-    layer.animate([{ clipPath: 'inset(0)' }, { clipPath: `inset(${shelfInset}px 0 0)` }], { ...timing, fill: 'forwards' }),
-    layer.querySelector('.deck-transition-light')!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: tokens.feedback, easing: tokens.easing, fill: 'forwards' }),
-  ];
-  const reveals: Animation[] = [];
-  for (const part of section.children) {
-    if (part !== rail) reveals.push(part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tokens.feedback, delay: duration, easing: tokens.easing, fill: 'backwards' }));
-  }
-  for (const tile of ghost.querySelectorAll<HTMLElement>('.catalog-add-deck, .catalog-cover-settings, .catalog-space-heading')) motions.push(tile.animate([{ opacity: 1 }, { opacity: 0 }], { duration: tokens.feedback, easing: tokens.easing, fill: 'forwards' }));
-  // 2026-11-10: the opened cover stays filled with its color all the way to the shelf, where the current deck is filled too;
-  // its hover chrome (the settings button) leaves on the next frame.
-  coverItemOf(ghost, snapshot.deckId)?.classList.add('is-transition-open');
-  requestAnimationFrame(() => { coverItemOf(ghost, snapshot.deckId)?.classList.remove('is-transition-hover'); });
-  // 2026-11-13: the copy still needs its own raster/layers. Prepare travel, clipping, panel fades and live reveal on one clock.
-  const releasePreparation = prepareEntrance(ghost, [...motions, ...reveals, ...ghost.getAnimations({ subtree: true })]);
-
-  let stageCleared = false;
-  let finished = false;
-  const clearStage = (restoreFocus = false) => {
-    if (stageCleared) return;
-    stageCleared = true;
-    layer.remove();
-    section.inert = wasInert;
-    if (restoreFocus) ready();
-  };
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    releasePreparation?.();
-    for (const motion of [...motions, ...reveals]) motion.cancel();
-    clearStage();
-  };
-  motions[0].finished.then(() => clearStage(true), () => clearStage());
-  Promise.all([...motions, ...reveals].map(motion => motion.finished)).then(finish, finish);
-  return finish;
-}
-
-function comeBack(section: HTMLElement, snapshot: Snapshot, ready: () => void) {
-  const scrollport = scrollportOf(section);
-  const target = coverOf(section, snapshot.deckId);
-  if (!scrollport || !target) return null;
-  const port = scrollport.getBoundingClientRect();
-  // 2026-11-10: restore the scroll owner before measuring or painting the returning page, not after its first frame.
-  if (snapshot.galleryScrollTop !== null) scrollport.scrollTo({ top: snapshot.galleryScrollTop, behavior: 'instant' });
-  // The row returns where the shelf was; a row outside the view is brought in first, 5 px under the edge.
-  const landing = target.getBoundingClientRect();
-  if (snapshot.galleryScrollTop === null && (landing.top < port.top || landing.bottom > port.bottom)) scrollBy(scrollport, landing.top - port.top - 5);
-  // 2026-11-11: initial pulse data can change the landing point; keep navigation immediate instead of freezing its loader.
-  if (reducedMotion() || section.querySelector('.project-pulse-loading')) return null;
-  const to = target.getBoundingClientRect();
-  const dx = snapshot.from.left - to.left;
-  const dy = snapshot.from.top - to.top;
-  // 2026-11-10: the row shrinks from its 165px shelf face back to the gallery box, around the returning box's corner.
-  const scale = sizeRatio(snapshot.from, to);
-  const tokens = motionTokens(section);
-  const page = section.getBoundingClientRect();
-  const ghost = freeze(section, snapshot.deckId);
-  ghost.classList.add('is-transition-returning');
-  const layer = stage(scrollport, ghost, page);
-  const wasInert = section.inert;
-  const visibility = section.style.visibility;
-  section.inert = true;
-  section.style.visibility = 'hidden';
-  const motions: Animation[] = [layer.querySelector('.deck-transition-light')!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tokens.feedback, easing: tokens.easing, fill: 'both' })];
-  if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || scale !== 1) {
-    const timing: KeyframeAnimationOptions = { duration: travelDuration(dy), easing: tokens.easing };
-    const origin = { x: to.left - page.left, y: to.top - page.top };
-    const transformOrigin = `${origin.x}px ${origin.y}px`;
-    // 2026-11-10: the fixed stage can also match X without enlarging the scroll area; ignoring it snapped the row sideways.
-    motions.push(ghost.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${scale})`, transformOrigin }, { transform: 'none', transformOrigin }], { ...timing, fill: 'both' }));
-    // 2026-11-10: clip in viewport coordinates, outside the scaling page. Returning all the way to the scrollport
-    // restores the home's padding before handoff; a cut left at the shelf made its top strip appear in one frame.
-    if (snapshot.shelfTop !== null) {
-      const shelfInset = Math.max(0, snapshot.shelfTop - port.top);
-      motions.push(layer.animate([{ clipPath: `inset(${shelfInset}px 0 0)` }, { clipPath: 'inset(0)' }], { ...timing, fill: 'both' }));
+    const layer = trip.stage?.layer ?? null;
+    const motions: Animation[] = [];
+    const reveals: Animation[] = [];
+    let showTiles!: () => void;
+    const filled = new Promise<void>(resolve => { showTiles = resolve; });
+    // 2026-11-28: the page under the stage takes no focus until it lands. An inert lock did the same, but releasing it
+    // restyled every element of the open deck (about 1,900 at 216 cards) in the landing frame; the stage already takes
+    // the pointer.
+    const holdFocus = (event: FocusEvent) => { if (event.target instanceof HTMLElement) event.target.blur(); };
+    let spacer: HTMLElement | null = null;
+    const returningNeighbors: HTMLElement[] = [];
+    let staged = Boolean(layer);
+    let active = true;
+    const unstage = () => {
+      if (!staged) return;
+      staged = false;
+      if (spacer) {
+        spacer.remove(); spacer = null;
+        section.classList.remove('deck-transition-ghost', 'deck-transition-live', 'is-transition-returning');
+        for (const key of ['left', 'top', 'width', 'transform-origin', '--deck-return-opacity']) section.style.removeProperty(key);
+        for (const cover of returningNeighbors) {
+          cover.classList.remove('is-transition-neighbor'); cover.style.removeProperty(faceOpacity);
+        }
+      }
+      layer?.remove();
+      section.removeEventListener('focusin', holdFocus);
+      delete section.dataset.transitionPending;
+    };
+    const cancel = () => {
+      if (!active) return;
+      active = false; observer.disconnect(); showTiles();
+      for (const animation of [...motions, ...reveals]) animation.cancel();
+      unstage(); flight.current = null;
+    };
+    // 2026-11-26: observe the actual landing box after the browser's layout. Predict clamped scroll deltas
+    // from those same bounds; setting scrollTop/Left and then measuring the new page would lay it out twice.
+    const land = () => {
+      observer.disconnect();
+      if (!active) return;
+      const box = target.getBoundingClientRect(), bounds = section.getBoundingClientRect();
+      const railBox = rail?.getBoundingClientRect(), railTop = railBox?.top ?? port.top;
+      const top = scrollport.scrollTop, left = rail?.scrollLeft ?? 0;
+      let desiredTop = top;
+      if (open && railTop < port.top) desiredTop += bounds.top - port.top;
+      if (!open) desiredTop = trip.galleryScroll ?? (box.top < port.top || box.bottom > port.bottom ? top + box.top - port.top - 5 : top);
+      const newTop = Math.min(scrollport.scrollHeight - scrollport.clientHeight, Math.max(0, Math.round(desiredTop)));
+      const newLeft = rail ? Math.min(rail.scrollWidth - rail.clientWidth, Math.max(0, Math.round(left + box.left - trip.galleryX))) : left;
+      const to = shifted(box, left - newLeft, top - newTop);
+      const slice = open ? source : { ghost: section, page: shifted(bounds, 0, top - newTop), home: to };
+      if (newTop !== top) scrollport.scrollTo({ top: newTop, behavior: 'instant' });
+      if (rail && newLeft !== left) rail.scrollLeft = newLeft;
+      if (!trip.stage || !layer || !slice) { cancel(); restoreFocus(); return; }
+      const { light } = trip.stage;
+      const { ghost, home } = slice;
+      if (!open) {
+        // 2026-11-26: the destination gallery already exists. Fly that surface, keeping its scroll extent
+        // in flow; duplicating its contents here costs another style, layout and paint of the same row.
+        spacer = document.createElement('div'); spacer.style.height = `${bounds.height}px`;
+        section.before(spacer);
+        // 2026-11-28: a hovered neighbor or an interrupted fade need not be at the resting shelf tint.
+        // Only faces in the outgoing drawing have paint to carry back to the live gallery.
+        for (const cover of trip.stage.source.ghost.querySelectorAll<HTMLElement>(shelfCovers)) {
+          const opacity = cover.style.getPropertyValue(faceOpacity), id = cover.dataset.deckCover ?? cover.dataset.cardId;
+          if (!id || !opacity || opacity === '1') continue;
+          const item = faceOf(section, id);
+          if (item) {
+            item.style.setProperty(faceOpacity, opacity); item.classList.add('is-transition-neighbor');
+            returningNeighbors.push(item);
+          }
+        }
+        layer.replaceChildren(light);
+        if (trip.shelfOpacity) section.style.setProperty('--deck-return-opacity', trip.shelfOpacity);
+        section.classList.add('deck-transition-ghost', 'deck-transition-live', 'is-transition-returning');
+        delete section.dataset.transitionPending;
+        Object.assign(section.style, { left: `${slice.page.x}px`, top: `${slice.page.y}px`, width: `${bounds.width}px`, transformOrigin: `${box.x - bounds.x}px ${box.y - bounds.y}px` });
+        flight.current!.live = slice;
+      }
+      const duration = travelDuration(from.y - to.y);
+      const timing = { duration, easing: trip.easing, fill: 'both' } as const;
+      const feedback = { ...timing, duration: trip.feedback };
+      const endCut = open ? Math.max(0, railTop + top - newTop - port.top) : 0;
+      const revealDelay = Math.round(duration * .8);
+      const travel = ghost.animate([{ transform: transform(home, from) }, { transform: transform(home, to) }], timing);
+      const clip: Keyframe[] = [{ clipPath: `inset(${trip.cut}px 0 0)` }];
+      let bottomCut = 0;
+      if (open && railBox) {
+        // 2026-11-26: offset is eased distance, not elapsed time. Keep the top edge on the cover's clock
+        // while uncovering everything below the shelf exactly when the live tools begin to fade in.
+        travel.currentTime = revealDelay;
+        const offset = travel.effect!.getComputedTiming().progress!;
+        travel.currentTime = 0;
+        const cut = trip.cut + (endCut - trip.cut) * offset;
+        bottomCut = Math.max(0, port.bottom - (railBox.bottom + top - newTop));
+        clip.push({ offset, clipPath: `inset(${cut}px 0 0)` }, { offset, clipPath: `inset(${cut}px 0 ${bottomCut}px)` });
+      }
+      clip.push({ clipPath: `inset(${endCut}px 0 ${bottomCut}px)` });
+      const clipping = layer.animate(open ? [clip[0], { clipPath: `inset(${endCut}px 0 0)` }] : clip, timing);
+      const companions = [clipping, light.animate([{ opacity: open ? 1 : 0 }, { opacity: open ? 0 : 1 }], feedback)];
+      if (!open) companions.push(scrollport.animate(clip, timing));
+      motions.push(travel, ...companions);
+      motions.forEach(trackMotion);
+      // 2026-11-28: use the first compositor-ready travel frame, not the layout frame that prepared it.
+      // Replacing pending clip keyframes lets the compositor pick a new start and fall behind travel.
+      const prepared = travel.ready.then(() => {
+        const origin = Number(travel.startTime);
+        if (active) for (const animation of companions) {
+          if (animation.startTime !== origin) animation.startTime = origin;
+        }
+        return origin;
+      });
+      const revealed = Promise.all([filled, prepared]).then(([, origin]) => {
+        if (!open || !active) return;
+        (clipping.effect as KeyframeEffect).setKeyframes(clip);
+        clipping.startTime = origin;
+        // 2026-11-28: a late grid must get the whole fade, not the remainder of one spent under the stage. On time, the
+        // fade shares the travel's clock; late, it begins with the first frame that draws it, because a start time taken
+        // here is already a frame or more old when that frame is presented.
+        const late = Number(document.timeline.currentTime) - revealDelay > origin;
+        for (const part of section.children) if (part !== rail && !part.hasAttribute('hidden')) {
+          const reveal = part.animate([{ opacity: 0 }, { opacity: 1 }], { ...feedback, delay: revealDelay, fill: 'backwards' });
+          if (late) reveal.currentTime = revealDelay; else reveal.startTime = origin;
+          reveals.push(trackMotion(reveal));
+        }
+        return Promise.all(reveals.map(animation => animation.finished));
+      });
+      if (open) {
+        ghost.classList.add('is-traveling');
+        delete section.dataset.transitionPending;
+        for (const cover of ghost.querySelectorAll<HTMLElement>('.catalog-cover-item')) {
+          cover.classList.remove('is-transition-hover'); cover.style.removeProperty('--cover-rf');
+        }
+        faceOf(ghost, trip.id)?.classList.add('is-transition-open');
+      }
+      const handoff = () => {
+        if (!active) return;
+        if (open && rail) fadeInUncarried(rail, ghost, trip.feedback, trip.easing);
+        unstage(); focusObserver.observe(target);
+      };
+      // A transition render can miss the nominal landing frame. Keep its opaque stage and its input
+      // ownership until the grid has actually committed, even if all the animation clocks have finished.
+      const landed = Promise.all([travel.finished, filled]).then(handoff);
+      void Promise.all([landed, revealed, ...motions.map(animation => animation.finished)]).then(cancel, () => {});
+    };
+    const observer = new ResizeObserver(land);
+    const focusObserver = new ResizeObserver(() => { focusObserver.disconnect(); restoreFocus(); });
+    if (layer) {
+      layer.onclick = event => {
+        if (open && event.detail > 1) return;
+        const box = faceOf(flight.current?.live?.ghost ?? layer, trip.id)?.getBoundingClientRect();
+        if (box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) onReverse(trip.id);
+      };
+      section.dataset.transitionPending = ''; section.addEventListener('focusin', holdFocus);
     }
-  }
-  for (const tile of ghost.querySelectorAll<HTMLElement>('.catalog-add-deck')) motions.push(tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tokens.feedback, easing: tokens.easing }));
-  const releasePreparation = prepareEntrance(ghost, [...motions, ...ghost.getAnimations({ subtree: true })]);
-  let finished = false;
-  const finish = (restoreFocus = false) => {
-    if (finished) return;
-    finished = true;
-    releasePreparation?.();
-    for (const motion of motions) motion.cancel();
-    layer.remove();
-    section.inert = wasInert;
-    section.style.visibility = visibility;
-    if (restoreFocus) ready();
-  };
-  void Promise.all(motions.map(motion => motion.finished)).then(() => finish(true), () => finish());
-  return () => finish();
+    flight.current = { layer, drawing: open ? source : undefined, showTiles, cancel };
+    if (layer) observer.observe(target);
+    else land(); // With no moving layer the first visible layout is already the scrolled, focused destination.
+    return () => { focusObserver.disconnect(); cancel(); };
+  }, [scope, page]);
+  useLayoutEffect(() => { if (!tilesReserved) flight.current?.showTiles(); }, [tilesReserved, scope]);
+  // 2026-11-28: a grid filled in steps is whole in the commit of its last step, a frame before the reservation ends.
+  const tilesFilled = useCallback(() => { flight.current?.showTiles(); }, []);
+  useEffect(() => () => { pending.current?.stage?.layer.remove(); pending.current = null; }, []);
+  return { capture, tilesFilled };
 }

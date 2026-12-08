@@ -75,6 +75,29 @@ const CHANGELOG_RU = `# Changelog
 - Старый релиз.
 `;
 
+// The notes summary of installed clients up to 0.8.2 (extract_summary in desktop/src-tauri/src/updater.rs
+// of that release): bold lead-ins under Added or Changed, top-level items under Fixed, fences skipped.
+function oldClientSummary(notes: string) {
+  const summary = { titles: [] as string[], fixes: 0 };
+  let section = '';
+  let fence: string | null = null;
+  for (const line of notes.split(/\r?\n/u).map(text => text.trimEnd())) {
+    if (/^(```|~~~)/u.test(line)) {
+      const marker = line.slice(0, 3);
+      if (fence === marker) fence = null;
+      else if (!fence) fence = marker;
+      continue;
+    }
+    if (fence) continue;
+    if (line.startsWith('### ')) section = line.slice(4).replace(/#+$/u, '').trim().toLowerCase();
+    if (!/^[-*] /u.test(line)) continue;
+    const title = /^\*\*(.+?)\*\*/u.exec(line.slice(2))?.[1]?.trim();
+    if (['added', 'changed', 'добавлено', 'изменено'].includes(section) && title) summary.titles.push(title);
+    if (['fixed', 'исправлено'].includes(section)) summary.fixes++;
+  }
+  return summary;
+}
+
 const RAW_SIGNATURE = 'untrusted comment: signature from tauri secret key\nRWQf0p+fakebase64signaturefortests==\ntrusted comment: timestamp: 1762684800\tfile:Deckmate_0.6.0_x64-setup.exe\tversion:0.6.0\nfaketrustedbase64==\n';
 const SIGNATURE = Buffer.from(RAW_SIGNATURE, 'utf8').toString('base64');
 const INSTALLER_URL = 'https://github.com/pierkulakov/deckmate/releases/download/v0.6.0/Deckmate.Setup.0.6.0.exe';
@@ -173,6 +196,31 @@ describe('buildUpdaterManifest', () => {
   it('includes the required Russian release notes', () => {
     const manifest = buildUpdaterManifest({ ...base, changelog: CHANGELOG_EN, changelogRu: CHANGELOG_RU });
     expect(manifest.notes_ru).toBe(extractReleaseNotes(CHANGELOG_RU, '0.6.0', 'CHANGELOG.ru.md'));
+  });
+
+  it('folds topic sections under one Changed heading that clients up to 0.8.2 summarise', () => {
+    const topics = '## [1.0.0] - 2026-12-07\r\n\r\n### Cards\r\n\r\n- **History.** Details.\r\n\r\n### Interface\r\n\r\n'
+      + '- **Search.** More.\r\n```md\r\n### Not a heading\r\n```\r\n\r\n### Fixed\r\n\r\n- A crash.\r\n\r\n### Agents\r\n\r\n- **CLI.** Parity.\r\n';
+    const topicsRu = topics.replace('### Cards', '### Карточки').replace('### Fixed', '### Исправлено');
+    const manifest = buildUpdaterManifest({ ...base, version: '1.0.0', changelog: topics, changelogRu: topicsRu });
+    expect(manifest.notes).toBe('### Changed\r\n\r\n- **History.** Details.\r\n\r\n- **Search.** More.\r\n```md\r\n'
+      + '### Not a heading\r\n```\r\n\r\n### Fixed\r\n\r\n- A crash.\r\n\r\n### Changed\r\n\r\n- **CLI.** Parity.');
+    expect(oldClientSummary(manifest.notes)).toEqual({ titles: ['History.', 'Search.', 'CLI.'], fixes: 1 });
+    expect(oldClientSummary(manifest.notes_ru)).toEqual({ titles: ['History.', 'Search.', 'CLI.'], fixes: 1 });
+    expect(manifest.notes_ru.startsWith('### Изменено\r\n')).toBe(true);
+  });
+
+  it('gives clients up to 0.8.2 a summary for every dated release of the real changelogs', () => {
+    for (const file of ['CHANGELOG.md', 'CHANGELOG.ru.md']) {
+      const changelog = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      const versions = [...changelog.matchAll(/^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}/gmu)].map(match => match[1]);
+      expect(versions.length).toBeGreaterThan(0);
+      for (const version of versions) {
+        const manifest = buildUpdaterManifest({ ...base, version, changelog, changelogRu: changelog });
+        const summary = oldClientSummary(file === 'CHANGELOG.md' ? manifest.notes : manifest.notes_ru);
+        expect(summary.titles.length + summary.fixes, `${file} ${version}`).toBeGreaterThan(0);
+      }
+    }
   });
 
   it('rejects a missing Russian changelog or section', () => {

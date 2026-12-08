@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layers, LoaderCircle, Plus } from 'lucide-react';
 import { deckAcceptsCard, newCardDeckId, type CatalogCard, type CatalogEdit, type CatalogView } from '../../src/catalog-contracts.ts';
 import { Button } from './ui/button.tsx';
-import { defineText, useText } from '../i18n.ts';
+import { defineText, formatNumber, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import { failureMessage } from '../failure-message.ts';
 import { EmptyState } from './EmptyState.tsx';
@@ -14,8 +14,11 @@ import '../card-family.css';
 const text = defineText({
   saveKeys: 'Ctrl + Enter',
   formLabel: 'New Sub Card',
-  invalidContent: 'The first line is a title of up to 1000 characters. Description — up to 200000 characters.',
-  notConfirmed: 'Creation not confirmed. The text and ID are preserved; check the catalog message and try again.',
+  missingTitle: 'Enter a title on the first line.',
+  invalidTitle: 'Remove the null character from the title.',
+  titleLimit: (limit: string) => `Shorten the title to ${limit} characters or fewer.`,
+  descriptionLimit: (limit: string) => `Shorten the description to ${limit} characters or fewer.`,
+  notConfirmed: 'Creation not confirmed. The text and ID are preserved; see the error message in Decks and try again.',
   createFailed: 'Could not create the Sub Card. The draft is preserved.',
   recentDecks: 'Recent decks',
   recentsUnavailable: 'The card is saved, but recent decks could not be updated.',
@@ -37,8 +40,11 @@ const text = defineText({
 }, {
   saveKeys: 'Ctrl + Enter',
   formLabel: 'Новая Sub Card',
-  invalidContent: 'Первая строка — название до 1000 знаков. Описание — до 200000 знаков.',
-  notConfirmed: 'Создание не подтверждено. Текст и ID сохранены; проверьте сообщение каталога и повторите.',
+  missingTitle: 'Введите название в первой строке.',
+  invalidTitle: 'Удалите нулевой символ из названия.',
+  titleLimit: (limit: string) => `Сократите название до ${limit} знаков.`,
+  descriptionLimit: (limit: string) => `Сократите описание до ${limit} знаков.`,
+  notConfirmed: 'Создание не подтверждено. Текст и ID сохранены; прочитайте сообщение об ошибке в Decks и повторите.',
   createFailed: 'Не удалось создать Sub Card. Черновик сохранён.',
   recentDecks: 'Недавние колоды',
   recentsUnavailable: 'Карточка сохранена, но список недавних колод не обновлён.',
@@ -60,6 +66,8 @@ const text = defineText({
 });
 
 export type CreateFamilyCardAction = Extract<CatalogEdit, { action: 'create-card' }>;
+const titleLimit = 1000;
+const descriptionLimit = 200_000;
 interface CardFamilyComposerProps {
   parent: CatalogCard;
   catalog: CatalogView;
@@ -95,6 +103,7 @@ export function CardFamilyComposer({ parent, catalog, initialDeckId, active = tr
   const originalDeckId = useRef(deckId);
   const [cardId] = useState(() => 'card:' + crypto.randomUUID());
   const [content, setContent] = useState('');
+  const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [created, setCreated] = useState<{ cardId: string; deckId: string } | null>(null);
@@ -113,7 +122,10 @@ export function CardFamilyComposer({ parent, catalog, initialDeckId, active = tr
   const firstBreak = content.search(/[\r\n]/u);
   const title = (firstBreak < 0 ? content : content.slice(0, firstBreak)).trim();
   const markdown = firstBreak < 0 ? '' : content.slice(firstBreak).replace(/^(?:\r\n|\r|\n)/u, '');
-  const validContent = title.length > 0 && title.length <= 1000 && !title.includes('\u0000') && markdown.length <= 200000;
+  const contentError = [!title && t.missingTitle, title.includes('\u0000') && t.invalidTitle,
+    title.length > titleLimit && t.titleLimit(formatNumber(titleLimit)),
+    markdown.length > descriptionLimit && t.descriptionLimit(formatNumber(descriptionLimit))].filter(Boolean).join(' ');
+  const fieldError = (content || attempted) && contentError;
   const recentDecks = useMemo(() => recent.flatMap(id => availableDecks.filter(deck => deck.id === id)), [recent, availableDecks]);
 
   useEffect(() => { if (active) moveFocus(contentField.current, { preventScroll: true }); }, [active]);
@@ -127,7 +139,7 @@ export function CardFamilyComposer({ parent, catalog, initialDeckId, active = tr
 
   async function create() {
     if (unavailable || readOnly || inFlight.current || (deckId !== '' && !selectedDeck) || !parentValid || conflict) return;
-    if (!validContent) { setError(t.invalidContent); return; }
+    if (contentError) { setAttempted(true); moveFocus(contentField.current); return; }
     inFlight.current = true; setSaving(true); setError('');
     const kind = selectedDeck?.kind === 'knowledge' ? 'doc' : 'task';
     try {
@@ -162,19 +174,19 @@ export function CardFamilyComposer({ parent, catalog, initialDeckId, active = tr
       if (primaryModifierPressed(event) && event.key === 'Enter') { event.preventDefault(); void create(); }
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
     }}>
-    <label className="card-family-composer-deck"><span>{t.createCardIn}</span><span className="card-family-composer-field"><Layers size={15} />
+    <label className="card-family-composer-deck"><span>{t.createCardIn}</span><span className="card-family-composer-field control-well"><Layers size={15} />
       <select value={deckId} disabled={unavailable} onChange={event => { setDeckId(event.target.value); setError(''); }}>
         <option value="">{inboxDeck && autoDeckId === inboxDeck.id ? t.autoInbox(inboxDeck.title) : t.noDeckChoice}</option>
         {availableDecks.map(deck => <option key={deck.id} value={deck.id}>{deck.title} · {deck.kind === 'knowledge' ? 'Doc' : 'Task'}</option>)}
       </select>
     </span></label>
     {recentDecks.length > 0 && <div className="card-family-composer-recents" aria-label={t.recentDecks}>{recentDecks.map(deck =>
-      <Button key={deck.id} type="button" variant="outline" size="sm" aria-pressed={deckId === deck.id} disabled={unavailable} onClick={() => setDeckId(deck.id)}>{deck.title}</Button>)}</div>}
+      <Button key={deck.id} type="button" className="control-toggle" variant="outline" size="sm" aria-pressed={deckId === deck.id} disabled={unavailable} onClick={() => setDeckId(deck.id)}>{deck.title}</Button>)}</div>}
     {created && <EmptyState message={t.recentsUnavailable}
       action={{ label: t.openCreated, onClick: () => onCreated(created.cardId, created.deckId) }} />}
-    <label className="card-family-composer-content"><span>{t.content}</span><textarea ref={contentField} value={content} disabled={unavailable}
-      rows={7} placeholder={t.placeholder} aria-describedby={cardId + '-hint'} onChange={event => { setContent(event.target.value); setError(''); }} /></label>
-    <p className="card-family-composer-hint" id={cardId + '-hint'}>{t.contentHint}</p>
+    <label className="card-family-composer-content"><span>{t.content}</span><textarea ref={contentField} className="control-well" value={content} disabled={unavailable}
+      rows={7} placeholder={t.placeholder} aria-invalid={fieldError ? true : undefined} aria-describedby={cardId + '-hint'} onChange={event => { setContent(event.target.value); setAttempted(false); setError(''); }} /></label>
+    <p className={fieldError ? 'card-family-composer-error' : 'card-family-composer-hint'} id={cardId + '-hint'} aria-live="polite">{fieldError || t.contentHint}</p>
     {!created && !parentValid && <p className="card-family-composer-error" role="alert">{t.parentUnavailable}</p>}
     {!created && conflict && parentValid && <div className="card-family-composer-error" role="alert"><span>{t.conflict}</span>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setBase({ manifestHash: catalog.manifestHash, parentHash: currentParent!.sourceHash }); setError(''); }}>{t.useCurrent}</Button></div>}
@@ -184,7 +196,7 @@ export function CardFamilyComposer({ parent, catalog, initialDeckId, active = tr
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>{t.discard}</Button>
     </div></div>}
     {!created && <footer><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={cancel}>{t.cancel}</Button><Keys variant="text" windowsLabel={t.saveKeys} combo={{ key: 'Enter', modifiers: ['primary'] }} />
-      <Button type="submit" size="sm" disabled={unavailable || readOnly || !validContent || (deckId !== '' && !selectedDeck) || !parentValid || conflict}>{saving ? <LoaderCircle size={14} className="spin" /> : <Plus size={14} />}{t.create}</Button>
+      <Button type="submit" size="sm" disabled={unavailable || readOnly || Boolean(contentError) || (deckId !== '' && !selectedDeck) || !parentValid || conflict}>{saving ? <LoaderCircle size={14} className="spin" /> : <Plus size={14} />}{t.create}</Button>
     </footer>}
   </form>;
 }

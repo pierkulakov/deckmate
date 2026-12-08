@@ -19,6 +19,10 @@ export interface Quest<Key extends string = string> {
   bodyWithoutDecks?: Key;
   /** Selector list while the project has no decks: actions that create the first deck or come from a template. */
   targetWithoutDecks?: string;
+  /** Body key while the project has no members: Hand and similar actions need someone to belong to (2026-12-07). */
+  bodyWithoutMembers?: Key;
+  /** Selector list while the project has no members: where members are added. */
+  targetWithoutMembers?: string;
   /** True when the signal is the action this quest teaches. Pure and cheap: it reads the signal only. */
   done(signal: OnboardingSignal): boolean;
 }

@@ -6,14 +6,14 @@
 
 ## Steps
 
-1. Confirm the registered reviewer and any assigned paths, iteration limit and Git base. If paths are absent, inspect those named in the report; do not invent a limit or base.
+1. Confirm the registered reviewer and any assigned paths, iteration limit and Git base. If paths are absent, inspect those named in the report; do not invent a limit.
    Run `git status --short --untracked-files=all` when Git is available.
-   → Compare with the recorded initial state; do not attribute pre-existing changes by others to the assignee.
+   → Compare with the recorded initial state; do not attribute pre-existing changes by others to the assignee. Read the branch, base and recent commits named in the report. For a card branch without an agreed base, use `git merge-base <mainline> <card-branch>` as the default review base and record the result; never substitute an arbitrary recent commit.
 2. Read `deckmate project brief <c-ref> --budget 1500 --data <project>`.
    → Read the [Task](../references/cards.md#task), required ranges and latest [report](work.md#report-no-more-than-60-lines). Follow [show](../references/cli.md#show) for omissions. A self-sufficient card can be reviewed without profile, engine or Git; record these limits under **Not checked**, not as automatic failures.
    Match every agreed tolerance to a required value, actual measurement, unit, and evidence. Open full logs for discrepancies. On resubmission, compare recorded return feedback with the current result; read any truncated feedback's full journal range.
-3. With Git and an agreed base, run `git diff --stat <base> -- <owned-paths>`.
-   → Check that the changed paths fit the assignment; use the agreed base, not an arbitrary recent commit.
+3. With Git and the agreed or merge-base default from step 1, run `git diff --stat <base> -- <owned-paths>`.
+   → Check that the changed paths fit the assignment; use that base, not an arbitrary recent commit.
 4. With that same base, run `git diff <base> -- <owned-paths>`; otherwise read the reported paths directly; a reported path that does not exist is failed evidence, not a skipped check.
    → Inspect the changes themselves. Read new untracked files separately; a normal diff omits them. Without Git or a usable base, compare available saved copies and report the review limit instead of claiming an empty diff.
    For data writes, verify zero changed bytes outside the allowed block, including BOM and line endings; a normalized text diff is not sufficient. Use the user's project contracts and [write protections](../references/api.md).

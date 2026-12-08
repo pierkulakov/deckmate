@@ -300,7 +300,8 @@ it.each(['en', 'ru'] as const)('journals the whole HTTP lifecycle once without a
   expect(history.events.map((event: { action: string }) => event.action).sort()).toEqual(['ask-question', 'assign-question', 'record-decision', 'apply-decision'].sort());
   expect(history.events.find((event: { action: string }) => event.action === 'record-decision')).toMatchObject({ actorMemberId: 'builder' });
   expect(catalog.cards.find(card => card.id === f.cardId)?.decisions?.[0]).toMatchObject({ by: 'Pier', recordedBy: 'Builder' });
-  expect(history.events.find((event: { action: string }) => event.action === 'apply-decision').summary).toBe(format === 'ru' ? 'Решение внесено' : 'Decision applied');
+  // 2026-11-18: the summary follows the request language (English here, no cookie), whatever the journal language.
+  expect(history.events.find((event: { action: string }) => event.action === 'apply-decision').summary).toBe('Decision applied');
   const malformed = await app.inject({ method: 'POST', url: '/api/catalog', headers, payload: { ...shared(), action: 'ask-question', text: 'Missing assignee', source: 'sandbox' } });
   expect(malformed.statusCode).toBe(400);
 });

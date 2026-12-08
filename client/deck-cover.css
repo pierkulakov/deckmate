@@ -27,16 +27,15 @@
 .catalog-cover-backdrop, .catalog-cover-art { --cover-c: var(--cover-c-light); }
 :root.dark :is(.catalog-cover-backdrop, .catalog-cover-art) { --cover-c: var(--cover-c-dark); }
 .catalog-cover-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; background: var(--cover-glass); pointer-events: none; }
-.catalog-cover-backdrop::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; opacity: var(--cover-rf, 0); background: linear-gradient(155deg, color-mix(in srgb, var(--cover-c) 72%, white), var(--cover-c) 42%, color-mix(in srgb, var(--cover-c) 64%, var(--cover-mount))); transition: opacity var(--motion-material) linear; }
+.catalog-cover-backdrop::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; opacity: var(--cover-rf, 0); background: linear-gradient(155deg, color-mix(in srgb, var(--cover-c) 72%, white), var(--cover-c) 42%, color-mix(in srgb, var(--cover-c) 64%, var(--cover-mount))); transition: opacity var(--motion-material) var(--ease-out); }
 .catalog-cover-backdrop::after { content: ''; position: absolute; inset: calc(6 * var(--u)) calc(6 * var(--u)) calc(8 * var(--u)); z-index: 2; border-radius: calc(5 * var(--u));
   background: radial-gradient(117% 100% at 50% 0, transparent 93.5%, var(--cover-face-arc) 94.5%) var(--cover-c, var(--cover-face-glass));
   box-shadow: inset 0 0 0 1px var(--cover-face-edge), 0 calc(2 * var(--u)) calc(6 * var(--u)) rgb(0 0 0 / .16); transition: background-color var(--motion-feedback) var(--ease-out); }
 /* 2026-11-13: lacquer stays within the cover; the shared focus edge needs no additional contour layer. */
 .catalog-cover-item > .catalog-deck-cover[data-deck-cover]::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
   background: var(--cover-lacquer); box-shadow: var(--cover-bevel); transition: opacity var(--motion-material) var(--ease-out); }
-/* The fill is quick and even (a second-long fill was too slow): the satin
-   comes and goes over the same 220ms at a constant rate, so a pass of the pointer reads as one steady change, and a fade
-   that is cut short turns back from where it is. */
+/* 2026-11-26: the satin comes and goes over 220ms on --ease-out, the curve of every hover, and the settings pencil keeps
+   the same timing; a fade that is cut short turns back from where it is. */
 .catalog-cover-item:has(:focus-visible):where(:root[data-tab-focus] *), .catalog-cover-item.is-transition-hover, .catalog-cover-item.is-transition-open { --cover-rf: 1; }
 @media (hover: hover) { .catalog-cover-item:hover:has(> .catalog-deck-cover:not(:disabled)) { --cover-rf: 1; } }
 /* Filled for good: the lifted cover while dragging and the settings preview. */
@@ -81,7 +80,7 @@
 .catalog-cover-count.is-accepted { --plate: color-mix(in srgb, var(--accepted-metal) 78%, black); background: var(--plate); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 calc(3 * var(--u)) 0 color-mix(in srgb, var(--plate) 68%, black), 0 calc(5 * var(--u)) calc(5 * var(--u)) calc(-2 * var(--u)) rgb(0 0 0 / .32); }
 
 /* 2026-11-13: the empty slot marks the whole tile's drop position while dragging. */
-.catalog-cover-item { position: relative; width: var(--cover-width); height: var(--cover-height); touch-action: none; }
+.catalog-cover-item { position: relative; width: var(--cover-width); height: var(--cover-height); }
 .catalog-cover-item.is-dragging { border-radius: var(--cover-radius); background: rgb(0 0 0 / .16); box-shadow: inset 0 0 0 1px var(--line); }
 .catalog-cover-item.is-dragging > * { visibility: hidden; }
 .catalog-spaces.is-dragging .catalog-cover-item { --cover-rf: 0; }
@@ -89,7 +88,7 @@
 .catalog-spaces.is-dragging .catalog-cover-item > .catalog-deck-cover::after { opacity: 0; transition: none; }
 .catalog-spaces.is-dragging .catalog-cover-settings { display: none; }
 .catalog-spaces.is-dragging, .catalog-spaces.is-dragging * { cursor: grabbing; }
-.catalog-cover-settings { --control-opacity-duration: var(--motion-material); --control-opacity-ease: linear; position: absolute; top: calc(10 * var(--u)); right: calc(10 * var(--u)); z-index: 5; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--control-radius); color: #fff; background: rgb(18 16 26 / .46); -webkit-backdrop-filter: blur(6px) saturate(1.3); backdrop-filter: blur(6px) saturate(1.3); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); opacity: 0; }
+.catalog-cover-settings { --control-opacity-duration: var(--motion-material); position: absolute; top: calc(10 * var(--u)); right: calc(10 * var(--u)); z-index: 5; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--control-radius); color: #fff; background: rgb(18 16 26 / .46); -webkit-backdrop-filter: blur(6px) saturate(1.3); backdrop-filter: blur(6px) saturate(1.3); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); opacity: 0; }
 .catalog-cover-settings:hover:not(:disabled) { background: rgb(18 16 26 / .78); }
 .catalog-cover-item:focus-within .catalog-cover-settings { opacity: 1; }
 @media (hover: hover) { .catalog-cover-item:hover .catalog-cover-settings { opacity: 1; } }
@@ -103,7 +102,7 @@
 .catalog-add-deck { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: var(--cover-width); height: var(--cover-height); padding: var(--space-3); border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); border-radius: var(--cover-radius); background: transparent; color: var(--muted); font-size: 14px; line-height: 20px; }
 /* 2026-11-14: the label reserves the longer translation; its words stay centred inside that width. */
 .catalog-add-deck .reserved-text { text-align: center; }
-.catalog-add-deck::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--add-deck-tint); opacity: 0; pointer-events: none; transition: opacity var(--control-hover-duration) ease-out; }
+.catalog-add-deck::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--add-deck-tint); opacity: 0; pointer-events: none; transition: opacity var(--control-hover-duration) var(--ease-out); }
 .catalog-add-deck:focus-visible:where(:root[data-tab-focus] *)::before { opacity: 1; }
 .catalog-add-deck:focus-visible:where(:root[data-tab-focus] *) { color: var(--ink); }
 @media (hover: hover) { .catalog-add-deck:hover:not(:disabled) { color: var(--ink); } .catalog-add-deck:hover:not(:disabled)::before { opacity: 1; } }

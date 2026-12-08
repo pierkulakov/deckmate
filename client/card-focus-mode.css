@@ -36,7 +36,21 @@
 .card-focus-mode .card-preview-parent { flex: none; width: calc(100% - 24px); margin: 0 12px 8px; border-radius: var(--control-radius); }
 .card-focus-mode .card-preview-parent > span:not(.card-material-glare) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-focus-mode .card-preview-sheet { flex: 1; min-height: 0; border-radius: 0; box-shadow: none; }
-.card-focus-mode .card-preview-panels { flex: 1 1 auto; overflow-y: auto; scrollbar-gutter: auto; }
+/* 2026-11-26: the panels keep the reserved gutter of card-preview.css here too, so text does not narrow when a section
+   grows past the screen. */
+.card-focus-mode .card-preview-panels { flex: 1 1 auto; overflow-y: auto; }
+/* 2026-12-07: a phone kept 51–196px of text above a pinned dock of up to 332px, so while reading every row above the
+   band scrolls as one area and the band stays below it, as in a low desktop window (card-preview.css). */
+.card-focus-mode .card-preview-sheet:not(:has(.card-content-reading.is-editing)) > .card-preview-scroll { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: calc(var(--preview-owner-size) / 2); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.card-focus-mode .card-preview-panels:not(:has(.card-content-reading.is-editing)) { flex: 1 0 auto; overflow: visible; }
+/* 2026-12-07: CardFocusMode ends the shell at the keyboard's top edge and marks a short shell; while the text is edited
+   there, the state or Sub Cards row, the Hero row and the band step aside, which left the editor 17px at a 420px viewport.
+   The blocker and due notes of the dock step aside with them: with both, a card kept two lines of its text in view. */
+.card-focus-mode.has-card-layout { bottom: var(--keyboard-inset, 0px); }
+.card-focus-mode.has-card-layout[data-short] .card-preview-sheet:has(.card-content-reading.is-editing) > .card-preview-scroll > :is(.card-preview-subcards-bar, .card-preview-state-actions),
+.card-focus-mode.has-card-layout[data-short] .card-preview-sheet:has(.card-content-reading.is-editing) > .card-preview-material-band,
+.card-focus-mode.has-card-layout[data-short] .card-preview-sheet:has(.card-content-reading.is-editing) .card-preview-dock-row > :is(.card-preview-blocker-note, .card-preview-due-note),
+.card-focus-mode.has-card-layout[data-short] .card-preview-main:has(.card-content-reading.is-editing) > .card-preview-parent { display: none; }
 .card-focus-mode .card-preview-focus { display: none; }
 .card-focus-mode .card-preview .card-edit-box { margin: 0 12px; padding: 8px; border: var(--control-hairline) solid var(--edit-line); border-radius: var(--control-radius); background: var(--edit-bg); }
 .card-focus-mode .card-preview .card-edit-text { min-height: 360px; }

@@ -1,4 +1,5 @@
 import { defineText, serverLang, serverText } from './i18n.ts';
+import { russianPlural } from '../src/i18n.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolveDataPath } from './data-paths.ts';
 import { catalogFileChanged } from './catalog-snapshot.ts';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import type { CatalogDocument, CatalogEdit, CatalogJourney, CatalogJourneyStep, CatalogJourneyZone, CatalogView } from '../src/catalog-contracts.ts';
 import { containedFile } from './config.ts';
+import { withinRoot } from './guarded-files.ts';
 import { rebaseMarkdownLinks } from './markdown-links.ts';
 import { readCardOptions } from './card-options.ts';
 import { appendJourneyLesson } from '../src/journey-lessons.ts';
@@ -79,7 +81,7 @@ const messages = defineText({
   stepTextTooLong: (step: string) => `После подстановки слишком большой текст шага: ${step}`,
   dependencyChanged: (dependency: string) => `Зависимость изменилась до создания шага: ${dependency}`,
   stepOccupied: (step: string) => `Адрес шага занят другой карточкой: ${step}`,
-  partialApply: (present: number, missing: number, reason: string) => `Journey применён не полностью: сохранено ${present}, отсутствует ${missing}. Повтор достроит недостающие шаги без перезаписи существующих. ${reason}`,
+  partialApply: (present: number, missing: number, reason: string) => `Journey применён не полностью: сохранено ${present}, ${russianPlural(missing, 'отсутствует', 'отсутствуют', 'отсутствует')} ${missing}. Повтор достроит недостающие шаги без перезаписи существующих. ${reason}`,
   journeyCycle: "Зависимости Journey содержат цикл.",
   invalidStepCount: "Journey должен содержать от 1 до 100 шагов.",
   invalidStep: "Некорректный или повторяющийся шаг Journey.",
@@ -434,7 +436,9 @@ function validOperationBytes(value: OperationBytes | null): boolean {
 
 async function readOperation(root: string, id: string): Promise<{ operation: JourneyOperation | null; hash: string } | null> {
   const relative = servicePath(id);
-  try { await lstat(path.join(root, relative)); }
+  const filename = withinRoot(root, path.join(root, relative));
+  if (filename === null) throw new Error(serverText(messages).invalidJourneyId);
+  try { await lstat(filename); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   const bytes = await readManagedBytes(root, relative);
   if (!bytes) return null;

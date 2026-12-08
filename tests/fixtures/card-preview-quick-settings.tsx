@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import type { CatalogAction } from '../../client/useCatalog.ts';
 import { CardPreview } from '../../client/components/CardPreview.tsx';
@@ -24,7 +25,7 @@ const actions: CatalogAction[] = [];
 const noop = () => {};
 const snapshot = { projectName: 'Quick Settings', source: 'sandbox' as const, writable: true, editMode: 'direct' as const, iteration: { number: 1, goal: '', start: '' } };
 
-type RenderOptions = { familyOnly?: boolean; writable?: boolean; pending?: boolean; child?: boolean; journey?: boolean; holdSave?: boolean; saveResult?: boolean; saveFailure?: 'conflict' | 'network' | 'saved-warning'; noMembers?: boolean; checked?: boolean; card?: Partial<CatalogCard>; children?: Partial<CatalogCard>[]; extraCards?: Partial<CatalogCard>[]; lang?: 'en' | 'ru' };
+type RenderOptions = { familyOnly?: boolean; writable?: boolean; pending?: boolean; child?: boolean; journey?: boolean; holdSave?: boolean; saveResult?: boolean; saveFailure?: 'conflict' | 'network' | 'saved-warning'; noMembers?: boolean; checked?: boolean; card?: Partial<CatalogCard>; children?: Partial<CatalogCard>[]; extraCards?: Partial<CatalogCard>[]; lang?: 'en' | 'ru'; projectTags?: CatalogView['projectTags']; decks?: CatalogView['decks'] };
 
 // 2026-11-08: exercise the actual preview and Radix focus handling without a filesystem write or a built dist/.
 window.fetch = async input => {
@@ -35,7 +36,18 @@ window.fetch = async input => {
 };
 
 function apply(action: CatalogAction) {
+  if (action.action === 'save-project-tag') {
+    const projectTags = (catalog.projectTags ?? []).filter(tag => tag.name !== action.tag.name);
+    catalog = { ...catalog, projectTags: [...projectTags, action.tag], tagsHash: catalog.tagsHash + '-saved' };
+    return;
+  }
   if (action.action === 'set-card-properties') selected = { ...selected, owner: action.owner, priority: action.priority, effort: action.effort, sourceHash: selected.sourceHash + '-saved' };
+  else if (action.action === 'bulk-edit-cards' && action.change.kind === 'tags') {
+    const { mode, tags } = action.change;
+    const selectedTags = new Set(selected.tags ?? []);
+    for (const tag of tags) { if (mode === 'add') selectedTags.add(tag); else selectedTags.delete(tag); }
+    selected = { ...selected, tags: [...selectedTags], sourceHash: selected.sourceHash + '-saved' };
+  }
   else if (action.action === 'bulk-edit-cards' && action.change.kind === 'hand') {
     const { memberId, mode } = action.change;
     const members = new Set(selected.handMemberIds ?? []);
@@ -100,8 +112,9 @@ function render(kind: CatalogCard['kind'] = 'task', nextOptions: RenderOptions =
     sourceHash: 'card-hash', range: null, deckId: null, trackIds: [], parentId: options.child ? 'card:parent' : null,
     effort: kind === 'doc' ? null : 2, priority: kind === 'doc' ? null : 'medium', run: 'run-one', milestone: 'milestone-one',
     ...(options.journey ? { journey: { journeyId: 'pipeline', instanceId: 'instance', stepId: 'step', version: 1 } } : {}), ...options.card };
-  catalog = { rootIdentity: 'preview-test', documents: [], cards: [selected], spaces: [], decks: [], tracks: [], warnings: [],
+  catalog = { rootIdentity: 'preview-test', documents: [], cards: [selected], spaces: [], decks: options.decks ?? [], tracks: [], warnings: [],
     formatLanguage: 'en', manifestHash: 'manifest-hash', optionsHash: 'options-hash', configured: true, indexedAt: '',
+    projectTags: options.projectTags, tagsHash: 'tags-hash',
     members: options.noMembers ? [] : [{ id: 'alex', label: 'Alex', kind: 'human', aliases: [] }, { id: 'sam', label: 'Sam', kind: 'human', aliases: [] }],
     runs: [{ id: 'run-one', number: 1, goal: 'Harbor prototype', start: '2026-11-01', end: '2026-12-15' }],
     milestones: [{ id: 'milestone-one', title: 'First playable', date: '2026-12-20', color: '#687e9c' }] };
@@ -112,8 +125,12 @@ function render(kind: CatalogCard['kind'] = 'task', nextOptions: RenderOptions =
   paint();
 }
 
-Object.assign(window, { previewTest: { render, actions, finishSave: (saved = true) => finishSave?.(saved), card: () => selected,
-  refresh,
-  setPending: (pending: boolean) => { options.pending = pending; paint(); }, rememberMember } });
+// 2026-12-08: a test calls one of these and sends its next input in the following protocol message, so the new
+// props are committed before the call returns. Painting from inside the preview's own handlers stays scheduled.
+Object.assign(window, { previewTest: { render: (...scene: Parameters<typeof render>) => flushSync(() => render(...scene)), actions,
+  finishSave: (saved = true) => finishSave?.(saved), card: () => selected,
+  refresh: () => flushSync(refresh),
+  refreshTags: (projectTags: CatalogView['projectTags']) => flushSync(() => { catalog = { ...catalog, projectTags, tagsHash: catalog.tagsHash + '-refreshed' }; paint(); }),
+  setPending: (pending: boolean) => flushSync(() => { options.pending = pending; paint(); }), rememberMember } });
 window.addEventListener('popstate', paint);
 render();

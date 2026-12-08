@@ -1,36 +1,39 @@
 import { moveFocus } from '../focus.ts';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Layers, LoaderCircle, Plus, Search, Triangle, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Layers, LoaderCircle, Plus, Search, Triangle } from 'lucide-react';
 import type { CatalogDeck, CatalogJourney, CatalogJourneyStep, CatalogJourneyTemplate, CatalogJourneyTemplateStep, CatalogJourneyZone, CatalogView, JourneyRoleTarget } from '../../src/catalog-contracts.ts';
 import type { DataSource } from '../../src/workspace-contracts.ts';
 import { JourneyMiniCard, JourneyWaves } from './JourneyMiniCard.tsx';
 import { JourneyStepPanel } from './JourneyStepPanel.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
 import { TagBadge } from './CardTags.tsx';
-import { defineText, formatNumber, locale, textNow, useLang, useText, type Lang } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, locale, russianPlural, textNow, useLang, useText, type Lang } from '../i18n.ts';
 import { templateText } from '../../src/template-text.ts';
 import { failureMessage } from '../failure-message.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { JourneyOperationBadge, JourneyOperationNotice } from './JourneyOperationNotice.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { ConfirmStrip } from './ConfirmStrip.tsx';
+import { HeldLayer, HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import '../journey-catalog.css';
 
 const text = defineText({
   count: (count: number) => formatNumber(count, 3, 'en'),
+  stepCount: (count: number) => `${count} ${englishPlural(count, 'step', 'steps')}`,
   by: 'by ',
   templates: 'Journey templates',
   search: 'Search',
   categories: 'Categories',
   lastUpdated: 'last updated on ',
   createDeck: 'Create new Deck',
-  mappingDescription: 'By default new decks will be created. Pick existing decks to override.',
+  mappingDescription: 'Choose an existing deck for any role that doesn’t need a new one.',
   mapping: 'Deck mapping',
-  creatingDecks: (count: number) => `${formatNumber(count, 3, 'en')} new ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'deck will' : 'decks will'} be created`,
+  creatingDecks: (count: number) => `${formatNumber(count, 3, 'en')} new ${englishPlural(count, 'deck will', 'decks will')} be created`,
   existingDecks: 'Using existing Decks',
-  replaceSteps: (count: number) => `Replace with ${formatNumber(count, 3, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'step' : 'steps'}`,
-  addSteps: (count: number) => `Add ${formatNumber(count, 3, 'en')} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'step' : 'steps'}`,
+  replaceSteps: (count: number) => `Replace with ${formatNumber(count, 3, 'en')} ${englishPlural(count, 'step', 'steps')}`,
+  addSteps: (count: number) => `Add ${formatNumber(count, 3, 'en')} ${englishPlural(count, 'step', 'steps')}`,
   saveAsTemplate: 'Save as template',
   defaultZone: 'Default steps',
   project: 'Project',
@@ -69,29 +72,19 @@ const text = defineText({
   saveTemplate: 'Save template',
 }, {
   count: (count: number) => formatNumber(count, 3, 'ru'),
+  stepCount: (count: number) => `${count} ${russianPlural(count, 'шаг', 'шага', 'шагов')}`,
   by: 'от ',
   templates: 'Шаблоны Journey',
   search: 'Поиск',
   categories: 'Категории',
   lastUpdated: 'обновлён ',
   createDeck: 'Создать новую колоду',
-  mappingDescription: 'По умолчанию создаются новые колоды. Выберите существующие, чтобы переопределить.',
+  mappingDescription: 'Если для роли не нужна новая колода, выберите существующую.',
   mapping: 'Сопоставление колод',
-  creatingDecks: (count: number) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    const noun = { one: 'колода', few: 'колоды', many: 'колод', zero: 'колод', two: 'колоды', other: 'колоды' }[rule]!;
-    const phrase = { one: 'Будет создана', few: 'Будут созданы', many: 'Будет создано', zero: 'Будет создано', two: 'Будут созданы', other: 'Будет создано' }[rule]!;
-    return `${phrase} ${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
+  creatingDecks: (count: number) => `${russianPlural(count, 'Будет создана', 'Будут созданы', 'Будет создано')} ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'колода', 'колоды', 'колод')}`,
   existingDecks: 'Используются существующие колоды',
-  replaceSteps: (count: number) => {
-    const noun = { one: 'шаг', few: 'шага', many: 'шагов', zero: 'шагов', two: 'шага', other: 'шага' }[new Intl.PluralRules(locale('ru')).select(count)]!;
-    return `Заменить на ${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
-  addSteps: (count: number) => {
-    const noun = { one: 'шаг', few: 'шага', many: 'шагов', zero: 'шагов', two: 'шага', other: 'шага' }[new Intl.PluralRules(locale('ru')).select(count)]!;
-    return `Добавить ${formatNumber(count, 3, 'ru')} ${noun}`;
-  },
+  replaceSteps: (count: number) => `Заменить на ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'шаг', 'шага', 'шагов')}`,
+  addSteps: (count: number) => `Добавить ${formatNumber(count, 3, 'ru')} ${russianPlural(count, 'шаг', 'шага', 'шагов')}`,
   saveAsTemplate: 'Сохранить как шаблон',
   defaultZone: 'Основные шаги',
   project: 'Проект',
@@ -173,7 +166,7 @@ function updatedLabel(value: string, lang: Lang) {
 function TemplateTile({ template, onSelect }: { template: CatalogJourneyTemplate; onSelect: () => void }) {
   const t = useText(text);
   const localized = templateText(template, useLang());
-  return <button type="button" className="journey-catalog-tile" data-template-key={templateKey(template)} onClick={onSelect}>
+  return <button type="button" className="journey-catalog-tile" aria-description={t.stepCount(template.steps.length)} data-template-key={templateKey(template)} onClick={onSelect}>
     <span className="journey-catalog-preview" aria-hidden="true">
       {template.steps.slice(0, 3).map(step => <JourneyMiniCard key={step.id} title={step.title} effort={step.effort} priority={step.priority} />)}
       {template.source === 'project' && <span className="journey-catalog-badge"><FolderOpen size={11} />{t.project}</span>}
@@ -280,12 +273,14 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
   // A role without a chosen deck creates a deck named after the role in the Journey deck's space.
   const space = catalog.spaces.some(candidate => candidate.id === deck.spaceId) ? deck.spaceId : catalog.spaces[0]?.id ?? '';
   const [mapping, setMapping] = useState<Record<string, string>>({});
-  const [mappingOpen, setMappingOpen] = useState(false);
+  const [mappingOpen, setMappingOpen] = useState(template.roles.length > 0);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState<'add' | 'replace' | null>(null);
   const [confirmReplace, setConfirmReplace] = useState<string | null>(null);
   const mappingId = useId();
+  const impactId = useId();
+  const mappingToggle = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const savingRef = useRef(false);
   useLayoutEffect(() => { moveFocus(heading.current, { quiet: true }); }, []);
@@ -306,6 +301,15 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
   const stepCount = template.steps.length;
   const oldZoneCount = journey ? new Set([...(journey.zones ?? []).map(zone => zone.id), ...journey.steps.map(step => step.zoneId ?? 'default')]).size : 0;
   const confirmationKey = journey ? JSON.stringify([journey.fileHash, template.fileHash, roleMapping]) : '';
+
+  function chooseDeck(roleId: string, deckId: string) {
+    const next = { ...mapping, [roleId]: deckId };
+    setMapping(next); setConfirmReplace(null); setError('');
+    if (newDeckCount && template.roles.every(role => targets.some(target => target.id === next[role.id]))) {
+      moveFocus(mappingToggle.current);
+      setMappingOpen(false);
+    }
+  }
 
   async function importTemplate(mode: 'add' | 'replace') {
     if (busy || savingRef.current || !mappingValid || stepCount === 0 || (mode === 'replace' && !journey)) return;
@@ -339,7 +343,7 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
       {/* Template steps use the same 521px side panel as editor steps.
           The panel is read-only: onChange/onRemove are no-ops because catalog templates cannot be edited here.
           Filters and Deck Mapping stay in this component, so closing the panel preserves the selection. */}
-      {inspected && inspectedView && <JourneyStepPanel
+      <HeldLayer>{inspected && inspectedView && <JourneyStepPanel
         key={inspected.id}
         step={inspectedView}
         steps={viewSteps}
@@ -351,7 +355,7 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
         targetLabel={template.roles.find(role => role.id === inspected.roleId)?.title ?? t.roleUnavailable}
         onChange={() => {}}
         onClose={() => setInspectedId(null)}
-        onRemove={() => {}} />}
+        onRemove={() => {}} />}</HeldLayer>
     </div>
     <footer className="journey-catalog-import">
       <div className="journey-catalog-import-details">
@@ -361,7 +365,7 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
             const deckId = mapping[role.id] ?? '';
             return <label className="journey-catalog-role" key={role.id}><span>{role.title}</span>
               <span className="journey-catalog-role-select control-field">{!deckId && <Plus size={14} aria-hidden="true" />}
-                <select aria-label={t.deckForRole(role.title)} value={deckId} onChange={event => { setMapping(previous => ({ ...previous, [role.id]: event.target.value })); setConfirmReplace(null); setError(''); }}>
+                <select aria-label={t.deckForRole(role.title)} value={deckId} onChange={event => chooseDeck(role.id, event.target.value)}>
                   <option value="">{t.createDeck}</option>
                   {targets.map(target => <option key={target.id} value={target.id}>{target.title}</option>)}
                 </select><ChevronDown size={14} aria-hidden="true" /></span>
@@ -377,10 +381,10 @@ function JourneyTemplateDetail({ catalog, deck, journey, template, disabled, sou
           onEscape={() => setConfirmReplace(null)} onConfirm={() => { setConfirmReplace(null); void importTemplate('replace'); }} />}
       </div>
       <div className="journey-catalog-import-actions">
-        <button type="button" className="journey-catalog-mapping-toggle control" aria-expanded={mappingOpen} aria-controls={mappingId} onClick={() => setMappingOpen(previous => !previous)}>{t.mapping}<ChevronDown size={14} /></button>
-        <span>{newDeckCount ? t.creatingDecks(newDeckCount) : t.existingDecks}</span>
-        {journey && <button type="button" className="journey-catalog-replace control control-ghost" disabled={busy || !mappingValid || !stepCount} title={t.replaceTitle} onClick={() => setConfirmReplace(confirmationKey)}>{saving === 'replace' && <LoaderCircle size={14} className="spin" />}{t.replaceSteps(stepCount)}</button>}
-        <button type="button" className="journey-catalog-add action-mint" disabled={busy || !mappingValid || !stepCount} onClick={() => void importTemplate('add')}>{saving === 'add' && <LoaderCircle size={14} className="spin" />}{t.addSteps(stepCount)}</button>
+        {template.roles.length > 0 && <button type="button" ref={mappingToggle} className="journey-catalog-mapping-toggle control" aria-expanded={mappingOpen} aria-controls={mappingOpen ? mappingId : undefined} onClick={() => setMappingOpen(previous => !previous)}>{t.mapping}<ChevronDown size={14} /></button>}
+        <span id={impactId} role="status">{newDeckCount ? t.creatingDecks(newDeckCount) : t.existingDecks}</span>
+        {journey && <button type="button" className="journey-catalog-replace control control-ghost" disabled={busy || !mappingValid || !stepCount} aria-describedby={impactId} title={t.replaceTitle} onClick={() => setConfirmReplace(confirmationKey)}>{saving === 'replace' && <LoaderCircle size={14} className="spin" />}{t.replaceSteps(stepCount)}</button>}
+        <button type="button" className="journey-catalog-add action-mint" disabled={busy || !mappingValid || !stepCount} aria-describedby={impactId} onClick={() => void importTemplate('add')}>{saving === 'add' && <LoaderCircle size={14} className="spin" />}{t.addSteps(stepCount)}</button>
       </div>
     </footer>
   </div>;
@@ -395,6 +399,7 @@ export function JourneySaveTemplateDialog({ journey, categories, disabled, onSav
 }) {
   const [title, setTitle] = useState(journey.title);
   const t = useText(text);
+  const layer = useHeldLayer();
   const [description, setDescription] = useState(journey.description ?? '');
   const [category, setCategory] = useState(categories.find(value => value.trim()) ?? '');
   const [tags, setTags] = useState('');
@@ -422,13 +427,13 @@ export function JourneySaveTemplateDialog({ journey, categories, disabled, onSav
     }
   }
 
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy && !savingRef.current) onClose(); }}><Dialog.Portal>
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open && !busy && !savingRef.current) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="journey-catalog-save-overlay" />
-    <Dialog.Content className="journey-catalog-save-dialog dialog-panel" aria-busy={saving}
+    <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="journey-catalog-save-dialog dialog-panel" aria-busy={saving}
       onCloseAutoFocus={event => { event.preventDefault(); moveFocus(returnFocus.current); }}
       onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); if (!busy && !savingRef.current) onClose(); }}
       onPointerDownOutside={event => event.preventDefault()}>
-      <header className="dialog-head"><Dialog.Title className="dialog-title">{t.saveAsTemplate}</Dialog.Title><Button type="button" variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label={t.closeSave}><X size={17} /></Button></header>
+      <DialogHeader title={t.saveAsTemplate}><DialogCloseButton disabled={busy} onClick={onClose} aria-label={t.closeSave} /></DialogHeader>
       <Dialog.Description className="dialog-body">{t.saveDescription}</Dialog.Description>
       <form onSubmit={event => { event.preventDefault(); void save(); }}>
         <fieldset className="dialog-body" disabled={busy}>
@@ -440,6 +445,6 @@ export function JourneySaveTemplateDialog({ journey, categories, disabled, onSav
         {error && <p className="journey-catalog-error" role="alert">{error}</p>}
         <footer className="dialog-foot"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{t.cancel}</Button><Button type="submit" className="action-mint" disabled={busy || !title.trim() || !category.trim()}>{saving && <LoaderCircle size={14} className="spin" />}{t.saveTemplate}</Button></footer>
       </form>
-    </Dialog.Content>
+    </Dialog.Content></HeldWhileClosing>
   </Dialog.Portal></Dialog.Root>;
 }

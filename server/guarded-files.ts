@@ -1,4 +1,4 @@
-import { lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, unlink, type FileHandle } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 
@@ -35,6 +35,17 @@ export async function renameChecked(temporary: string, filename: string,
       await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1)));
     }
   }
+}
+
+/**
+ * filename when it lies under root or is root, otherwise null. Compares names only and reads no disk (2026-12-08):
+ * a name built from request data is refused before any file system call sees it, so a lookup outside the root never
+ * happens and its outcome never tells a caller whether a file exists there.
+ */
+export function withinRoot(root: string, filename: string): string | null {
+  const relative = path.relative(root, filename);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return null;
+  return filename;
 }
 
 function samePath(first: string, second: string): boolean {
@@ -82,7 +93,9 @@ export async function guardedDirectory(root: string, relativeDirectory: string, 
     directories: [{ filename: guardedRoot, stat: rootStat }], messages: options.messages };
   for (const part of relativeDirectory.split('/')) {
     await checkDirectories(guard);
-    const directory = path.join(guard.directory, part);
+    // 2026-12-08: each part descends from the previous directory; '..' or a separator inside a part must not climb.
+    const directory = withinRoot(guard.directory, path.join(guard.directory, part));
+    if (directory === null) throw new Error(options.messages().directoryLink);
     let stat: BigIntStats;
     try { stat = await lstat(directory, { bigint: true }); }
     catch (error) {
@@ -119,8 +132,10 @@ interface FileOptions {
 export async function checkGuardedFile(guard: DirectoryGuard, filename: string, options: FileOptions): Promise<BigIntStats> {
   if (options.checkBefore !== false) await checkDirectories(guard);
   if (options.outsideDirectory && !samePath(path.dirname(filename), guard.directory)) throw new Error(options.outsideDirectory());
-  const stat = await lstat(filename, { bigint: true });
-  if (!stat.isFile() || stat.isSymbolicLink() || !samePath(await (options.resolvePath?.() ?? realpath(filename)), filename)
+  const contained = withinRoot(guard.root, filename);
+  if (contained === null) throw new Error(options.invalidFile());
+  const stat = await lstat(contained, { bigint: true });
+  if (!stat.isFile() || stat.isSymbolicLink() || !samePath(await (options.resolvePath?.() ?? realpath(contained)), contained)
     || (options.expected && !sameIdentity(stat, options.expected))) throw new Error(options.invalidFile());
   if (options.checkAfter !== false) await checkDirectories(guard);
   return stat;
@@ -152,12 +167,22 @@ interface NewFileOptions extends RemovalOptions {
   close: 'suppress-secondary' | 'propagate-secondary' | 'temporary-finally';
 }
 
+/**
+ * 2026-12-07: a rename reaches the file system journal at once while file data is flushed lazily,
+ * so bytes that replace a file are flushed first; otherwise a power cut can leave an empty file.
+ */
+export async function writeDurably(handle: FileHandle, bytes: Buffer): Promise<void> {
+  await handle.writeFile(bytes);
+  await handle.sync();
+}
+
 export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: string, bytes: Buffer, options: NewFileOptions) {
   const filename = path.join(guard.root, relativePath);
   await checkDirectories(guard);
   const handle = await open(filename, 'wx');
   let created: BigIntStats | null = null;
   let closed = false;
+  let failed = false;
   const remove = async () => {
     if (created) await removeGuardedFile(guard, filename, created, options);
   };
@@ -169,7 +194,7 @@ export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: s
     created = await handle.stat({ bigint: true });
     const opened = await options.checkFile(created);
     if (!sameIdentity(opened, created)) throw new Error(options.beforeWrite());
-    await handle.writeFile(bytes);
+    await writeDurably(handle, bytes);
     // 2026-11-10: Markdown checks the open temporary file; assets check after closing it.
     if (options.close !== 'temporary-finally') {
       await handle.close();
@@ -179,14 +204,20 @@ export async function writeGuardedNewFile(guard: DirectoryGuard, relativePath: s
     if (!sameIdentity(written, created)) throw new Error(options.afterWrite());
     return { relativePath, filename, stat: created, remove };
   } catch (error) {
-    if (options.close === 'temporary-finally') await handle.close();
+    failed = true;
+    if (options.close === 'temporary-finally') await handle.close().catch(() => {});
     else if (!closed) { await close(); closed = true; }
     try { await remove(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], options.cleanupFailed()); }
     throw error;
   } finally {
-    // 2026-11-10: preserve the callers' pinned close-error precedence, including Markdown's unconditional final close.
-    if (options.close === 'temporary-finally') await handle.close();
+    // 2026-11-16: repeated Node closes are no-ops; a failed final close still owes cleanup before losing the removal callback.
+    if (options.close === 'temporary-finally') await handle.close().catch(async error => {
+      if (failed) return;
+      try { await remove(); }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], options.cleanupFailed()); }
+      throw error;
+    });
     else if (!closed) await close();
   }
 }

@@ -1,15 +1,20 @@
-import { defineText, formatNumber, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, formatNumber, locale, russianPlural, textNow, useLang, useText } from '../i18n.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ChevronDown, FileUp, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { FileUp, LoaderCircle, RotateCcw } from 'lucide-react';
 import { deckAcceptsCard, type CardPriority, type CatalogImportReport, type CatalogImportRow, type CatalogView } from '../../src/catalog-contracts.ts';
 import { resolveReference } from '../../src/references.ts';
+import { resolveMember } from '../../src/members.ts';
 import { readCardState } from '../../src/format-vocabulary.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { useCatalog } from '../useCatalog.ts';
+import { actorHeaders } from '../current-member.ts';
 import { failureMessage } from '../failure-message.ts';
+import { moveFocus } from '../focus.ts';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
 import { CardTags } from './CardTags.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
@@ -29,6 +34,7 @@ const text = defineText({
   titleLong: "title exceeds 1,000 characters",
   contentLong: "content exceeds 200,000 characters",
   ownerLong: "owner exceeds 120 characters",
+  ownerNotMember: (owner: string) => `owner “${owner}” is not a project member; imported as plain text`,
   taskState: "only Task Cards have a state",
   tagsLimit: "up to 100 tags of 80 characters each",
   existing: "card already in project",
@@ -39,8 +45,10 @@ const text = defineText({
   statusSkip: "skipped",
   statusError: "error",
   catalogLoading: "Catalog is still loading — select the file again.",
-  noHeaders: "The file has no header row.",
-  readFailed: "Could not read the file.",
+  noHeaders: "The file has no header row. Add column headers and choose the file again.",
+  headerOnly: "The file has headers but no card rows. Add a card row below the headers and choose the file again.",
+  unclosedQuote: (line: string) => `A quotation mark opened on line ${line} is not closed. Fix the quotes and choose the file again.`,
+  readFailed: "Could not read the file. Choose the file again.",
   reload: "Reload the page before importing.",
   changed: "Catalog files changed. Refreshing data — check the preview and click Import again.",
   importFailed: "Could not import CSV.",
@@ -51,11 +59,15 @@ const text = defineText({
   readOnly: "This source is read-only. Switch to the test copy in the top bar to import cards there.",
   loading: "Opening catalog…",
   chooseFile: "Choose a CSV file",
-  fileInput: "CSV file to import",
   fileHelp: "Up to 10 MB and 5,000 rows; “;” or “,” delimiter, detected from the header. Columns match CSV export (Reference, ID, Title, Type, State, Owner, Effort, Priority, Tags, Markdown); Run, Milestone, Due date, Hero, Tracks, Hand and Deck are not imported.",
   fileColumns: "File columns",
   columns: "Columns",
   unused: "not used",
+  conflicts: "Conflicting columns",
+  conflictsHelp: "More than one column maps to the same card field. Keep one column per field, then choose the corrected file.",
+  sourceColumn: (position: string, header: string) => `Column ${position}: “${header}”`,
+  sample: (value: string) => `Example: ${value}`,
+  emptyColumn: "No values",
   deck: "Deck for new cards",
   chooseDeck: "Choose a Deck",
   noDeck: "No Deck accepts these card types",
@@ -65,11 +77,15 @@ const text = defineText({
   status: "Status",
   noFile: "no file selected",
   otherFile: "Choose another file",
+  done: "Done",
   import: "Import",
   importRows: (count: number, amount: string) => `Import ${amount} ${count === 1 ? 'row' : 'rows'}`,
   columnsUnused: (count: string) => `${count} not used`,
   issues: "Rows that will not be imported",
-  issuesShown: (shown: string, total: string) => `Showing ${shown} of ${total} problem rows.`,
+  resultIssues: "Skipped rows",
+  issuesShown: (first: string, last: string, total: string) => `${first}–${last} of ${total}`,
+  previous: "Previous",
+  next: "Next",
   scrollHint: "Scroll the table horizontally to see all columns.",
   unknownPriority: (value: string) => `unknown priority “${value}”`,
   invalidEffort: (value: string) => `effort “${value}” is not a number`,
@@ -79,9 +95,8 @@ const text = defineText({
   ambiguousRef: (reference: string) => `reference ${reference} is ambiguous`,
   fileLarge: (size: string) => `File exceeds 10 MB (${size}).`,
   row: (number: string) => `row ${number}`,
-  created: (count: string) => `Created ${count}`,
-  report: (unchanged: string, skipped: string) => ` · already present ${unchanged} · skipped ${skipped}`,
-  skipsShown: (count: string) => `showing the first 10 of ${count} skipped rows`,
+  reportDeck: (deck: string) => `Deck: ${deck}`,
+  result: (created: string, unchanged: string, skipped: string) => `Created ${created} · already present ${unchanged} · skipped ${skipped}`,
   fileSummary: (name: string, delimiter: string, count: string) => `File “${name}” · delimiter “${delimiter}” · data rows: ${count}`,
   rowLimit: (limit: string) => `The file exceeds ${limit} rows — reduce it or split the import.`,
   column: (index: string) => `column ${index}`,
@@ -109,6 +124,7 @@ const text = defineText({
   titleLong: "название длиннее 1000 символов",
   contentLong: "текст длиннее 200000 символов",
   ownerLong: "имя исполнителя длиннее 120 символов",
+  ownerNotMember: (owner: string) => `исполнитель «${owner}» не участник проекта; имя сохранится как текст`,
   taskState: "состояние есть только у Task",
   tagsLimit: "теги — до 100 штук по 80 символов",
   existing: "карточка уже в проекте",
@@ -119,8 +135,10 @@ const text = defineText({
   statusSkip: "пропуск",
   statusError: "ошибка",
   catalogLoading: "Каталог ещё загружается — повторите выбор файла.",
-  noHeaders: "В файле нет строки заголовков.",
-  readFailed: "Не удалось прочитать файл.",
+  noHeaders: "В файле нет строки заголовков. Добавьте заголовки столбцов и выберите файл снова.",
+  headerOnly: "Заголовки прочитаны, строк с карточками нет. Добавьте строку под заголовками и выберите файл снова.",
+  unclosedQuote: (line: string) => `Не закрыта кавычка, открытая в строке ${line}. Исправьте кавычки и выберите файл снова.`,
+  readFailed: "Не удалось прочитать файл. Выберите файл снова.",
   reload: "Перезагрузите страницу перед импортом.",
   changed: "Каталог изменился в файлах. Обновляем данные — проверьте предпросмотр и нажмите «Импортировать» ещё раз.",
   importFailed: "Не удалось импортировать CSV.",
@@ -131,11 +149,15 @@ const text = defineText({
   readOnly: "Источник открыт только для чтения. Переключитесь на тестовую копию в верхней полосе — импорт сохраняет карточки туда.",
   loading: "Открываем каталог…",
   chooseFile: "Выберите CSV-файл",
-  fileInput: "CSV-файл для импорта",
-  fileHelp: "До 10 МБ и 5000 строк; разделитель «;» или «,» — определяется по заголовку. Заголовки столбцов — как у экспорта CSV (Reference, ID, Title, Type, State, Owner, Effort, Priority, Tags, Markdown); Run, Milestone, срок, Hero, треки, Hand и колода из файла не переносятся.",
+  fileHelp: "До 10 МБ и 5000 строк; разделитель «;» или «,» — определяется по заголовку. Заголовки столбцов — как у экспорта CSV (Reference, ID, Title, Type, State, Owner, Effort, Priority, Tags, Markdown); Run, Milestone, Due date, Hero, Tracks, Hand и Deck из файла не переносятся.",
   fileColumns: "Столбцы файла",
   columns: "Столбцы",
   unused: "не используется",
+  conflicts: "Конфликт столбцов",
+  conflictsHelp: "Несколько столбцов соответствуют одному полю карточки. Оставьте по одному столбцу на поле и выберите исправленный файл.",
+  sourceColumn: (position: string, header: string) => `Столбец ${position}: «${header}»`,
+  sample: (value: string) => `Пример: ${value}`,
+  emptyColumn: "Нет значений",
   deck: "Колода для новых карточек",
   chooseDeck: "Выберите колоду",
   noDeck: "Нет колоды под эти типы карточек",
@@ -145,17 +167,15 @@ const text = defineText({
   status: "Статус",
   noFile: "файл не выбран",
   otherFile: "Другой файл",
+  done: "Готово",
   import: "Импортировать",
-  importRows: (count: number, amount: string) => {
-    const rule = new Intl.PluralRules('ru-RU').select(count);
-    let noun = 'строк';
-    if (rule === 'one') noun = 'строку';
-    else if (rule === 'few') noun = 'строки';
-    return `Импортировать ${amount} ${noun}`;
-  },
+  importRows: (count: number, amount: string) => `Импортировать ${amount} ${russianPlural(count, 'строку', 'строки', 'строк')}`,
   columnsUnused: (count: string) => `не используется: ${count}`,
   issues: "Строки, которые не будут импортированы",
-  issuesShown: (shown: string, total: string) => `Показано проблемных строк: ${shown} из ${total}.`,
+  resultIssues: "Пропущенные строки",
+  issuesShown: (first: string, last: string, total: string) => `${first}–${last} из ${total}`,
+  previous: "Назад",
+  next: "Далее",
   scrollHint: "Прокрутите таблицу по горизонтали, чтобы увидеть все столбцы.",
   unknownPriority: (value: string) => `неизвестный приоритет «${value}»`,
   invalidEffort: (value: string) => `оценка «${value}» — не число`,
@@ -165,9 +185,8 @@ const text = defineText({
   ambiguousRef: (reference: string) => `ссылка ${reference} неоднозначна`,
   fileLarge: (size: string) => `Файл больше 10 МБ (${size}).`,
   row: (number: string) => `строка ${number}`,
-  created: (count: string) => `Создано ${count}`,
-  report: (unchanged: string, skipped: string) => ` · уже были ${unchanged} · пропущено ${skipped}`,
-  skipsShown: (count: string) => `показаны первые 10 пропусков из ${count}`,
+  reportDeck: (deck: string) => `Колода: ${deck}`,
+  result: (created: string, unchanged: string, skipped: string) => `Создано ${created} · уже в проекте ${unchanged} · пропущено ${skipped}`,
   fileSummary: (name: string, delimiter: string, count: string) => `Файл «${name}» · разделитель «${delimiter}» · строк данных: ${count}`,
   rowLimit: (limit: string) => `В файле больше ${limit} строк — уменьшите файл или разделите импорт.`,
   column: (index: string) => `столбец ${index}`,
@@ -193,8 +212,6 @@ const fileLimitBytes = 10 * 1024 * 1024;
 const rowLimit = 5000;
 const cardIdPattern = /^card:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-// Semantic column targets; labels are normalized (lowercase, collapsed spaces). Exact labels of our export win,
-// with aliases for common headers such as title/summary, creator/assignee/owner, and estimate/effort.
 type FieldId = 'reference' | 'id' | 'title' | 'kind' | 'state' | 'owner' | 'effort' | 'priority' | 'tags' | 'content' | 'ignored';
 
 const headerToField: Record<string, FieldId> = {
@@ -215,7 +232,15 @@ const headerToField: Record<string, FieldId> = {
 const kindNames: Record<string, CatalogImportRow['kind']> = { task: 'task', задача: 'task', hero: 'hero', 'hero card': 'hero',
   doc: 'doc', 'doc card': 'doc', документ: 'doc' };
 
-interface ParsedFile { name: string; delimiter: string; columns: Array<{ header: string; field: FieldId | null }>; rows: MappedRow[]; overLimit: boolean }
+interface ColumnSource { index: number; header: string; sample: string }
+interface ParsedFile {
+  name: string;
+  delimiter: string;
+  columns: Array<{ header: string; field: FieldId | null }>;
+  conflicts: Array<{ field: FieldId; sources: ColumnSource[] }>;
+  rows: MappedRow[];
+  rowCount: number;
+}
 type RowStatus = 'new' | 'known' | 'skip' | 'error';
 interface MappedRow {
   number: number;
@@ -233,30 +258,38 @@ interface MappedRow {
   signature: string;
 }
 
-/** RFC 4180: doubled quotes and quoted newlines; discard the trailing empty row. */
-function splitCsv(text: string, delimiter: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+function splitCsv(text: string, delimiter: string): { rows: Array<{ number: number; values: string[] }> } | { quoteLine: number } {
+  const rows: Array<{ number: number; values: string[] }> = [];
+  let values: string[] = [];
   let cell = '';
-  let quoted = false;
+  let line = 1;
+  let rowLine = line;
+  let quoteLine = 0;
+  const finishRow = () => {
+    values.push(cell);
+    if (values.length > 1 || values[0] !== '') rows.push({ number: rowLine, values });
+    values = [];
+    cell = '';
+  };
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    if (quoted) {
+    if (char === '\n' || char === '\r') {
+      const crlf = char === '\r' && text[index + 1] === '\n';
+      if (quoteLine) cell += crlf ? '\r\n' : char;
+      else { finishRow(); rowLine = line + 1; }
+      if (crlf) index += 1;
+      line += 1;
+    } else if (quoteLine) {
       if (char === '"') {
-        if (text[index + 1] === '"') { cell += '"'; index += 1; } else quoted = false;
+        if (text[index + 1] === '"') { cell += '"'; index += 1; } else quoteLine = 0;
       } else cell += char;
-    } else if (char === '"') quoted = true;
-    else if (char === delimiter) { row.push(cell); cell = ''; }
-    else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[index + 1] === '\n') index += 1;
-      row.push(cell); cell = '';
-      if (row.length > 1 || row[0] !== '') rows.push(row);
-      row = [];
-    } else cell += char;
+    } else if (char === '"' && !cell.trim()) quoteLine = line;
+    else if (char === delimiter) { values.push(cell); cell = ''; }
+    else cell += char;
   }
-  row.push(cell);
-  if (row.length > 1 || row[0] !== '') rows.push(row);
-  return rows;
+  if (quoteLine) return { quoteLine };
+  finishRow();
+  return { rows };
 }
 
 /** Remove the apostrophe that src/card-export.ts adds before formula-like cells. */
@@ -321,6 +354,8 @@ function mapRow(values: string[], columns: ReadonlyArray<{ field: FieldId | null
   if (ownerCell) {
     if (ownerCell.length > 120) return fail(() => textNow(text).ownerLong);
     row = { ...row, owner: ownerCell };
+    // 2026-12-07: an unknown owner is kept as written, so the preview says it will not reach any member.
+    if (!resolveMember(ownerCell, catalog.members ?? [])) row = { ...row, reason: () => textNow(text).ownerNotMember(ownerCell) };
   }
   const effort = parseEffortCell(cell('effort'));
   if ('error' in effort) return fail(effort.error);
@@ -364,25 +399,39 @@ function mapRow(values: string[], columns: ReadonlyArray<{ field: FieldId | null
   return { ...row, signature: JSON.stringify([row.kind, title, row.markdown, row.owner, row.effort, row.priority, row.state, row.tags]) };
 }
 
-function parseCsvFile(name: string, content: string, catalog: CatalogView): ParsedFile {
-  const firstLine = content.split(/\r?\n/u, 1)[0] ?? '';
-  const delimiter = detectDelimiter(firstLine);
-  const table = splitCsv(content, delimiter);
-  const header = table.shift() ?? [];
-  const taken = new Set<FieldId>();
-  const columns = header.map(rawHeader => {
+function parseCsvFile(name: string, content: string, catalog: CatalogView): ParsedFile | { error: () => string } {
+  const delimiter = detectDelimiter(content.trimStart().split(/[\r\n]/u, 1)[0] ?? '');
+  const split = splitCsv(content, delimiter);
+  if ('quoteLine' in split) return { error: () => textNow(text).unclosedQuote(new Intl.NumberFormat(locale()).format(split.quoteLine)) };
+  const { rows: table } = split;
+  const header = table.shift()?.values ?? [];
+  if (!header.some(value => value.trim())) return { error: () => textNow(text).noHeaders };
+  const positions = new Map<FieldId, number[]>();
+  const columns = header.map((rawHeader, index) => {
     const normalized = rawHeader.replace(/\s+/gu, ' ').trim().toLocaleLowerCase('ru-RU');
     if (!Object.hasOwn(headerToField, normalized)) return { header: rawHeader, field: null };
     const field = headerToField[normalized];
-    if (field === 'ignored') return { header: rawHeader, field };
-    if (taken.has(field)) return { header: rawHeader, field: null }; // The first column for each semantic field wins.
-    taken.add(field);
+    if (field !== 'ignored') {
+      const indices = positions.get(field);
+      if (indices) indices.push(index);
+      else positions.set(field, [index]);
+    }
     return { header: rawHeader, field };
   });
+  const conflicts: ParsedFile['conflicts'] = [];
+  for (const [field, indices] of positions) {
+    if (indices.length < 2) continue;
+    conflicts.push({ field, sources: indices.map(index => {
+      const example = table.find(row => row.values[index]?.trim())?.values[index];
+      const value = example ? unguard(example).trim() : '';
+      return { index, header: columns[index].header, sample: value.length > 80 ? `${value.slice(0, 80)}…` : value };
+    }) });
+  }
   const seenSignatures = new Set<string>();
   const rows: MappedRow[] = [];
-  for (const [index, values] of table.entries()) {
-    const mapped = mapRow(values, columns, index + 2, catalog);
+  // 2026-11-18: previewing a guessed mapping would hide data loss behind apparently valid rows.
+  for (const { values, number } of conflicts.length ? [] : table) {
+    const mapped = mapRow(values, columns, number, catalog);
     if ((mapped.status === 'new' || mapped.status === 'known') && seenSignatures.has(mapped.signature)) {
       rows.push({ ...mapped, status: 'skip', reason: () => textNow(text).duplicate });
       continue;
@@ -390,7 +439,31 @@ function parseCsvFile(name: string, content: string, catalog: CatalogView): Pars
     seenSignatures.add(mapped.signature);
     rows.push(mapped);
   }
-  return { name, delimiter, columns, rows, overLimit: rows.length > rowLimit };
+  return { name, delimiter, columns, conflicts, rows, rowCount: table.length };
+}
+
+interface ImportIssue { number?: number; title: string; reason: string | (() => string) }
+interface ImportResult { deckTitle: string; report: CatalogImportReport; issues: ImportIssue[] }
+const issuePageSize = 10;
+
+function ImportIssues({ heading, issues, amount }: { heading: string; issues: ImportIssue[]; amount: (value: number) => string }) {
+  const t = useText(text);
+  const [page, setPage] = useState(0);
+  const first = page * issuePageSize;
+  const last = Math.min(first + issuePageSize, issues.length);
+  return <section className="csv-import-issues" aria-label={heading}>
+    <h3>{heading}</h3>
+    {issues.length > issuePageSize && <div className="csv-import-issue-pages">
+      <span role="status">{t.issuesShown(amount(first + 1), amount(last), amount(issues.length))}</span>
+      <Button variant="outline" size="sm" aria-disabled={first === 0} onClick={() => { if (first > 0) setPage(page - 1); }}>{t.previous}</Button>
+      <Button variant="outline" size="sm" aria-disabled={last === issues.length} onClick={() => { if (last < issues.length) setPage(page + 1); }}>{t.next}</Button>
+    </div>}
+    <ul>{issues.slice(first, last).map(({ number, title, reason }, index) => <li key={first + index}>
+      {number !== undefined && <strong>{t.row(amount(number))}</strong>}
+      {title && <>{number !== undefined && ' · '}{title}</>}{(number !== undefined || title) && ' — '}
+      {typeof reason === 'function' ? reason() : reason}
+    </li>)}</ul>
+  </section>;
 }
 
 export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, onOpenChange, onCloseAutoFocus }: {
@@ -413,19 +486,42 @@ export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, on
   const statusTitles: Record<RowStatus, string> = { new: t.statusNew, known: t.statusKnown, skip: t.statusSkip, error: t.statusError };
   const catalog = useCatalog(snapshot, refreshKey);
   const [parsed, setParsed] = useState<ParsedFile | null>(null);
-  const [parseErrorMessage, setParseError] = useState<string | (() => string)>('');
-  const parseError = typeof parseErrorMessage === 'function' ? parseErrorMessage() : parseErrorMessage;
+  const [parseErrorMessage, setParseError] = useState<(() => string) | null>(null);
+  const parseError = parseErrorMessage?.();
   const [deckId, setDeckId] = useState('');
   useEffect(() => { if (open && initialDeckId) setDeckId(initialDeckId); }, [open, initialDeckId]);
   const [running, setRunning] = useState(false);
-  const [report, setReport] = useState<CatalogImportReport | null>(null);
-  const [skippedHere, setSkippedHere] = useState<Array<{ title: string | (() => string); reason: () => string }>>([]);
+  const [result, setResult] = useState<ImportResult | null>(null);
   const [importErrorMessage, setImportError] = useState<string | (() => string)>('');
   const importError = typeof importErrorMessage === 'function' ? importErrorMessage() : importErrorMessage;
   const fileInput = useRef<HTMLInputElement>(null);
+  const pickerErrorId = useId();
+  const fileNoteId = useId();
+  const resultDeckId = useId();
+  const body = useRef<HTMLDivElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const focusPicker = useRef(false);
+  const fileRead = useRef(0);
   const canWrite = snapshot.source === 'sandbox' && snapshot.writable;
   const view = catalog.catalog;
   const busy = running || catalog.pending;
+  const pickerDisabled = !canWrite || busy || !view;
+  const headerOnly = parsed?.rowCount === 0;
+  const conflicted = Boolean(parsed?.conflicts.length);
+  const overLimit = Boolean(parsed && parsed.rowCount > rowLimit);
+  const showPreview = Boolean(parsed && !headerOnly && !conflicted);
+
+  useEffect(() => {
+    if (!open || !result) return;
+    if (body.current) body.current.scrollTop = 0;
+    moveFocus(resultHeading.current, { preventScroll: true });
+  }, [open, result]);
+  useEffect(() => {
+    if (open && focusPicker.current && !pickerDisabled && fileInput.current) {
+      focusPicker.current = false;
+      moveFocus(fileInput.current, { preventScroll: true });
+    }
+  }, [open, parsed, result, pickerDisabled]);
 
   const counts = useMemo(() => {
     const value = { new: 0, known: 0, skip: 0, error: 0 };
@@ -433,35 +529,41 @@ export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, on
     return value;
   }, [parsed]);
   const sendable = useMemo(() => parsed?.rows.filter(row => row.status === 'new' || row.status === 'known') ?? [], [parsed]);
+  const issueRows = useMemo(() => parsed?.rows.filter(row => row.status === 'error' || row.status === 'skip') ?? [], [parsed]);
   // Offer only decks that accept every card type being sent.
   const compatibleDecks = useMemo(() => {
     if (!view || sendable.length === 0) return view?.decks ?? [];
     const kinds = new Set(sendable.map(row => row.kind));
     return view.decks.filter(deck => [...kinds].every(kind => deckAcceptsCard(deck.kind, kind)));
   }, [view, sendable]);
-  const deckInvalid = Boolean(deckId && !compatibleDecks.some(deck => deck.id === deckId));
+  const deck = compatibleDecks.find(candidate => candidate.id === deckId);
+  const deckInvalid = Boolean(deckId && !deck);
+  const canImport = canWrite && !busy && !!view && showPreview && !overLimit && !!deck && sendable.length > 0;
 
   function reset() {
-    setParsed(null); setParseError(''); setDeckId(initialDeckId ?? ''); setReport(null); setSkippedHere([]); setImportError('');
-    if (fileInput.current) fileInput.current.value = '';
+    focusPicker.current = true;
+    setParsed(null); setParseError(null); setDeckId(initialDeckId ?? ''); setResult(null); setImportError('');
+    if (body.current) body.current.scrollTop = 0;
   }
 
   async function readFile(file: File) {
-    setReport(null); setSkippedHere([]); setImportError('');
-    if (file.size > fileLimitBytes) { setParsed(null); setParseError(() => () => textNow(text).fileLarge(new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(file.size / 1024 / 1024))); return; }
+    const read = ++fileRead.current;
+    setParsed(null); setParseError(null); setImportError('');
+    if (file.size > fileLimitBytes) { setParseError(() => () => textNow(text).fileLarge(new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(file.size / 1024 / 1024))); return; }
     if (!view) { setParseError(() => () => textNow(text).catalogLoading); return; }
     try {
       const content = (await file.text()).replace(/^\uFEFF/u, '');
+      if (read !== fileRead.current) return;
       const nextParsed = parseCsvFile(file.name, content, view);
-      if (nextParsed.columns.length === 0) { setParsed(null); setParseError(() => () => textNow(text).noHeaders); return; }
-      setDeckId(initialDeckId ?? ''); setParsed(nextParsed); setParseError('');
-    } catch (error) {
-      setParsed(null); setParseError(() => error instanceof Error ? error.message : () => textNow(text).readFailed);
+      if ('error' in nextParsed) { setParseError(() => nextParsed.error); return; }
+      setDeckId(initialDeckId ?? ''); setParsed(nextParsed);
+    } catch {
+      if (read === fileRead.current) setParseError(() => () => textNow(text).readFailed);
     }
   }
 
   async function runImport() {
-    if (!view || !parsed || busy || !deckId || deckInvalid || !canWrite || sendable.length === 0 || parsed.overLimit) return;
+    if (!canImport || !view || !deck || result) return;
     const token = (snapshot as WorkspaceSnapshot & { token?: string }).token;
     if (!token) { setImportError(() => () => textNow(text).reload); return; }
     const cards: CatalogImportRow[] = sendable.map(row => ({ cardId: row.cardId, kind: row.kind, title: row.title,
@@ -469,63 +571,77 @@ export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, on
     setRunning(true); setImportError('');
     try {
       const response = await fetch('/api/catalog-import', { method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-deckmate-token': token },
+        headers: { 'Content-Type': 'application/json', 'x-deckmate-token': token, ...actorHeaders(view.members ?? []) },
         body: JSON.stringify({ source: 'sandbox', manifestHash: view.manifestHash, optionsHash: view.optionsHash ?? '', deckId, cards }) });
       if (response.status === 409) {
         setImportError(() => () => textNow(text).changed);
         void catalog.refresh();
         return;
       }
-      const result = await response.json() as CatalogImportReport & { message?: string };
-      if (!response.ok) { setImportError(() => result.message ?? (() => textNow(text).importFailed)); return; }
-      // Include rows skipped by the client, including existing cards and parse errors, in the final server report.
-      setSkippedHere((parsed?.rows ?? []).filter(row => row.status === 'skip' || row.status === 'error')
-        .map(row => ({ title: row.title.slice(0, 120) || (() => textNow(text).row(new Intl.NumberFormat(locale()).format(row.number))), reason: row.reason })));
-      setReport(result);
+      const report = await response.json() as CatalogImportReport & { message?: string };
+      if (!response.ok) { setImportError(() => report.message ?? (() => textNow(text).importFailed)); return; }
+      setResult({ deckTitle: deck.title, report, issues: [...issueRows, ...report.skipped] });
+      setParsed(null);
       void catalog.refresh();
     } catch (error) {
       setImportError(() => failureMessage(error, textNow(text).connectionFailed));
     } finally { setRunning(false); }
   }
 
-  const previewRows = parsed?.rows.slice(0, 10) ?? [];
-  const issueRows = parsed?.rows.filter(row => row.status === 'error' || row.status === 'skip') ?? [];
+  const previewRows = parsed?.rows.slice(0, issuePageSize) ?? [];
   const unusedColumns = parsed?.columns.filter(column => column.field === null || column.field === 'ignored').length ?? 0;
-  const allSkips = report ? [...report.skipped, ...skippedHere] : [];
 
-  return <Dialog.Root open={open} onOpenChange={next => { if (!next && running) return; onOpenChange(next); }}><Dialog.Portal>
+  return <Dialog.Root open={open} onOpenChange={next => {
+    if (!next && running) return;
+    if (!next) { setResult(null); focusPicker.current = false; }
+    onOpenChange(next);
+  }}><Dialog.Portal>
     <Dialog.Overlay className="dialog-overlay" />
-    <Dialog.Content className="csv-import dialog-panel" aria-busy={busy} onCloseAutoFocus={onCloseAutoFocus}>
-      <header className="csv-import-head dialog-head">
-        <div className="csv-import-heading">
-          <Dialog.Title className="dialog-title">{t.heading}</Dialog.Title>
-          <Dialog.Description>{t.description}</Dialog.Description>
-        </div>
-        <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label={t.close}><X size={17} /></Button></Dialog.Close>
-      </header>
-      <div className="csv-import-body">
+    <HeldWhileClosing open={open} onCloseAutoFocus={onCloseAutoFocus}><Dialog.Content className="csv-import dialog-panel" aria-busy={busy}>
+      <DialogHeader title={t.heading} headingClassName="csv-import-heading" description={result ? <span id={resultDeckId}>{t.reportDeck(result.deckTitle)}</span> : t.description}>
+        <Dialog.Close asChild><DialogCloseButton aria-label={t.close} /></Dialog.Close>
+      </DialogHeader>
+      <div className="csv-import-body" ref={body}>
+        {result ? <>
+          <div className="csv-import-report">
+            <h3 ref={resultHeading} className="panel-title" tabIndex={-1} aria-describedby={resultDeckId}>
+              {t.result(amount(result.report.created.length), amount(result.report.unchanged.length), amount(result.issues.length))}
+            </h3>
+            {result.report.warnings.map(warning => <p key={warning} className="csv-import-warning">{warning}</p>)}
+          </div>
+          {result.issues.length > 0 && <ImportIssues heading={t.resultIssues} issues={result.issues} amount={amount} />}
+        </> : <>
         {catalog.error && <p className="csv-import-error" role="alert">{catalog.error}</p>}
         {!canWrite && <p className="csv-import-note">{t.readOnly}</p>}
         {canWrite && !view && <p className="csv-import-note" role="status"><LoaderCircle size={12} className="spin" /> {t.loading}</p>}
-        {report && <div className="csv-import-report" role="status">
-          <p><strong>{t.created(amount(report.created.length))}</strong>{t.report(amount(report.unchanged.length), amount(allSkips.length))}</p>
-          {report.warnings.map(warning => <p key={warning} className="csv-import-warning">{warning}</p>)}
-          {allSkips.slice(0, 10).map((skip, index) => <p key={index} className="csv-import-skip-line">«{typeof skip.title === 'function' ? skip.title() : skip.title}» — {typeof skip.reason === 'function' ? skip.reason() : skip.reason}</p>)}
-          {allSkips.length > 10 && <p className="csv-import-note">{t.skipsShown(amount(allSkips.length))}</p>}
-        </div>}
-        {!parsed && <div className="csv-import-pick">
+        {(!parsed || headerOnly) && <div className="csv-import-pick">
           <label className="csv-import-file-label">
             <FileUp size={20} aria-hidden="true" />
-            <span>{parseError || t.chooseFile}</span>
-            <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label={t.fileInput}
-              disabled={!canWrite || busy || !view} onChange={event => { const file = event.target.files?.[0]; if (file) void readFile(file); }} />
+            <span>{t.chooseFile}</span>
+            <input ref={fileInput} type="file" accept=".csv,text/csv" aria-invalid={parseError ? true : undefined}
+              aria-describedby={parseError ? pickerErrorId : fileNoteId}
+              // 2026-11-16: a failed read keeps the picker mounted; clearing the value lets the same file fire change again.
+              disabled={pickerDisabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void readFile(file); }} />
           </label>
-          <p className="csv-import-note">{t.fileHelp}</p>
+          {parseError && <p className="csv-import-error" id={pickerErrorId} role="alert">{parseError}</p>}
+          {headerOnly
+            ? <p className="csv-import-note csv-import-header-only" role="status" id={fileNoteId}>{t.headerOnly}</p>
+            : <p className="csv-import-note" id={fileNoteId}>{t.fileHelp}</p>}
         </div>}
-        {parsed && view && <>
-          <p className="csv-import-file-line">{t.fileSummary(parsed.name, parsed.delimiter, amount(parsed.rows.length))}</p>
-          {parseError && <p className="csv-import-error" role="alert">{parseError}</p>}
-          {parsed.overLimit && <p className="csv-import-error" role="alert">{t.rowLimit(amount(rowLimit))}</p>}
+        {parsed && !headerOnly && <p className="csv-import-file-line">{t.fileSummary(parsed.name, parsed.delimiter, amount(parsed.rowCount))}</p>}
+        {overLimit && <p className="csv-import-error" role="alert">{t.rowLimit(amount(rowLimit))}</p>}
+        {parsed && conflicted && !headerOnly && <section className="csv-import-issues csv-import-conflicts" aria-label={t.conflicts}>
+          <h3>{t.conflicts}</h3>
+          <p role="alert">{t.conflictsHelp}</p>
+          {parsed.conflicts.map(({ field, sources }) => <div key={field} className="csv-import-conflict">
+            <h4>{columnLabels[field]}</h4>
+            <ul>{sources.map(({ index, header, sample }) => <li key={index}>
+              <strong>{t.sourceColumn(amount(index + 1), header)}</strong>
+              <span>{sample ? t.sample(sample) : t.emptyColumn}</span>
+            </li>)}</ul>
+          </div>)}
+        </section>}
+        {parsed && view && showPreview && <>
           <p className="csv-import-note csv-import-counts">
             {([[t.countNew, counts.new], [t.countError, counts.error], [t.countSkip, counts.skip], [t.countKnown, counts.known]] as const)
               .map(([label, value], index) => <Fragment key={label}>
@@ -541,15 +657,9 @@ export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, on
             </select>
           </label>
           {deckInvalid && <p className="csv-import-error" role="alert">{t.deckInvalid}</p>}
-          {issueRows.length > 0 && <section className="csv-import-issues" aria-label={t.issues}>
-            <h3>{t.issues}</h3>
-            <ul>{issueRows.slice(0, 10).map(row => <li key={row.number}>
-              <strong>{t.row(amount(row.number))}</strong>{row.title && <> · {row.title}</>} — {row.reason() || statusTitles[row.status]}
-            </li>)}</ul>
-            {issueRows.length > 10 && <p>{t.issuesShown(amount(10), amount(issueRows.length))}</p>}
-          </section>}
+          {issueRows.length > 0 && <ImportIssues heading={t.issues} issues={issueRows} amount={amount} />}
           <details className="csv-import-mapping glass-panel" aria-label={t.fileColumns}>
-            <summary><span><ChevronDown size={14} aria-hidden="true" />{t.columns} · {amount(parsed.columns.length)}</span><span>{t.columnsUnused(amount(unusedColumns))}</span></summary>
+            <summary><span>{t.columns} · {amount(parsed.columns.length)}</span><span>{t.columnsUnused(amount(unusedColumns))}</span></summary>
             <ul>{parsed.columns.map((column, index) => <li key={index}>
               <span className="csv-import-column-name">{column.header || t.column(amount(index + 1))}</span>
               <span className={column.field ? 'csv-import-column-field' : 'csv-import-column-unused'}>
@@ -565,34 +675,41 @@ export function CsvImport({ snapshot, refreshKey, open, initialDeckId = null, on
             <p className="csv-import-note csv-import-scroll-hint">{t.scrollHint}</p>
             <div className="csv-import-table-scroll" tabIndex={0} role="region" aria-label={t.preview}>
               <table>
-                <thead><tr><th>№</th><th>{t.title}</th><th>{t.type}</th><th>{t.uiOwner}</th><th>{t.uiEffort}</th><th>{t.uiPriority}</th><th>{t.uiState}</th><th>{t.tags}</th><th>{t.status}</th></tr></thead>
-                <tbody>{previewRows.map(row => <tr key={amount(row.number)} className={`is-${row.status}`}>
-                  <td>{amount(row.number)}</td>
-                  <td><span className="csv-import-cell-title">{row.title || '—'}</span>{row.reason() && <small>{row.reason()}</small>}</td>
-                  <td>{kindLabel(row.kind, lang)}</td>
+                <thead><tr><th className="csv-import-row-number">№</th><th>{t.title}</th><th>{t.type}</th><th>{t.uiOwner}</th><th>{t.uiEffort}</th><th>{t.uiPriority}</th><th>{t.uiState}</th><th>{t.tags}</th><th className="csv-import-table-status">{t.status}</th></tr></thead>
+                <tbody>{previewRows.map(row => <tr key={row.number} className={`is-${row.status}`}>
+                  <th scope="row" className="csv-import-row-number">{amount(row.number)}</th>
+                  <td><div className="csv-import-cell-main">
+                    <span className="csv-import-cell-title">{row.title || '—'}</span>
+                    <span className="csv-import-inline-status"><span className="sr-only">{t.status}: </span>{statusTitles[row.status]}</span>
+                    {row.reason() && <small>{row.reason()}</small>}
+                  </div></td>
+                  <td className="csv-import-cell-type">{kindLabel(row.kind, lang)}</td>
                   <td>{row.owner ?? '—'}</td>
-                  <td>{row.effort == null ? '—' : <><EffortIcon size={12} /> {amount(row.effort)}</>}</td>
+                  <td className="csv-import-cell-effort">{row.effort == null ? '—' : <><EffortIcon size={12} /> {amount(row.effort)}</>}</td>
                   <td>{row.priority ? <><PriorityIcon priority={row.priority} size={12} /> {priorityLabel(row.priority, lang)}</> : '—'}</td>
                   <td>{row.state ? stateLabel(row.state, lang) : '—'}</td>
                   <td>{row.tags.length ? <CardTags tags={row.tags} definitions={view?.projectTags} compact /> : '—'}</td>
-                  <td>{statusTitles[row.status]}</td>
+                  <td className="csv-import-table-status">{statusTitles[row.status]}</td>
                 </tr>)}</tbody>
               </table>
             </div>
           </section>
         </>}
         {importError && <p className="csv-import-error" role="alert">{importError}</p>}
+        </>}
       </div>
       <footer className="csv-import-foot dialog-foot">
-        <span className="csv-import-hint">{parsed ? <>{t.toWriteLabel} <span className="page-number">{amount(sendable.length)}</span></> : t.noFile}</span>
+        {showPreview && <span className="csv-import-hint">{t.toWriteLabel} <span className="page-number">{amount(sendable.length)}</span></span>}
+        {!parsed && !result && !parseError && <span className="csv-import-hint">{t.noFile}</span>}
         <span className="csv-import-actions">
-          {parsed && <Button variant="ghost" size="sm" disabled={busy} onClick={reset}><RotateCcw size={13} />{t.otherFile}</Button>}
-          <Button variant="ghost" size="sm" className="action-mint" disabled={!canWrite || busy || !view || !parsed || parsed.overLimit || !deckId || deckInvalid || sendable.length === 0}
+          {(result || (parsed && !headerOnly)) && <Button variant="ghost" size="sm" disabled={running} onClick={reset}><RotateCcw size={13} />{t.otherFile}</Button>}
+          {result ? <Dialog.Close asChild><Button size="sm">{t.done}</Button></Dialog.Close>
+            : <Button variant="ghost" size="sm" className="action-mint" disabled={!canImport}
             onClick={() => void runImport()}>
             {running && <LoaderCircle size={14} className="spin" />}{parsed && sendable.length > 0 ? t.importRows(sendable.length, amount(sendable.length)) : t.import}
-          </Button>
+          </Button>}
         </span>
       </footer>
     </Dialog.Content>
-  </Dialog.Portal></Dialog.Root>;
+  </HeldWhileClosing></Dialog.Portal></Dialog.Root>;
 }

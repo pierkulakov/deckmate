@@ -2,9 +2,14 @@
   position: sticky;
   top: var(--catalog-content-offset, 0px);
   min-width: 0;
-  max-height: calc(var(--catalog-scroll-height, 100dvh) - var(--catalog-content-offset, 0px) - 12px);
+  /* 2026-11-29: the sheet takes the whole height it may use from the first frame. Sized by its content, it grew by the
+     height of the activity when the feed arrived half a second after the deck opened, and its lower edge jumped. */
+  height: min(var(--panel-fit-height, 100000px), calc(var(--catalog-scroll-height, 100dvh) - var(--catalog-content-offset, 0px) - 12px));
   overflow: auto;
   scrollbar-width: thin;
+  /* 2026-11-28: the activity arrives after the sheet opens and can be what makes it scroll; without a kept gutter the
+     bar's arrival narrowed every row by its width. */
+  scrollbar-gutter: stable;
   color: var(--ink);
 }
 /* 2026-11-10: the first section's heading row takes the workbench's first row (deck-workbench.css). */
@@ -21,12 +26,11 @@
 .deck-overview .deck-overview-empty { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .deck-overview-empty p { margin: 0; }
 .deck-overview-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-4); }
-.deck-overview-states { display: grid; gap: var(--space-2); }
-/* 2026-11-07: the state bars share the status badge tokens from styles.css (previously a private palette without a dark
-   branch); the accepted progress takes the accepted-metal both themes already use for accepted counters. */
+.deck-overview-states, .deck-overview-priorities { display: grid; align-content: start; gap: var(--space-1); color: var(--muted); }
+.deck-overview-group-label { color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+/* 2026-11-07: the dots share the status badge tokens from styles.css, so a state keeps its color in both themes;
+   the Done bar takes the accepted metal both themes already use for accepted counters. */
 .deck-overview-state { --state-color: var(--status-planned); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); font-size: 13px; line-height: 18px; }
-.deck-overview-state strong { color: var(--ink); font: 500 12px/18px 'Geist Mono', monospace; }
-.deck-overview-state.is-empty { color: var(--muted); }
 .deck-overview-state::before { content: ""; width: 6px; height: 6px; border-radius: var(--control-radius); background: var(--state-color); }
 .deck-overview-state.state-accepted { --state-color: var(--status-accepted); }
 .deck-overview-state.state-review { --state-color: var(--status-review); }
@@ -34,27 +38,32 @@
 .deck-overview-state.state-iteration { --state-color: var(--status-iteration); }
 .deck-overview-state.state-discuss { --state-color: var(--status-discuss); }
 .deck-overview-state.state-cancelled { --state-color: var(--status-cancelled); }
-.deck-overview-priorities { display: grid; align-content: start; gap: var(--space-2); color: var(--muted); }
 .deck-overview-priority { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); font-size: 13px; line-height: 18px; }
-.deck-overview-priority strong, .deck-overview-owner strong { color: var(--ink); font: 500 12px/18px 'Geist Mono', monospace; }
-.deck-overview-effort { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); color: var(--ink); font-size: 13px; font-weight: 500; }
-.deck-overview-effort > span { display: inline-flex; align-items: center; gap: 4px; }
-.deck-overview-effort svg { color: var(--muted); }
-.deck-overview-effort strong, .deck-overview-accepted strong { font: 500 12px/18px 'Geist Mono', monospace; }
-.deck-overview-accepted { margin: var(--space-2) 0 0; font-size: 13px; line-height: 18px; }
-.deck-overview-progress { display: block; appearance: none; width: 100%; height: 5px; margin: 6px 0 0; border: 0; border-radius: var(--control-radius); overflow: hidden; background: var(--overview-track); }
+.deck-overview-state strong, .deck-overview-priority strong, .deck-overview-owner strong,
+.deck-overview-effort strong, .deck-overview-done strong { color: var(--ink); font: 500 12px/18px 'Geist Mono', monospace; }
+.deck-overview-row .is-empty strong, .deck-overview-stats strong.is-zero { color: var(--muted); }
+/* 2026-11-29: progress closes the tables it sums up; the totals follow as two icon rows on the 8px rhythm of the
+   rows above, their text on the line of the priority names. */
+.deck-overview-effort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--muted); font-size: var(--text-ui-size); }
+.deck-overview-effort > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.deck-overview-effort > span > svg { margin-right: var(--space-1); }
+.deck-overview-effort small { font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.deck-overview-done { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); margin-top: var(--space-4); color: var(--muted); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
+.deck-overview-progress { display: block; appearance: none; width: 100%; height: 5px; border: 0; border-radius: var(--control-radius); overflow: hidden; background: var(--overview-track); }
 .deck-overview-progress::-webkit-progress-bar { background: var(--overview-track); border-radius: var(--control-radius); }
 .deck-overview-progress::-webkit-progress-value { background: var(--accepted-metal); border-radius: var(--control-radius); }
 .deck-overview-progress::-moz-progress-bar { background: var(--accepted-metal); border-radius: var(--control-radius); }
-.deck-overview-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink); font-size: 12px; }
+.deck-overview-count { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--ink); font-size: var(--text-ui-size); }
 .deck-overview-count svg { color: var(--muted); }
-.deck-overview-count strong { font-weight: 600; }
+.deck-overview-count strong { font-weight: 500; }
 .deck-overview-count > span { color: var(--muted); }
-.deck-overview-owners { display: grid; gap: var(--space-2); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--glass-seam); }
-.deck-overview-owner { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-width: 0; font-size: 13px; line-height: 18px; }
+/* 2026-11-26: rows sit 4px apart, so the overview fits above the first activity entry; owners take two columns where the
+   sheet holds two 13rem columns, so their counts stand in the columns of the state and priority counts above. */
+.deck-overview-owners { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: var(--space-1) var(--space-4); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--glass-seam); }
+.deck-overview-owner { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
 .deck-overview-owner > span { overflow-wrap: anywhere; }
-.deck-overview-owner .card-owner-avatar { width: 24px; height: 24px; }
-.deck-overview-unassigned { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ground); color: var(--ink); font-size: 12px; font-weight: 500; }
+.deck-overview-owner .card-owner-avatar { width: 20px; height: 20px; }
+.deck-overview-unassigned { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ground); color: var(--ink); font-size: 12px; font-weight: 500; }
 .deck-overview-note { margin: 10px 0 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .deck-overview-tracks { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .deck-overview-tracks button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 0; border: 0; border-radius: var(--control-radius); background: none; color: var(--muted); font-size: var(--text-help-size); font-weight: 500; letter-spacing: .01em; text-align: left; }
@@ -71,7 +80,7 @@
 .deck-overview-files button span { overflow-wrap: anywhere; }
 @media (hover: hover) { .deck-overview-files button:hover:not(:disabled) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } }
 @media (max-width: 760px) {
-  .deck-overview { position: static; max-height: none; overflow: visible; margin-bottom: 12px; padding: 0 0 16px; }
+  .deck-overview { position: static; height: auto; max-height: none; overflow: visible; margin-bottom: 12px; padding: 0 0 16px; }
 }
 @media (pointer: coarse) {
   .deck-overview :is(button, summary) { min-height: var(--control-target-touch); min-width: var(--control-target-touch); }

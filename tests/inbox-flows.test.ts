@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -24,7 +24,7 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
   }
   async function key(key: string, code: number) {
     // 2026-11-10: native button activation needs Enter's text as well as keydown; React-only input handlers do not.
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code,
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: key === 'Space' ? ' ' : key, code: key, windowsVirtualKeyCode: code,
       text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined });
   }
 
@@ -69,14 +69,37 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     expect(await evaluate(`document.querySelector('.card-family-composer-deck select').value`)).toBe('deck:sound');
   });
 
+  it.each(['en', 'ru'])('explains each exceeded Sub Card limit while typing and preserves the corrected draft (%s)', async lang => {
+    await evaluate(`window.inboxTest.render('family', { lang: '${lang}' })`);
+    const field = '.card-family-composer-content textarea';
+    const feedback = `(() => { const field = document.querySelector('${field}'); return document.getElementById(field.getAttribute('aria-describedby')).textContent; })()`;
+    const label = lang === 'en' ? 'title' : 'название', body = lang === 'en' ? 'description' : 'описание';
+    await until(`Boolean(document.querySelector('${field}'))`);
+    await type(field, 'a'.repeat(1001) + '\nKeep these notes');
+    expect(await evaluate(feedback)).toContain(label);
+    expect((await evaluate(feedback)).replace(/[,\s]/gu, '')).toContain('1000');
+    expect(await evaluate(`document.querySelector('${field}').ariaInvalid`)).toBe('true');
+    await type(field, 'Title\n' + 'b'.repeat(200001));
+    expect(await evaluate(feedback)).toContain(body);
+    expect((await evaluate(feedback)).replace(/[,\s]/gu, '')).toContain('200000');
+    expect(await evaluate(`document.querySelector('.card-family-composer button[type="submit"]').disabled`)).toBe(true);
+    const title = 'a'.repeat(1000), markdown = 'b'.repeat(200000);
+    await type(field, title + '\n' + markdown);
+    expect(await evaluate(`document.querySelector('${field}').ariaInvalid`)).toBeNull();
+    await click('.card-family-composer button[type="submit"]');
+    expect(await evaluate('window.inboxTest.actions')).toMatchObject([{ title, markdown }]);
+  });
+
   it('marks the Inbox deck cover with a labelled tray and leaves other covers clean', async () => {
     await evaluate(`window.inboxTest.render('cover', { inbox: true })`);
     await until(`Boolean(document.querySelector('.catalog-cover-kind-badge.is-inbox'))`);
     expect(await evaluate(`document.querySelector('.catalog-cover-kind-badge.is-inbox').getAttribute('aria-label')`)).toBe('Inbox: cards with no deck chosen go here');
     expect(await evaluate(`document.querySelector('.catalog-cover-kind-badge.is-inbox').getAttribute('title')`)).toBe('Inbox: cards with no deck chosen go here');
+    expect(await evaluate(`document.querySelector('[data-deck-cover]').ariaLabel`)).toBe('Trips, Inbox');
     await evaluate(`window.inboxTest.render('cover', { inbox: false })`);
     await until(`!document.querySelector('.catalog-cover-kind-badge.is-inbox')`);
     expect(await evaluate(`document.querySelectorAll('.catalog-cover-kind-badge').length`)).toBe(1);
+    expect(await evaluate(`document.querySelector('[data-deck-cover]').ariaLabel`)).toBe('Trips');
   });
 
   it('disables the Inbox checkbox for an Asset deck and keeps it live for a Task deck', async () => {
@@ -103,6 +126,9 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     expect(await evaluate(`document.querySelector('.deck-settings-dialog').classList.contains('dialog-panel')`)).toBe(true);
     expect(await evaluate(`document.querySelector('.deck-settings-picker').classList.contains('glass-panel')`)).toBe(true);
     const measure = `(() => { const dialog = document.querySelector('.deck-settings-dialog').getBoundingClientRect(); const row = document.querySelector('.deck-settings-color').getBoundingClientRect(); return { left: dialog.left, right: dialog.right, rowHeight: row.height, scrollWidth: document.querySelector('.deck-settings-dialog').scrollWidth, clientWidth: document.querySelector('.deck-settings-dialog').clientWidth }; })()`;
+    // 2026-12-08: the dialog is measured at rest. A box read while the entrance still moves it comes out of
+    // floating-point quads, a few hundred-thousandths of a pixel off the height it has once placed.
+    await waitForLayout(evaluate, '.deck-settings-dialog');
     const before = await evaluate(measure);
     await click('.deck-settings-color-toggle input');
     const after = await evaluate(measure);
@@ -144,6 +170,7 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     const topBefore = await evaluate(spacesTop);
     await click('.deck-gallery-add');
     await until(`Boolean(document.querySelector('.space-form-popover'))`);
+    await waitForLayout(evaluate, '.space-form-popover');
     // A fixed dialog under the button: near the opener and out of the gallery flow, so the spaces list does not move.
     expect(await evaluate(`document.querySelector('.space-form-popover').getAttribute('role')`)).toBe('dialog');
     expect(await evaluate(`getComputedStyle(document.querySelector('.space-form-popover')).position`)).toBe('fixed');
@@ -153,10 +180,16 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     expect(await evaluate(spacesTop)).toBe(topBefore);
     await click('.space-preset-option input[value="custom"]');
     await type('.space-custom-fields input', 'Launch pad');
+    // 2026-12-07: the saved popover leaves through its closed state and keeps showing what was submitted while it does.
+    await evaluate(`(() => { const seen = window.spaceExit = []; new MutationObserver(() => {
+      const popover = document.querySelector('.space-form-popover[data-state="closed"]');
+      if (popover && !seen.length) seen.push(popover.getAnimations().map(animation => animation.animationName).join(), popover.querySelector('.space-custom-fields input')?.value);
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-state'] }); })()`);
     await click('.space-preset-form button[type="submit"]');
     await until(`window.inboxTest.actions.length === 1`);
     expect(await evaluate('window.inboxTest.actions[0]')).toMatchObject({ action: 'create-space', title: 'Launch pad', kind: 'custom' });
     await until(`!document.querySelector('.space-form-popover')`);
+    expect(await evaluate('window.spaceExit')).toEqual(['overlay-retreat', 'Launch pad']);
     await until(`Array.from(document.querySelectorAll('.catalog-space-heading h2 > button > span'), node => node.textContent).includes('Launch pad')`);
     await click('.deck-gallery-add');
     await until(`Boolean(document.querySelector('.space-form-popover'))`);
@@ -222,8 +255,10 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
   }
   async function openSpaceMenu(id: string) {
     if (await evaluate(`Boolean(document.querySelector('.deck-space-menu'))`)) await key('Escape', 27);
+    // 2026-12-07: the menu plays its exit before Radix unmounts it; the next menu opens after it.
+    await until(`!document.querySelector('.deck-space-menu')`);
     await callFunction(`id => { const button = document.getElementById('space-' + id).closest('.catalog-space').querySelector('.catalog-space-actions button'); button.focus(); button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0 })); }`, id);
-    await until(`Boolean(document.querySelector('.deck-space-menu'))`);
+    await until(`Boolean(document.querySelector('.deck-space-menu[data-state="open"]'))`);
   }
   async function moveSpace(id: string, direction: 'up' | 'down') {
     await openSpaceMenu(id);
@@ -233,6 +268,242 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     await openSpaceMenu(id);
     await click(`[aria-label="Configure space ${title}"]`);
   }
+
+  const deckSubmit = '.deck-settings-form button[type="submit"]';
+  const deckName = '.deck-settings-modal-name input';
+  async function selectValue(selector: string, value: string) {
+    await callFunction(`(s, value) => { const el = document.querySelector(s); el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }`, selector, value);
+  }
+
+  it('shows the actual next deck and sends a null neighbor only for an explicit move to the end', async () => {
+    const position = '.deck-move-settings label:last-child select';
+    for (const move of [false, true]) {
+      await renderSpaces({ decks: [{ id: 'a', title: 'First', kind: 'task' }, { id: 'b', title: 'Second', kind: 'task' }] });
+      await click('[data-card-id="a"] .catalog-cover-settings');
+      await until(`document.querySelector('${position}')?.value === 'b'`);
+      if (move) await selectValue(position, ''); else await type(deckName, 'New name');
+      await click(deckSubmit);
+      await until(`!document.querySelector('.deck-settings-dialog')`);
+      expect(await evaluate(`window.inboxTest.actions.filter(a => a.action === 'move-deck')`)).toEqual(move
+        ? [expect.objectContaining({ deckId: 'a', spaceId: 'space:one', beforeDeckId: null, manifestHash: 'manifest-hash-saved' })] : []);
+    }
+  });
+
+  it.each(['retry', 'finish'])('keeps the created deck after a cover failure and offers a cover-only %s', async answer => {
+    await renderSpaces({ response: 'upload-offline' });
+    await click('.catalog-add-deck'); await type(deckName, 'Night lighting');
+    const art = '.deck-art-option:nth-child(3)';
+    await click(art);
+    await until(`document.querySelector('${art}').ariaPressed === 'true' && !document.querySelector('${deckSubmit}').disabled`);
+    await click(deckSubmit);
+    await until(`document.querySelector('.deck-settings-modal-actions [role=alert]')?.textContent.includes('deck was created')`);
+    expect(await evaluate(`document.querySelector('${deckName}').matches(':disabled')`)).toBe(true);
+    expect(await evaluate(`document.querySelector('${deckSubmit}').textContent`)).toBe('Retry upload');
+    await evaluate(`window.inboxTest.gallery.response = 'success'`);
+    await click(answer === 'retry' ? deckSubmit : '.deck-settings-modal-actions button[type=button]');
+    await until(`!document.querySelector('.deck-settings-dialog')`);
+    const actions = await evaluate('window.inboxTest.actions');
+    expect(actions.map((a: { action: string }) => a.action)).toEqual(answer === 'retry' ? ['create-deck', 'upload-cover', 'upload-cover'] : ['create-deck', 'upload-cover']);
+    expect(actions.slice(1)).toEqual(actions.slice(1).map(() => expect.objectContaining({ deckId: actions[0].deckId, dataUrl: actions[1].dataUrl, manifestHash: 'manifest-hash-saved' })));
+    if (answer === 'finish') return;
+    await click(`[data-card-id="${actions[0].deckId}"] .catalog-cover-settings`);
+    await until(`document.querySelector('${art}').ariaPressed === 'true'`);
+    expect(await evaluate(`document.querySelector('.deck-settings-position-help').textContent`)).toContain('Saved cover: Buildings');
+    expect(await evaluate(`document.querySelectorAll('.deck-art-option[tabindex="0"]').length`)).toBe(1);
+    await evaluate(`document.querySelector('${art}').focus()`);
+    await key('ArrowRight', 39);
+    expect(await evaluate(`document.activeElement.title`)).toBe('Technologies');
+    expect(await evaluate(`document.querySelector('${art}').ariaPressed`)).toBe('true');
+    await key('Tab', 9);
+    expect(await evaluate(`!!document.activeElement.closest('.deck-art-library')`)).toBe(false);
+    await click('.deck-settings-nudge button:first-child');
+    expect(await evaluate(`document.querySelector('.deck-settings-preview').ariaValueNow`)).toBe('51');
+  });
+
+  it('discards a rejected GIF without discarding the deck name or submitting a cover', async () => {
+    await renderSpaces(); await click('.catalog-add-deck'); await type(deckName, 'Keep this name');
+    await click('#deck-cover-tab-upload');
+    await evaluate(`(() => { const el = document.querySelector('#deck-cover-file'); const data = new DataTransfer(); data.items.add(new File(['GIF89a'], 'map.gif', { type: 'image/gif' })); el.files = data.files; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await until(`document.querySelector('#deck-cover-file').ariaInvalid === 'true' && document.querySelector('${deckSubmit}').disabled`);
+    await click('#deck-cover-tab-icon');
+    expect(await evaluate(`document.querySelector('${deckName}').value`)).toBe('Keep this name');
+    await click(deckSubmit); await until(`!document.querySelector('.deck-settings-dialog')`);
+    expect(await evaluate('window.inboxTest.actions')).toEqual([expect.objectContaining({ action: 'create-deck', title: 'Keep this name', style: 'symbol' })]);
+  });
+
+  it.each(['space', 'deck', 'track'] as const)('protects the %s draft on close, keeps it on Escape and discards only on confirmation', async kind => {
+    await renderSpaces();
+    const fields = { space: '.space-custom-fields input', deck: deckName, track: '.catalog-create-form input' };
+    const closers = { space: '.space-form-popover header button', deck: '.deck-settings-modal-actions button[type=button]', track: '.catalog-create-form header button' };
+    const openers = { space: '.deck-gallery-add', deck: '.catalog-add-deck', track: '.catalog-track-picker button' };
+    const field = fields[kind], closer = closers[kind];
+    await click(openers[kind]);
+    if (kind === 'space') await click('input[value=custom]');
+    await type(field, 'Version B'); await click(closer);
+    await until(`document.activeElement.matches('.confirm-strip-keep')`);
+    await key('Escape', 27);
+    await until(`!document.querySelector('.confirm-strip') && document.querySelector('${field}')?.value === 'Version B'`);
+    await click(closer); await click('.confirm-strip-confirm');
+    await until(`!document.querySelector('${field}')`);
+    expect(await evaluate('window.inboxTest.actions')).toEqual([]);
+  });
+
+  it('gives the space presets and space/track fields 44 px touch targets', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await renderSpaces();
+      await click('.deck-gallery-add');
+      await click('input[value=custom]');
+      expect(await evaluate(`matchMedia('(pointer: coarse)').matches`)).toBe(true);
+      // 2026-11-18: measure the layout target, not subpixel drift from the opening animation.
+      const height = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).offsetHeight`);
+      for (const selector of ['.space-preset-option:has(input[value=custom])', '.space-custom-fields input', '.space-form-icon select']) {
+        expect(await height(selector)).toBeGreaterThanOrEqual(touchTargetPx);
+      }
+      await click('.space-form-popover header button');
+      await click('.space-form-popover .confirm-strip-confirm');
+      await until(`!document.querySelector('.space-form-popover')`);
+      await click('.catalog-track-picker button');
+      expect(await height('.catalog-create-form .catalog-field input')).toBeGreaterThanOrEqual(touchTargetPx);
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  });
+
+  it('explains an incompatible type in place without changing the saved radio option or moving keyboard focus', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await renderSpaces({ decks: [{ id: 'mixed', kind: 'mixed', title: 'Mixed' }], hero: true });
+    await click('[data-deck-cover="mixed"]'); await until(`document.activeElement.matches('.deck-open-toolbar .page-title')`);
+    await evaluate(`document.querySelector('.deck-type-trigger').focus()`); await key('Enter', 13);
+    const details = '.deck-type-menu [role=menuitem][aria-expanded]';
+    await until(`Boolean(document.querySelector('${details}'))`);
+    await evaluate(`document.querySelector('${details}').focus()`); await key('Enter', 13);
+    await until(`document.activeElement.matches('${details}[aria-expanded="true"]')`);
+    expect(await evaluate(`(() => { const el=document.activeElement, reason=document.getElementById(el.getAttribute('aria-controls')); const r=reason.getBoundingClientRect(), m=el.closest('[role=menu]').getBoundingClientRect(); return {disabled:el.ariaDisabled, visible:r.top>=m.top && r.bottom<=m.bottom, text:reason.textContent, checked:document.querySelector('.deck-type-option[aria-checked=true]').textContent}; })()`))
+      .toEqual({ disabled: null, visible: true, text: expect.stringContaining('Hero card'), checked: expect.stringContaining('Mixed') });
+    expect(await evaluate('window.inboxTest.actions')).toEqual([]);
+    await key('Escape', 27);
+  });
+
+  it('keeps Journey blockers and a later server refusal inside the delete confirmation', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const linked of [true, false]) {
+      await renderSpaces({ response: 'rejected', journeys: linked ? [{ id: 'j', title: 'Nightly build', deckId: 'deck:w1', steps: [] }] : [] });
+      await click('[data-deck-cover="deck:w1"]'); await until(`document.activeElement.matches('.deck-open-toolbar .page-title')`);
+      await click('.deck-actions-toggle'); await evaluate(`document.querySelector('.deck-delete-toggle').focus()`); await key('Enter', 13);
+      await until(`Boolean(document.querySelector('.deck-delete-menu'))`);
+      if (linked) expect(await evaluate(`document.querySelector('.deck-delete-menu').innerText`)).toContain('Nightly build');
+      else {
+        await click('.deck-delete-menu button.destructive');
+        await until(`document.querySelector('.deck-delete-menu [role=alert]')?.textContent === 'Deck deletion rejected by server'`);
+      }
+      expect(await evaluate(`Array.from(document.querySelectorAll('.deck-delete-menu button'), b => b.textContent)`)).toEqual(['Close']);
+      expect(await evaluate('window.inboxTest.actions.length')).toBe(linked ? 0 : 1);
+    }
+  });
+
+  it('routes S and Shift+C to the phone card, but not from a nested dialog or its family search field', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await renderSpaces({ decks: [{ id: 'assets', kind: 'asset', title: 'Assets' }], hero: true });
+    await click('[data-deck-cover="assets"]'); await until(`document.activeElement.matches('.deck-open-toolbar .page-title')`);
+    const opener = '[data-card-id="card:hero"] .deck-card-open';
+    await until(`Boolean(document.querySelector('${opener}'))`); await click(opener);
+    const rail = '.card-focus-mode [data-card-family]';
+    await until(`Boolean(document.querySelector('${rail}'))`);
+    async function familyKey(shift = false) {
+      const character = shift ? 'C' : 's';
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: character, code: 'Key' + character.toUpperCase(),
+        windowsVirtualKeyCode: shift ? 67 : 83, modifiers: shift ? 8 : 0, text: type === 'keyDown' ? character : undefined });
+    }
+    await click('.card-focus-mode .deck-picker-pill');
+    await until(`Boolean(document.querySelector('.deck-picker-popover[role=dialog] [role=tab]'))`);
+    await evaluate(`document.querySelector('.deck-picker-popover [role=tab]').focus()`);
+    await familyKey(); await familyKey(true);
+    expect(await evaluate(`document.querySelector('${rail}').ariaPressed`)).toBe('false');
+    await key('Escape', 27); await until(`!document.querySelector('.deck-picker-popover')`);
+    await evaluate(`document.querySelector('${rail}').focus()`); await familyKey();
+    await until(`document.querySelector('${rail}').ariaPressed === 'true' && Boolean(document.querySelector('.card-family-heading-title button'))`);
+    await click('.card-family-heading-title button'); await until(`document.activeElement.matches('.card-family-search input')`);
+    await familyKey(); await familyKey(true);
+    expect(await evaluate(`document.activeElement.value`)).toBe('sC');
+    expect(await evaluate(`!!document.querySelector('.card-family-composer')`)).toBe(false);
+    await evaluate(`document.querySelector('${rail}').focus()`); await familyKey();
+    await until(`document.querySelector('${rail}').ariaPressed === 'false'`); await familyKey(true);
+    await until(`Boolean(document.querySelector('.card-family-composer textarea')?.getClientRects().length)`);
+    expect(await evaluate('window.inboxTest.actions')).toEqual([]);
+  });
+
+  it('clears a deck query by keyboard and accepts the next character from either reset', async () => {
+    await renderSpaces();
+    const search = '.deck-gallery-search input';
+    for (const button of ['.deck-gallery-search button', '.ui-empty-filtered button']) {
+      await type(search, 'zzzz');
+      await until(`document.querySelector('.ui-empty-filtered')?.textContent.includes('Found 0 of 3 decks')`);
+      expect(await evaluate(`document.querySelectorAll('.deck-gallery-search [role=status], .deck-gallery-search-status').length`)).toBe(0);
+      await callFunction(`s => document.querySelector(s).focus()`, button);
+      await key('Enter', 13);
+      await until(`document.activeElement.matches('${search}') && !document.querySelector('.ui-empty-filtered')`);
+      await send('Input.insertText', { text: 'W' });
+      await until(`document.querySelector('${search}').value === 'W' && document.querySelectorAll('[data-deck-cover]').length === 1`);
+    }
+  });
+
+  it('scrolls from a cover with a finger, exposes its full name and counts, and opens from the count row', async () => {
+    const title = 'Проверка готовности окружения к показу — порт';
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const point = (selector: string) => callFunction(`s => { const a=document.querySelector(s); a.scrollIntoView({block:'center', behavior:'instant'}); const r=a.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; }`, selector);
+    const touch = (type: string, p?: { x: number; y: number }) => send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+    const tap = async (selector: string) => { await touch('touchStart', await point(selector)); await touch('touchEnd'); };
+    try {
+      await renderSpaces({ lang: 'ru' });
+      const { x, y } = await point('[data-deck-cover="deck:w1"]');
+      const scroll = `document.querySelector('.workspace-main').scrollTop`;
+      const start = await evaluate(scroll);
+      await touch('touchStart', { x, y });
+      for (let dy = 12; dy <= 96; dy += 12) await touch('touchMove', { x, y: y - dy });
+      await touch('touchEnd');
+      await until(`${scroll} > ${start}`);
+      expect(await evaluate(`!document.querySelector('.cover-drag-overlay, .is-deck-open') && window.inboxTest.actions.length === 0`)).toBe(true);
+      // 2026-11-29: the release leaves the page coasting, and a touch that lands on a coasting page only stops it — the
+      // browser sends no click. The tap below waits until the position has held still.
+      await until(`(() => { const top = ${scroll}; if (window.coastTop !== top) { window.coastTop = top; window.coastAt = performance.now(); } return performance.now() - window.coastAt > 150; })()`);
+
+      await renderSpaces({ writable: false, lang: 'ru', decks: [{ id: 'port', title, kind: 'task' }] });
+      const cover = '[data-deck-cover="port"]';
+      expect(await evaluate(`document.querySelector('${cover}').ariaLabel`)).toBe(title);
+      expect(await evaluate(`document.querySelector('${cover}').getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent).join(' ')`))
+        .toContain('Открытые задачи и обычные карточки: 0; принятые задачи: 0');
+      await tap(`${cover} .catalog-cover-counts`);
+      await until(`Boolean(document.querySelector('.is-deck-open'))`);
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  });
+
+  it('announces the deck, space and real position in Russian through lift, cancel and drop', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await renderSpaces({ lang: 'ru', decks: [{ id: 'port', title: 'Порт', kind: 'task' }, { id: 'town', title: 'Город', kind: 'task' }] });
+    const cover = '[data-deck-cover="port"]';
+    const live = `Array.from(document.querySelectorAll('[aria-live="assertive"]'), e => e.textContent).filter(Boolean)`;
+    expect(await evaluate(`document.querySelector('${cover}').getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent).join(' ')`)).toContain('выберите место стрелками');
+    for (const action of ['Escape', 'Space']) {
+      await evaluate(`document.querySelector('${cover}').focus()`);
+      await key('Space', 32);
+      await until(`${live}.some(s => s.includes('подняли колоду «Порт»') && s.includes('«Work», место 1 из 2'))`);
+      await waitForLayout(evaluate, '.cover-drag-overlay');
+      await key('ArrowRight', 39);
+      await expect.poll(() => evaluate(live)).toEqual(['Новое место для колоды «Порт»: «Work», место 2 из 2. После «Город».']);
+      await key(action, action === 'Escape' ? 27 : 32);
+      const expected = action === 'Escape' ? 'Колода «Порт» остаётся на месте: «Work», место 1 из 2' : 'Вы поставили колоду «Порт»: «Work», место 2 из 2';
+      await until(`${live}.some(s => s.includes('${expected}'))`);
+      expect(await evaluate('window.inboxTest.actions.length')).toBe(action === 'Escape' ? 0 : 1);
+      await until(`document.activeElement.matches('${cover}') && !document.activeElement.disabled`);
+    }
+  });
 
   it('moves spaces with the header arrows, disables the ends, and preserves collapse state', async () => {
     // 2026-11-10: a space without decks never collapses, so the collapsed space here holds a deck.
@@ -288,7 +559,7 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
   it('localizes the space menu and keeps it disabled in read-only mode', async () => {
     await renderSpaces({ lang: 'ru' });
     await openSpaceMenu('qa');
-    expect(await evaluate(`Boolean(document.querySelector('[aria-label="Переместить space выше"]') && document.querySelector('[aria-label="Переместить space ниже"]'))`)).toBe(true);
+    expect(await evaluate(`Boolean(document.querySelector('[aria-label="Переместить пространство выше"]') && document.querySelector('[aria-label="Переместить пространство ниже"]'))`)).toBe(true);
     await renderSpaces({ writable: false });
     expect(await evaluate(`document.querySelectorAll('.catalog-space-actions button').length`)).toBe(3);
     expect(await evaluate(`Array.from(document.querySelectorAll('.catalog-space-actions button'), button => ({ disabled: button.disabled, description: button.getAttribute('aria-description') }))`))
@@ -307,7 +578,7 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
       await openSpaceMenu(String(id));
       expect(await evaluate(`document.querySelector('[aria-label="Delete space"]').hasAttribute('data-disabled')`)).toBe(disabled);
     }
-    const reason = "Move or delete this space's decks first";
+    const reason = "Move or delete this space’s decks first";
     expect(await evaluate(`({ title: document.querySelector('[aria-label="Delete space"]').title, description: document.querySelector('[aria-label="Delete space"]').getAttribute('aria-description') })`))
       .toEqual({ title: reason, description: reason });
     expect(await evaluate(`document.querySelector('[aria-label="Delete space"]').previousElementSibling.getAttribute('aria-label')`)).toBe('Move space down');
@@ -386,12 +657,12 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
   it('drops stale Space choices from an open New Deck form, including the final removed Space', async () => {
     await renderSpaces({ decks: [] });
     await callFunction(`() => document.getElementById('space-qa').querySelector('.catalog-add-deck').click()`);
-    await until(`document.querySelector('.deck-settings-more select')?.value === 'qa'`);
+    await until(`document.querySelector('.deck-settings-fields select')?.value === 'qa'`);
     await type('.deck-settings-modal-name input', 'Draft deck');
     await evaluate(`window.inboxTest.gallery.catalog.spaces = window.inboxTest.gallery.catalog.spaces.filter(space => space.id !== 'qa'); window.inboxTest.refreshCatalog()`);
-    await until(`document.querySelector('.deck-settings-more select')?.value === 'space:one'`);
+    await until(`document.querySelector('.deck-settings-fields select')?.value === 'space:one'`);
     await evaluate(`window.inboxTest.gallery.catalog.spaces = []; window.inboxTest.refreshCatalog()`);
-    await until(`document.querySelector('.deck-settings-more select')?.options.length === 0 && document.querySelector('.deck-settings-form button[type="submit"]').disabled`);
+    await until(`document.querySelector('.deck-settings-fields select')?.options.length === 0 && document.querySelector('.deck-settings-form button[type="submit"]').disabled`);
     expect(await evaluate(`document.querySelector('.deck-settings-modal-name input').value`)).toBe('Draft deck');
     expect(await evaluate('window.inboxTest.actions')).toEqual([]);
   });
@@ -517,12 +788,26 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     expect(await evaluate(`window.inboxTest.actions.map(action => action.cardId)`)).toEqual([cardId]);
   });
 
+  it('resets the saved screen when the dialog closes after a capture', async () => {
+    await openCapture();
+    await submitCapture();
+    await until(`Boolean(document.querySelector('.quick-capture-saved'))`);
+    // «Open» both opens the card and closes the dialog; the next open must show a fresh form, not the stale saved card.
+    await click('.quick-capture-footer button:last-child');
+    await until(`!document.querySelector('.quick-capture-panel')`);
+    expect(await evaluate('window.inboxTest.opened.length')).toBe(1);
+    await click('.quick-capture-trigger');
+    await until(`Boolean(document.querySelector('.quick-capture-input'))`);
+    expect(await evaluate(`Boolean(document.querySelector('.quick-capture-saved'))`)).toBe(false);
+    expect(await evaluate(`document.activeElement === document.querySelector('.quick-capture-input')`)).toBe(true);
+  });
+
   it.each(['rejected', 'lost-unsaved'])('retains an unsuccessful %s capture and reuses its ID after an explicit check', async response => {
     await openCapture({ response });
     await submitCapture();
     await until(`Boolean(document.querySelector('.quick-capture-warning button'))`);
     const cardId = await evaluate(`window.inboxTest.actions[0].cardId`);
-    expect(await evaluate(`document.querySelector('.quick-capture-error').textContent`)).toContain(response === 'rejected' ? 'Capture rejected by server' : 'Deckmate is not responding');
+    expect(await evaluate(`document.querySelector('.quick-capture-error')`)).toBeNull();
     expect(await evaluate(`Boolean(document.querySelector('.quick-capture-saved'))`)).toBe(false);
     await key('Enter', 13);
     await until(`!document.querySelector('.quick-capture-warning button') && !document.querySelector('.quick-capture-input').disabled`);
@@ -535,6 +820,25 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     await until(`Boolean(document.querySelector('.quick-capture-saved'))`);
     expect(await evaluate(`window.inboxTest.actions.map(action => action.cardId)`)).toEqual([cardId, cardId]);
     expect(await evaluate(`window.inboxTest.created.length`)).toBe(1);
+  });
+
+  it('preserves the draft and validates each field without truncation', async () => {
+    await openCapture();
+    await key('Enter', 13);
+    expect(await evaluate(`document.querySelector('.quick-capture-input').getAttribute('aria-invalid')`)).toBe('true');
+    await type('.quick-capture-text', 'Details');
+    expect(await evaluate(`Boolean(document.querySelector('#quick-capture-title-error'))`)).toBe(true);
+    await type('.quick-capture-input', 'x'.repeat(1001));
+    expect(await evaluate(`document.querySelector('.quick-capture-input').value.length`)).toBe(1001);
+    expect(await evaluate(`document.querySelector('.quick-capture-footer button').disabled`)).toBe(true);
+    await key('Escape', 27);
+    await click('.quick-capture-trigger');
+    await until(`Boolean(document.querySelector('.quick-capture-input'))`);
+    expect(await evaluate(`document.querySelector('.quick-capture-input').value.length`)).toBe(1001);
+    expect(await evaluate(`document.querySelector('.quick-capture-text').value`)).toBe('Details');
+    await type('.quick-capture-input', 'A valid title');
+    expect(await evaluate(`document.querySelector('.quick-capture-footer button').disabled`)).toBe(false);
+    expect(await evaluate(`document.querySelector('.quick-capture-hint').textContent`)).toContain('in title or');
   });
 
   it('captures into the configured Inbox ID, not another deck named Inbox, after a rename', async () => {

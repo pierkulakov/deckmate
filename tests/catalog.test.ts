@@ -176,6 +176,26 @@ it('reads without a manifest and creates a catalog without editing existing docu
   expect(await readFile(filename, 'utf8')).toContain('# Workspace');
 });
 
+it('grows an empty flow sequence of a block map into a block list and keeps every other byte', async () => {
+  const { root, filename } = await fixture();
+  const original = '\uFEFF---\r\n# Workspace\r\nschema: 1\r\nspaces:\r\n  - id: work\r\n    title: Work\r\ndecks: []\r\ntracks: [] # none yet\r\nmembership: []\r\n---\r\nBody.\r\n';
+  await writeFile(filename, original);
+  const deck = { spaceId: 'work', kind: 'task' as const, icon: 'star', color: '#112233', description: '' };
+  await editProjectCatalog(root, { action: 'create-deck', deckId: '11111111-1111-4111-8111-111111111111', title: 'First', ...deck, manifestHash: (await readProjectCatalog(root)).manifestHash });
+  await editProjectCatalog(root, { action: 'create-deck', deckId: '22222222-2222-4222-8222-222222222222', title: 'Second', ...deck, manifestHash: (await readProjectCatalog(root)).manifestHash });
+  const after = await readFile(filename, 'utf8');
+  const decks = after.slice(after.indexOf('decks:'), after.indexOf('tracks:'));
+  expect(after.slice(0, after.indexOf('decks:'))).toBe(original.slice(0, original.indexOf('decks:')));
+  expect(after.slice(after.indexOf('tracks:'))).toBe(original.slice(original.indexOf('tracks:')));
+  expect(decks).toMatch(/^decks:\r\n {2}- id: 11111111-1111-4111-8111-111111111111\r\n {4}[a-z]/u);
+  expect(decks).toContain('\r\n  - id: 22222222-2222-4222-8222-222222222222\r\n');
+  expect(decks).not.toContain('{');
+  expect((await readProjectCatalog(root)).decks.map(item => item.id)).toEqual(['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']);
+  // A collection inside a flow parent stays flow, and so does an empty sequence that carries a comment on its line.
+  await editProjectCatalog(root, { action: 'create-track', title: 'Release', description: '', manifestHash: (await readProjectCatalog(root)).manifestHash });
+  expect(await readFile(filename, 'utf8')).toMatch(/\r\ntracks: \[ ?\{[^\r\n]*title: Release[^\r\n]*\} ?\] # none yet\r\n/u);
+});
+
 const coverPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhVEAAAAASUVORK5CYII=', 'base64');
 const coverDataUrl = `data:image/png;base64,${coverPng.toString('base64')}`;
 

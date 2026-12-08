@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { EmptyState } from '../../client/components/EmptyState.tsx';
 import { LoadingState } from '../../client/components/LoadingState.tsx';
 import { ErrorState } from '../../client/components/ErrorState.tsx';
@@ -109,7 +110,10 @@ function render(screen: string) {
   }
   else if (screen === 'search') content = <GlobalSearch snapshot={snapshot} refreshKey={0} onOpenCard={() => {}} onOpenDeck={() => {}} />;
   else if (screen === 'notifications') content = <Notifications snapshot={state.notificationAccess ?? snapshot} refreshKey={0} onOpenCard={() => {}} />;
-  else if (screen === 'status-offline') content = <ServerStatus connection="offline" snapshot={snapshot} updatedAt={0} />;
+  // 2026-11-26: the offline chip is tested at phone width, where the app shows it in the header's own status row;
+  // only there and in the menu does the chip keep its label below 1180 px.
+  else if (screen === 'status-offline') content = <div className="phone-server-status"><ServerStatus connection="offline" snapshot={snapshot} updatedAt={0} /></div>;
+  else if (screen === 'status-reconnecting') content = <ServerStatus connection="reconnecting" snapshot={snapshot} updatedAt={0} />;
   else if (screen === 'attachments') content = <AttachmentsPanel card={card} catalog={catalog} writable onEdit={async () => true} />;
   else if (screen === 'tags') content = <DeckTagsPanel cards={[card]} pick={emptyTagPick} active onPick={() => {}} />;
   else if (screen === 'tags-empty') content = <DeckTagsPanel cards={[]} pick={emptyTagPick} active onPick={() => {}} />;
@@ -123,7 +127,7 @@ function render(screen: string) {
   else if (screen === 'members-readonly-empty') content = <MembersEditor snapshot={{ ...snapshot, writable: false }} refreshKey={0} open onOpenChange={() => {}} />;
   else if (screen === 'composer') content = <ComposerProbe />;
   else content = <Components />;
-  root.render(<main key={++instance} style={{ padding: 16, maxWidth: 800, marginInline: 'auto' }}>{content}</main>);
+  flushSync(() => root.render(<main key={++instance} style={{ padding: 16, maxWidth: 800, marginInline: 'auto' }}>{content}</main>));
 }
 function input(selector: string, value: string) {
   const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;

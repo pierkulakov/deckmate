@@ -70,6 +70,13 @@ The profile at `tasks/deckmate-project.md` defines the genre, game concept, plat
 Research assignments receive the profile and genre paths, and the calling model uses the same profile for synthesis. The calling session suggests writing a missing profile (the router does so before `analyze` and `audit`); the runner does not create it and passes empty values. Empty `{profile}` or `{genre}` values mean that the corresponding file is absent and must not be invented.
 `run --lens <path>` selects a lens independently of the domain or deck name. `--out <folder>` sets the output folder and allows the project to remain read-only.
 Both flags can be combined with `--dry`.
+
+## Git worktrees
+
+By default, the board lives in the main checkout while an agent edits code in another Git worktree. Pass `--data <absolute-main-checkout>` to every `deckmate project` command and `--project <absolute-main-checkout>` to `deckmate agents run`; do not commit the worktree's `cards/` or `tasks/` copies. Alternatively, record that the board travels with the branch and merge it with the code. See [Team through git](../skills/deckmate/references/git.md#agents-in-git-worktrees) for both policies and merge rules.
+
+The writable `deckmate/sandbox` copy selected by `DECKMATE_WRITE` is an application sandbox, not the agent's working worktree.
+
 ## Secrets and limits
 Never put API keys, tokens, or passwords in YAML or notes: launchers read their own `.env.local`.
 Validation prints launch arguments and trusted shell commands, so secrets in `run`, `command` or `tools` become visible in the terminal and report.

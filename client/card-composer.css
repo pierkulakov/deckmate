@@ -41,14 +41,14 @@
 .card-composer-settings .catalog-field { margin: 0; font-size: 12px; }
 .card-composer-settings .catalog-field > small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; }
 .card-composer-settings .catalog-field select, .card-composer-settings .catalog-field input { min-height: 34px; font-size: 12px; }
-.card-composer-kind-context { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.card-composer-kind-context { margin: 0; padding-inline: var(--space-2); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .card-composer-settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .card-composer-tracks { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 0; padding: 0; border: 0; }
 .card-composer-tracks legend { width: 100%; margin-bottom: var(--space-1); color: var(--muted); font-size: 12px; line-height: 16px; }
 .card-composer-tracks label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: 12px; line-height: 16px; }
 .card-composer-field-error { margin: 0; color: var(--danger); font-size: 12px; line-height: 16px; }
 @keyframes composer-panel-enter { from { opacity: .4; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
-@media (max-width: 640px) { .card-composer-context > h2 { display: none; } }
+.card-composer-settings-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-4); }
 @media (pointer: coarse) {
   .card-composer-again > .deck-panel-switch-row > label, .card-composer-tracks label,
   .card-composer-settings .catalog-field :is(select, input) { min-height: var(--control-target-touch); }

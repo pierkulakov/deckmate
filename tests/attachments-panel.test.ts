@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -70,14 +71,29 @@ describe.skipIf(!browserPath)('attachment row actions (browser)', () => {
     await render({ writable: false });
     await evaluate(`document.querySelector('.attachments-row-actions button[title="View Silhouette [v2].png"]').click()`);
     await until(`Boolean(document.querySelector('.attachment-viewer'))`);
+    expect(await evaluate(`document.querySelector('.attachment-viewer-pan img').alt`)).toContain('no image description');
     expect(await evaluate('window.attachmentsTest.state.actions')).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  it('allows the first upload once the empty revision is confirmed and shows validation at the picker', async () => {
+    await evaluate(`window.attachmentsTest.render({ empty: true })`);
+    await until(`!document.querySelector('.attachments-browse').disabled`);
+    await evaluate(`(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' }));
+      dt.items.add(new File(['pdf'], 'Ferry.pdf', { type: 'application/pdf' }));
+      document.querySelector('.attachments-panel').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    })()`);
+    await until(`window.attachmentsTest.state.actions.length === 1`);
+    expect(await evaluate(`document.querySelector('.attachments-drop [role=alert]').textContent`)).toContain('notes.txt');
+    expect(await evaluate(`window.attachmentsTest.state.actions[0]`)).toMatchObject({ action: 'upload-attachment', attachmentsHash: '', fileName: 'Ferry.pdf' });
   });
 
   it('recentres a panned image slot when zoom returns to 100%', async () => {
     await render({ writable: false });
     await evaluate(`document.querySelector('.attachments-row-actions button[title="View Silhouette [v2].png"]').click()`);
-    await until(`Boolean(document.querySelector('.attachment-viewer'))`);
+    await until(`document.querySelector('.attachment-viewer-pan img')?.naturalWidth === 2000`);
     await evaluate(`document.querySelector('.attachment-viewer [aria-label="Zoom in"]').click()`);
     await until(`document.querySelector('.attachment-viewer-zoom').textContent === '125%'`);
     const point = await evaluate(`(() => { const r=document.querySelector('.attachment-viewer-pan').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
@@ -109,9 +125,64 @@ describe.skipIf(!browserPath)('attachment row actions (browser)', () => {
     await evaluate(`window.attachmentsTest.render({ malformed: true, lang: 'ru' })`);
     await until(`Boolean(document.querySelector('.attachments-message.is-error:not([hidden]) button'))`);
     expect(await evaluate(`document.querySelectorAll('.attachments-row').length`)).toBe(0);
+    expect(await evaluate(`(() => {
+      const input = document.querySelector('input[type=file]');
+      const dt = new DataTransfer();
+      dt.items.add(new File(['file'], 'Ferry.pdf', { type: 'application/pdf' }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.attachments-panel').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+      document.body.dispatchEvent(paste);
+      return [input.disabled, document.querySelector('.attachments-browse').disabled, paste.defaultPrevented];
+    })()`)).toEqual([true, true, false]);
     await evaluate(`window.attachmentsTest.state.malformed = false; document.querySelector('.attachments-message.is-error button').click()`);
     await until(`document.querySelectorAll('.attachments-row').length === 3`);
     expect(await evaluate(`document.querySelector('.attachments-message.is-error').hidden`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.attachments-browse').disabled`)).toBe(false);
+    expect(await evaluate('window.attachmentsTest.state.actions')).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps the full name visible at 375px and names the copy before deletion', async () => {
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await render({ lang: 'ru', longName: true });
+    const file = `.attachments-row:has(.attachments-file > span)`;
+    const remove = `document.querySelectorAll(${JSON.stringify(file)})[1].querySelector('.attachments-remove')`;
+    await evaluate(`${remove}.focus(); ${remove}.click()`);
+    await until(`document.activeElement.textContent === 'Отмена'`);
+    expect(await evaluate(`document.querySelector('.attachments-confirm-body strong').textContent`)).toMatch(/версия 02\.pdf$/u);
+    expect(await evaluate(`document.querySelector('.attachments-confirm-body strong').scrollWidth <= document.querySelector('.attachments-confirm-body strong').clientWidth`)).toBe(true);
+    expect(await evaluate(`matchMedia('(pointer: coarse)').matches && [...document.querySelectorAll('.attachments-confirm-actions button')].every(button => button.offsetHeight >= ${touchTargetPx})`)).toBe(true);
+    expect(await evaluate('window.attachmentsTest.state.actions')).toEqual([]);
+    await session.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(`document.activeElement === ${remove}`);
+    await evaluate(`${remove}.click()`);
+    await until(`Boolean(document.querySelector('.attachments-confirm .destructive'))`);
+    await evaluate(`document.querySelector('.attachments-confirm .destructive').click()`);
+    await until(`window.attachmentsTest.state.actions.length === 1`);
+    expect(await evaluate(`window.attachmentsTest.state.actions[0].action`)).toBe('remove-attachment');
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+
+  it('uses authored Markdown alt and pans with Shift without changing images', async () => {
+    await render({ linkedImage: true, pair: true });
+    await evaluate(`document.querySelector('.attachments-preview').click()`);
+    await until(`document.querySelector('.attachment-viewer-pan img')?.naturalWidth === 2000`);
+    expect(await evaluate(`document.querySelector('.attachment-viewer-pan img').alt`)).toBe('Ferry silhouette with two raised sails');
+    await evaluate(`const zoom = document.querySelector('.attachment-viewer [aria-label="Zoom in"]'); zoom.focus(); zoom.click(); zoom.click();`);
+    await until(`document.querySelector('.attachment-viewer-zoom').textContent === '156%'`);
+    const matrix = `new DOMMatrix(getComputedStyle(document.querySelector('.attachment-viewer-pan img')).transform)`;
+    await evaluate(`for (let i=0;i<20;i++) document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}))`);
+    await until(`${matrix}.m41 < 0`);
+    const limit = await evaluate(`${matrix}.m41`);
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}))`);
+    expect(await evaluate(`${matrix}.m41`)).toBe(limit);
+    expect(Math.abs(limit)).toBeLessThan(375);
+    expect(await evaluate(`document.querySelector('.attachment-viewer-name h2').textContent`)).toBe('Silhouette [v2].png');
+    await session.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await until(`document.querySelector('.attachment-viewer-name h2').textContent === 'Missing.png' && document.querySelector('.attachment-viewer-zoom').textContent === '100%'`);
     expect(errors).toEqual([]);
   });
 

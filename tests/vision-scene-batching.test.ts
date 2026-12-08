@@ -65,3 +65,30 @@ it('flushes once after the debounce and discards a pending draft when another sc
   deferred.flush();
   expect(serialize).toHaveBeenCalledTimes(1);
 });
+
+it('locks on the first edit, skips intermediate drag revisions, and can save before pointer release', () => {
+  vi.useFakeTimers();
+  const serialize = vi.fn(), batch = deferredVisionScene(serialize), input = scene();
+  batch.reset(input);
+  const move = (version: number) => ({ ...input, appState: { selectedElementsAreBeingDragged: true }, elements: [{ ...input.elements[0], version }] });
+  expect(batch.update(move(2))).toBe(true);
+  for (const version of [3, 4, 5]) { expect(batch.update(move(version))).toBe(false); vi.advanceTimersByTime(80); }
+  expect(serialize).not.toHaveBeenCalled();
+  batch.flush();
+  expect(serialize).toHaveBeenCalledExactlyOnceWith(move(5));
+  expect(batch.signature).toBe(visionSceneSignature(move(5)));
+});
+
+it('writes the released gesture even if hover events keep updating the viewport', () => {
+  vi.useFakeTimers();
+  const serialize = vi.fn(), batch = deferredVisionScene(serialize), input = scene();
+  batch.reset(input);
+  const elements = [{ ...input.elements[0], version: 2 }];
+  batch.update({ ...input, elements, appState: { selectedElementsAreBeingDragged: true } });
+  batch.update({ ...input, elements, appState: {} });
+  vi.advanceTimersByTime(16);
+  const hover = { ...input, elements, appState: { cursorX: 75 } };
+  batch.update(hover);
+  vi.advanceTimersByTime(16);
+  expect(serialize).toHaveBeenCalledExactlyOnceWith(hover);
+});

@@ -1,10 +1,5 @@
-.catalog-card-group + .catalog-card-group { margin-top: 28px; }
-.catalog-card-group-heading { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 13px; color: var(--muted); font-size: 12px; font-weight: 500; }
-.catalog-card-group-heading > label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
+/* 2026-11-28: Cards and Table set their own heading rhythm; a fallback margin here would depend on chunk order. */
+.catalog-card-group-heading { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--muted); font-weight: 500; }
 .catalog-card-group-heading input { margin: 0; flex-shrink: 0; }
 .catalog-card-group-heading input:disabled { cursor: default; }
-.catalog-card-group-heading > label > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.catalog-card-group-heading .catalog-group-count { margin-left: 0; font-variant-numeric: tabular-nums; }
-.catalog-table-group .catalog-card-group-heading { margin-bottom: 0; }
-/* 2026-11-10: groups remain lightweight rows, with the same numeral treatment as the home's section counts. */
-.catalog-card-group-heading .catalog-group-count.page-number { flex-shrink: 0; color: var(--muted); font: 500 11px/16px 'Geist Mono', monospace; }
+.catalog-card-group-heading .catalog-group-count { flex-shrink: 0; margin-left: 0; }

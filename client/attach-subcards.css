@@ -1,5 +1,7 @@
 .attach-subcards-overlay { position: fixed; inset: 0; z-index: var(--z-attach-overlay); background: var(--scrim); animation: backdrop-fade var(--motion-spring-firm) ease-out; }
 .attach-subcards-dialog { position: fixed; z-index: var(--z-attach-dialog); inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(660px, calc(100vw - 32px)); max-height: min(860px, calc(100dvh - 32px)); display: flex; flex-direction: column; overflow: hidden; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--glass-radius); box-shadow: var(--shadow); outline: none; font-family: inherit; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.attach-subcards-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit) var(--ease-exit); }
+.attach-subcards-dialog[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 .attach-subcards-header { display: flex; align-items: flex-start; gap: 13px; padding: 21px 22px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .attach-subcards-icon { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 42px; border: 1px solid color-mix(in srgb, var(--champagne) 38%, var(--line)); border-radius: var(--glass-radius); background: var(--surface); color: var(--accent); }
 .attach-subcards-header > div { flex: 1; min-width: 0; }
@@ -9,14 +11,14 @@
 .attach-subcards-header > .ui-button { flex-shrink: 0; }
 .attach-subcards-form { display: flex; flex-direction: column; min-height: 0; }
 .attach-subcards-filters { border: 0; margin: 0; padding: 16px 22px 12px; min-width: 0; }
-.attach-subcards-search { display: flex; align-items: center; gap: 9px; padding: 0 12px; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); color: var(--muted); background: var(--control-field); }
+.attach-subcards-search { display: flex; align-items: center; gap: 9px; padding: 0 12px; color: var(--muted); }
 .attach-subcards-search:focus-within { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
 .attach-subcards-search svg { flex-shrink: 0; }
 .attach-subcards-search input { flex: 1; min-width: 0; padding: 11px 0; border: 0; outline: none; color: var(--ink); background: transparent; font: inherit; font-size: 13px; }
 .attach-subcards-search input::placeholder { color: var(--muted); opacity: .85; }
 .attach-subcards-filters > div { display: flex; align-items: center; gap: 18px; margin-top: 10px; }
 .attach-subcards-deck { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; color: var(--muted); }
-.attach-subcards-deck select { min-width: 0; flex: 1; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); padding: 7px 9px; background: var(--control-field); color: var(--ink); font: inherit; font-size: 12px; }
+.attach-subcards-deck select { min-width: 0; flex: 1; padding: 7px 9px; color: var(--ink); font: inherit; font-size: 12px; }
 .attach-subcards-without, .attach-subcards-selection > label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }
 .attach-subcards-dialog input:disabled { cursor: default; }
 .attach-subcards-selection { display: flex; align-items: center; gap: 12px; padding: 9px 22px; border-block: 1px solid var(--line); background: var(--ground, var(--canvas)); color: var(--muted); flex-wrap: wrap; }
@@ -24,11 +26,12 @@
 .attach-subcards-selection > label span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .attach-subcards-selection > span { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
 .attach-subcards-selection > .ui-button { font-size: 12px; }
+.attach-subcards-selection > p { flex-basis: 100%; margin: 0; font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 .attach-subcards-scroll { min-height: 120px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 12px 16px; }
 .attach-subcards-list { display: grid; gap: 6px; }
-.attach-subcards-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--canvas); cursor: pointer; transition: border-color var(--motion-feedback), background-color var(--motion-feedback); }
+.attach-subcards-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--canvas); cursor: pointer; --control-hover-duration: 0ms; transition: border-color var(--control-hover-duration) var(--ease-out), background-color var(--control-hover-duration) var(--ease-out); }
 .attach-subcards-row > input { margin-top: 3px !important; }
-.attach-subcards-row:hover:not(.is-unavailable) { border-color: var(--button-line); background: var(--hover); }
+.attach-subcards-row:hover:not(.is-unavailable) { --control-hover-duration: var(--motion-feedback); border-color: var(--button-line); background: var(--hover); }
 .attach-subcards-row.is-selected { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
 .attach-subcards-row.is-selected:hover:not(.is-unavailable) { border-color: var(--mark); background: var(--mark-tint-strong); color: var(--mark); }
 /* 2026-11-10: the row rings only for keyboard focus on its checkbox; a click selects it, which its mark already shows. */
@@ -70,6 +73,13 @@
 .attach-subcards-actions > span { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; color: var(--muted); }
 .attach-subcards-actions > span strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
 .attach-subcards-actions > span svg, .attach-subcards-actions > .ui-button { flex-shrink: 0; }
+/* 2026-11-18: the labels, not the small checkbox glyphs, provide the full touch targets for the filters and consent. */
+@media (pointer: coarse) {
+  .attach-subcards-search input, .attach-subcards-deck select, .attach-subcards-without,
+  .attach-subcards-selection > label, .attach-subcards-reparent > label { min-height: var(--control-target-touch); }
+  .attach-subcards-without, .attach-subcards-selection > label { white-space: normal; }
+  .attach-subcards-reparent > label { align-items: center; }
+}
 @media (max-width: 600px) {
   .attach-subcards-dialog { inset: 8px; transform: none; width: auto; max-height: calc(100dvh - 16px); }
   .attach-subcards-header { padding: 16px; gap: 10px; }

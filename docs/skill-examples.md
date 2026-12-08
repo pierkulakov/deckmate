@@ -173,13 +173,14 @@ Approve the specific card list and placements before writing. Follow the relevan
 
 **When:** Set up the roster, Hands and review rhythm.
 
-**Request:** “Set up one builder and one independent reviewer for the app.”
+**Request:** “Set up our software team: developers and agents build, a different member reviews, Releases and Incidents need guardians, and each Run is a sprint.”
 
 **Steps:**
-1. Agree on registered members, responsibilities and acceptance policy. Update the roster through the running UI or guarded HTTP, preserving existing members; with no server, follow the [team workflow](../skills/deckmate/workflows/team.md).
-2. Add approved Tasks to each Hand in the UI; check `deckmate project hand "<member>" --data "<project>"` and `deckmate project next "<member>" --data "<project>"`. A separate reviewer checks the builder's report; the authorized human or guardian accepts according to the project policy.
+1. Agree on registered human and agent members, responsibilities and acceptance policy. Update the roster through the running UI or guarded HTTP, preserving existing members; with no server, follow the [team workflow](../skills/deckmate/workflows/team.md#3-software-team). Assign guardians to Releases and Incidents.
+2. Add 3–5 approved Tasks to each builder's Hand in the UI; check `deckmate project hand "<member>" --data "<project>"` and `deckmate project next "<member>" --data "<project>"`. Give each Run one sprint goal and plan from effort accepted in earlier Runs. A separate reviewer checks the builder's report; the authorized human or guardian accepts according to the project policy.
+3. Record the Git board-location policy. For agents in worktrees, use the main checkout by default and follow [Team through git](../skills/deckmate/references/git.md#agents-in-git-worktrees); name card branches `<c-ref>-<slug>` and put `Deckmate: <c-ref>` in commits and PRs.
 
-**Result:** Each registered member has a visible Hand; an assigned owner alone has not queued or started work.
+**Result:** Each builder has a focused Hand, review is independent, guarded decks have authorized acceptance, and the next Run has a sprint goal. An assigned owner alone has not queued or started work.
 
 ## Questions and decisions
 

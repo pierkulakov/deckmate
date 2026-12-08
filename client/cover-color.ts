@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { contrastRatio, rgbOf, type Rgb } from './color-contrast.ts';
+import { contrastRatio, rgbOf, toLinear, type Rgb } from './color-contrast.ts';
 import { loadDecodedImage } from './decoded-image.ts';
 
 // 2026-11-10: a deck cover takes its color from its own illustration so the card and picture read as one object.
@@ -15,7 +15,6 @@ const themeInk = { dark: rgbOf('#edeef2'), light: rgbOf('#2f2440') } as const;
 /** WCAG AA for the 13.5u title, with a hair of margin for rounding in the color-mix of the reveal. */
 const minimumContrast = 4.6;
 
-const toLinear = (channel: number) => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
 const toGamma = (channel: number) => channel <= .0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - .055;
 
 function rgbToLab([red, green, blue]: Rgb): Lch {

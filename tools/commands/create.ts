@@ -9,7 +9,7 @@ export async function run(context: CommandContext, positionals: string[], option
   const filename = options.get('file');
   let cards: unknown;
   if (filename !== undefined) {
-    if (positionals.length || ['deck', 'kind', 'owner', 'priority', 'effort', 'parent', 'key', 'body-file'].some(name => options.has(name))) {
+    if (positionals.length || ['deck', 'kind', 'owner', 'priority', 'effort', 'tracks', 'parent', 'key', 'body-file'].some(name => options.has(name))) {
       throw new Error('create: --file accepts only --member and the shared project options.');
     }
     cards = JSON.parse(await readFile(filename, 'utf8'));
@@ -23,6 +23,7 @@ export async function run(context: CommandContext, positionals: string[], option
       ...(options.has('owner') ? { owner: options.get('owner') } : {}),
       ...(options.has('priority') ? { priority: options.get('priority') } : {}),
       ...(options.has('effort') ? { effort: Number(options.get('effort')) } : {}),
+      ...(options.has('tracks') ? { tracks: options.get('tracks')?.split(',') ?? [] } : {}),
       ...(options.has('parent') ? { parent: options.get('parent') } : {}),
       ...(options.has('key') ? { key: options.get('key') } : {}),
       ...(bodyFile !== undefined ? { body: await readFile(bodyFile, 'utf8') } : {}),

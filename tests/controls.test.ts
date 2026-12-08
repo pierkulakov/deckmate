@@ -3,6 +3,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl, desktopFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { contrastRatio } from '../client/color-contrast.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -30,8 +31,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }
 
   async function center(selector: string) {
-    return page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as Promise<{ x: number; y: number }>;
+    return page.callFunction(`selector => { const r = document.querySelector(selector).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }`, selector) as Promise<{ x: number; y: number }>;
   }
 
   async function hover(selector: string) {
@@ -66,8 +67,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }
 
   function styleOf(selector: string) {
-    return page.evaluate(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
+    return page.callFunction(`selector => {
+      const el = document.querySelector(selector);
       const probe = document.createElement('div');
       document.body.append(probe);
       const token = name => { probe.style.color = name; return getComputedStyle(probe).color; };
@@ -80,7 +81,7 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         field: token('var(--control-field)'), danger: token('var(--danger)') };
       probe.remove();
       return result;
-    })()`) as Promise<Record<string, any>>;
+    }`, selector) as Promise<Record<string, any>>;
   }
 
   beforeAll(async () => {
@@ -90,12 +91,12 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }, 60000);
   afterAll(async () => { await page?.close(); }, 20000);
 
-  it('draws every control as a 2px hairline rectangle with a flat face, in both themes (the Foil Rule)', async () => {
+  it('draws every control as a hairline rectangle with a 4px corner and a flat face, in both themes (the Foil Rule)', async () => {
     for (const theme of ['dark', 'light'] as const) {
       await open(theme);
       for (const selector of ['#outline', '#button-outline']) {
         const style = await styleOf(selector);
-        expect(style.radius).toBe('2px');
+        expect(style.radius).toBe('4px');
         expect(style.borderStyle).toBe('solid');
         expect(style.borderWidth).toBeGreaterThan(0);
         expect(style.borderWidth).toBeLessThanOrEqual(1);
@@ -106,32 +107,32 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
       }
       const pressed = await styleOf('#pressed');
       // Chosen is the mark — its hairline and label over its tint — never a filled pill.
-      expect([pressed.face, pressed.ink, pressed.borderColor, pressed.radius]).toEqual([pressed.markTint, pressed.mark, pressed.mark, '2px']);
+      expect([pressed.face, pressed.ink, pressed.borderColor, pressed.radius]).toEqual([pressed.markTint, pressed.mark, pressed.mark, '4px']);
       const ghost = await styleOf('#ghost');
-      expect([ghost.borderColor, ghost.face, ghost.radius]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', '2px']);
+      expect([ghost.borderColor, ghost.face, ghost.radius]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', '4px']);
       const danger = await styleOf('#danger');
       expect(danger.ink).toBe(danger.danger);
       await delay(200);
       const field = await styleOf('#search');
-      expect([field.radius, field.borderColor, field.face, field.image]).toEqual(['2px', field.fieldLine, field.field, 'none']);
+      expect([field.radius, field.borderColor, field.face, field.image]).toEqual(['4px', field.fieldLine, field.field, 'none']);
       const select = await styleOf('#select');
-      expect([select.radius, select.borderColor]).toEqual(['2px', select.fieldLine]);
+      expect([select.radius, select.borderColor]).toEqual(['4px', select.fieldLine]);
       const segmented = await styleOf('#segmented');
-      expect([segmented.radius, segmented.borderColor]).toEqual(['2px', segmented.line]);
+      expect([segmented.radius, segmented.borderColor]).toEqual(['4px', segmented.line]);
       const chosen = await styleOf('#segmented [aria-checked="true"]');
       expect([chosen.face, chosen.ink]).toEqual([chosen.markTint, chosen.mark]);
       const tab = await styleOf('#tab-due');
       expect([tab.radius, tab.face, tab.weight]).toEqual(['0px', 'rgba(0, 0, 0, 0)', '600']);
       expect(tab.shadow).toContain('inset');
       expect(tab.shadow).toContain('-2px');
-      for (const selector of ['#mint', '#button-default']) expect((await styleOf(selector)).radius).toBe('2px');
+      for (const selector of ['#mint', '#button-default']) expect((await styleOf(selector)).radius).toBe('4px');
       // Creating is a mint line round a mint label, with no face.
       expect((await styleOf('#mint')).face).toBe('rgba(0, 0, 0, 0)');
       // No capsule and no glass face anywhere in the gallery.
       const shapes = await page.evaluate(`[...document.querySelectorAll('button, input, select, label')].map(el => {
         const s = getComputedStyle(el); return [el.id || el.tagName, parseFloat(s.borderTopLeftRadius), s.backgroundImage]; })`) as [string, number, string][];
       for (const [id, radius, image] of shapes) {
-        expect(radius, id).toBeLessThanOrEqual(2);
+        expect(radius, id).toBeLessThanOrEqual(4);
         expect(image, id).toBe('none');
       }
     }
@@ -227,6 +228,34 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
     expect((await styleOf('#button-disabled')).face).toBe('rgba(0, 0, 0, 0)');
   });
 
+  // 2026-12-07: under the pointer the primary button keeps its violet face and light label and only lightens; while it
+  // is pressed it darkens. It used to turn into the pale focus colour with dark ink in the dark theme.
+  it('lightens the primary button on hover and darkens it while pressed, keeping its label', async () => {
+    for (const theme of ['dark', 'light'] as const) {
+      await open(theme);
+      await hover('#first');
+      const tokens = await page.evaluate(`(() => { const probe = document.createElement('div'); document.body.append(probe);
+        const token = name => { probe.style.color = name; return getComputedStyle(probe).color; };
+        const result = [token('var(--violet-fill)'), token('var(--violet-fill-hover)'), token('var(--violet-fill-press)'), token('var(--violet-fill-ink)')]; probe.remove(); return result; })()`) as string[];
+      expect(new Set(tokens.slice(0, 3)).size, theme).toBe(3);
+      const face = `getComputedStyle(document.querySelector('#button-default')).backgroundColor`;
+      expect(await page.evaluate(face), theme).toBe(tokens[0]);
+      await hover('#button-default');
+      await until(`${face} === ${JSON.stringify(tokens[1])}`);
+      const hovered = await styleOf('#button-default');
+      expect([hovered.ink, hovered.image, await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`)], theme).toEqual([tokens[3], 'none', '1']);
+      const point = await center('#button-default');
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+      await until(`${face} === ${JSON.stringify(tokens[2])}`);
+      expect((await styleOf('#button-default')).ink, theme).toBe(tokens[3]);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+      // The label stays readable on the lightened face: 4.5:1 or more.
+      const luminance = (color: string) => { const [r, g, b] = color.match(/[\d.]+/g)!.slice(0, 3).map(value => { const channel = Number(value) / 255; return channel <= .03928 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+      const contrast = (luminance(tokens[3]) + .05) / (luminance(tokens[1]) + .05);
+      expect(contrast, theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('clears the previous highlight immediately when moving between controls, segments and menu items', async () => {
     for (const theme of ['dark', 'light'] as const) {
       await open(theme);
@@ -235,14 +264,14 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         await hover('#first');
         await until(`!document.querySelector(${JSON.stringify(first)}).matches(':hover')`);
         const idle = await styleOf(first);
-        const geometry = await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(first)}); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return [r.x, r.y, r.width, r.height, s.fontWeight, s.borderTopWidth]; })()`);
+        const geometry = await page.callFunction(`selector => { const e = document.querySelector(selector); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return [r.x, r.y, r.width, r.height, s.fontWeight, s.borderTopWidth]; }`, first);
         await hover(first);
         await delay(150);
         const hovered = await styleOf(first);
         expect(hovered.face, first).not.toBe(idle.face);
         await hover(second);
         await delay(45);
-        const result = await page.evaluate(`(() => { const a = document.querySelector(${JSON.stringify(first)}); const b = document.querySelector(${JSON.stringify(second)}); const x = getComputedStyle(a); const y = getComputedStyle(b); const r = a.getBoundingClientRect(); return { old: x.backgroundColor, next: y.backgroundColor, oldDuration: x.transitionDuration, transition: y.transition, geometry: [r.x, r.y, r.width, r.height, x.fontWeight, x.borderTopWidth] }; })()`);
+        const result = await page.callFunction(`(left, entered) => { const a = document.querySelector(left); const b = document.querySelector(entered); const x = getComputedStyle(a); const y = getComputedStyle(b); const r = a.getBoundingClientRect(); return { old: x.backgroundColor, next: y.backgroundColor, oldDuration: x.transitionDuration, transition: y.transition, geometry: [r.x, r.y, r.width, r.height, x.fontWeight, x.borderTopWidth] }; }`, first, second);
         expect(result.old, first).toBe(idle.face);
         expect(result.next, second).not.toBe(idle.face);
         expect(result.transition).toContain('0.1s');
@@ -250,21 +279,22 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         expect(parseFloat(result.oldDuration)).toBe(0);
         expect(result.geometry).toEqual(geometry);
       }
-      if (theme === 'light') {
-        await hover('#button-default');
-        await delay(150);
-        expect(Number(await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`))).toBeLessThan(1);
-        await hover('#button-ghost');
-        await delay(45);
-        expect(Number(await page.evaluate(`getComputedStyle(document.querySelector('#button-default')).opacity`))).toBe(1);
-      }
+      // 2026-12-07: the primary button lightens its face instead of fading; the rest face is back at once when the pointer leaves.
+      const fill = (await styleOf('#button-default')).fill;
+      await hover('#button-default');
+      await delay(150);
+      expect((await styleOf('#button-default')).face, theme).not.toBe(fill);
+      await hover('#button-ghost');
+      await delay(45);
+      expect((await styleOf('#button-default')).face, theme).toBe(fill);
     }
   });
 
   it('keeps the delayed busy dim without delaying hover or reduced-motion changes', async () => {
     await open();
-    for (const [selector, disable] of [['#button-outline', `e.disabled = true`], ['#busy-retry', `e.setAttribute('aria-disabled', 'true')`]]) {
-      await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); ${disable}; })()`);
+    for (const [selector, disable] of [['#button-outline', `selector => { document.querySelector(selector).disabled = true; }`],
+      ['#busy-retry', `selector => { document.querySelector(selector).setAttribute('aria-disabled', 'true'); }`]]) {
+      await page.callFunction(disable, selector);
       await delay(100);
       expect(Number(await page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).opacity`))).toBe(1);
       await delay(450);
@@ -299,7 +329,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
           add('focus/' + surface, token('focus'), token(surface), 3);
         }
         for (const ink of ['card-ink', 'card-muted']) add(ink + '/card-face', token(ink), token('card-face'));
-        for (const face of ['canvas', 'surface', 'ground']) for (const tint of ['mark-tint', 'mark-tint-strong']) {
+        // 2026-11-28: the open deck's toolbar sets chosen toggles on the sidebar surface.
+        for (const face of ['canvas', 'surface', 'ground', 'sidebar']) for (const tint of ['mark-tint', 'mark-tint-strong']) {
           add('mark/' + tint + '/' + face, token('mark'), token(tint), 4.5, token(face));
         }
         for (const name of ['violet', 'danger']) add(name + '-fill', token(name + '-fill-ink'), token(name + '-fill'));
@@ -349,8 +380,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         const e = document.querySelector(selector), r = e.getBoundingClientRect(); return { selector, width:r.width, height:r.height };
       })`) as { selector: string; width: number; height: number }[];
       for (const target of targets) {
-        expect(target.width, target.selector).toBeGreaterThanOrEqual(44);
-        expect(target.height, target.selector).toBeGreaterThanOrEqual(44);
+        expect(target.width, target.selector).toBeGreaterThanOrEqual(touchTargetPx);
+        expect(target.height, target.selector).toBeGreaterThanOrEqual(touchTargetPx);
       }
       expect(await page.evaluate(`document.querySelector('#button-icon svg').getBoundingClientRect().width`)).toBe(glyph);
       await page.evaluate(`document.querySelector('#button-default').scrollIntoView()`);

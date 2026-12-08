@@ -75,7 +75,7 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
 
   afterAll(async () => { vi.unstubAllGlobals(); await page?.close(); }, 20000);
 
-  it('reveals over the whole tile, keeps both titles clickable and fades without a focus ring once the pointer leaves', async () => {
+  it('reveals over the whole tile, keeps both titles clickable and hides without a focus ring once the pointer leaves', async () => {
     expect(await page.evaluate(`matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches`)).toBe(true);
     const points = await page.evaluate(`(() => {
       const card = document.querySelector('.deck-card').getBoundingClientRect();

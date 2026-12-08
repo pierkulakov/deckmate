@@ -862,7 +862,7 @@ async function main(): Promise<number> {
     await poll(async () => (await page!.evaluate(`typeof window.deckmateBoard === 'object' && !!document.querySelector('${boardSelector}')`)) === true,
       'session-end test to reopen the board', 30000);
     openWhatsNew(shell.pid!);
-    const whatsNewTitle = "What's new in Deckmate";
+    const whatsNewTitle = 'What’s new in Deckmate';
     try {
       await poll(async () => sessionWindow(shell.pid!, 'reason', 0, whatsNewTitle).reason === null,
         "the What's new window to open", 10000);

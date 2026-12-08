@@ -39,7 +39,7 @@ const text = defineText({
   refreshed: 'Journey обновлён. Ввод в редакторе сохранён.',
   finished: 'Незавершённое сохранение завершено. Проверьте Journey. Ввод в редакторе сохранён.',
   abandoned: 'Сохранение прекращено. Файлы не изменены. Ввод в редакторе сохранён.',
-  applyBlocked: 'Завершите или прекратите незавершённое сохранение Journey перед применением к Deck.',
+  applyBlocked: 'Завершите или прекратите незавершённое сохранение Journey перед применением к колоде.',
 });
 
 export function journeyRecoveryAction(journey: CatalogJourney, manifestHash: string): CatalogAction {

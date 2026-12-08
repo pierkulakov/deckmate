@@ -2,8 +2,14 @@
    Screens build their title row, tools and sections from these instead of copying the
    gallery's values. The numbers mirror deck-gallery.css (2026-11-09) and DESIGN.md «Home screen»; change them together. */
 
-/* A tab page sits under the same soft page light as the Decks home. */
-.page-light { background: var(--gallery-light) no-repeat fixed; }
+/* A tab page sits under the same soft page light as the Decks home.
+   2026-11-26: the scroll owner paints that light behind its content, so scrolling slides the page over a still light
+   instead of repainting a fixed background inside the scrolled page. The two near glows keep their place at the top of
+   the page; the faint far glow keeps its place in the window. */
+.workspace-main:has(> .page-light) { background-image: var(--gallery-light); background-repeat: no-repeat; background-size: auto, auto, 100vw 100vh; background-position: 0 0, 0 0, 0 calc(-1 * var(--topbar-height, 52px)); }
+/* 2026-11-26: 16px on both sides, the open deck's and the card scopes' inset, so every tab ends on one right edge beside
+   the reserved scrollbar gutter. */
+:where(.page-frame) { --shelf-inset: var(--space-6); min-width: 0; min-height: 100%; padding: 20px var(--space-4) 56px; }
 
 /* 2026-11-11: named type roles keep shared controls and help legible without enlarging card metadata. */
 :root { --text-ui-size: 13px; --text-ui-leading: 18px; --text-help-size: 12px; --text-help-leading: 16px; }
@@ -18,11 +24,14 @@
 .page-tools { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); margin-inline-start: auto; }
 
 /* Numbers and counters are Geist Mono, as in the gallery caption and the pulse. */
-.page-number { display: inline; color: var(--muted); font: 500 11px/16px 'Geist Mono', monospace; font-variant-numeric: tabular-nums; }
+:root { --page-number-font: 500 11px/16px 'Geist Mono', monospace; }
+.page-number { display: inline; color: var(--muted); font: var(--page-number-font); font-variant-numeric: tabular-nums; }
+.page-number.count-badge { display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; font-size: 10px; font-weight: 600; line-height: 1; }
 
 /* 2026-11-10, the Foil Rule (DESIGN.md «Controls»): one language for every button, toggle, chip, rail button and field.
-   The Foil shape is a 2px rectangle drawn by one quiet .67px hairline (one device pixel at 150%), with a 500 label; the
-   chosen state is marked by the violet mark — its hairline and its label over a faint tint — never by a filled pill.
+   The Foil shape is a rectangle with the control corner (--control-radius, 4px since 2026-12-07) drawn by one quiet
+   .67px hairline (one device pixel at 150%), with a 500 label; the chosen state is marked by the violet mark — its
+   hairline and its label over a faint tint — never by a filled pill.
    Primary actions keep the violet fill, creating actions are a mint hairline and label. Every state changes flat colours
    only, so a hover can ease and never blinks (the «5 Sub Cards» flicker). Sizes stay with each component: 24px compact,
    30px tools, 32px rail and reading actions. The Button variants in styles.css (.button-outline/-ghost/-default) are the
@@ -35,32 +44,52 @@
 :is(.control, .button-outline) { border: var(--control-hairline) solid var(--control-line); border-radius: var(--control-radius); background: transparent; color: var(--button-ink); }
 /* Ghost: icon buttons and quiet actions in heads and footers; the hairline is reserved so a ghost and an outline line up. */
 .control.control-ghost { border-color: transparent; color: var(--muted); }
-.button-ghost { border-color: transparent; background: transparent; color: inherit; }
-/* 2026-11-11: every shared action presses by one pixel; pending actions keep their position and focus. */
-:is(.ui-button, .control, .action-mint):active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1px); }
+.button-ghost { border-color: transparent; background: transparent; color: var(--muted); }
+/* 2026-11-18: buttons and segments press without moving the section tab's underline off its shared rule. */
+:is(.ui-button, .control, .action-mint, .control-segmented > :where(button, [role="tab"], [role="radio"])):active:not(.control-tab, :disabled, [aria-disabled="true"]) { transform: translateY(1px); }
+/* 2026-11-18: keep the chosen state visible while dimming unavailable actions, including writes that retain focus. */
+:is(.ui-button, .control, .action-mint, .control-tab, .control-segmented > :where(button, [role="tab"], [role="radio"])):is(:disabled, [aria-disabled="true"]) {
+  --control-opacity-duration: var(--motion-feedback);
+  --control-opacity-delay: var(--busy-dim-delay);
+  opacity: .5;
+  cursor: default;
+}
 /* Chosen: an aria-pressed toggle, a chip that filters, a rail button whose panel is open. The mark's hairline and label
    over its tint — never a filled pill, never a second ring. */
-:is(.control, .button-outline, .button-ghost):is([aria-pressed="true"], [aria-current="page"], .is-on) { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
+:is(.control, .button-outline, .button-ghost, .control-toggle):is([aria-pressed="true"], [aria-current="page"], .is-on),
+.control-disclosure[aria-expanded="true"] { border-color: var(--mark); background: var(--mark-tint); color: var(--mark); }
 @media (hover: hover) {
   :is(.control, .button-outline, .button-ghost):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--button-line); background: var(--hover); color: var(--ink); }
   :is(.control-ghost, .button-ghost):hover:not(:disabled, [aria-disabled="true"]) { border-color: transparent; }
-  :is(.control, .button-outline, .button-ghost):is([aria-pressed="true"], [aria-current="page"], .is-on):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--mark); background: var(--mark-tint-strong); color: var(--mark); }
+  :is(.control, .button-outline, .button-ghost, .control-toggle):is([aria-pressed="true"], [aria-current="page"], .is-on):hover:not(:disabled, [aria-disabled="true"]),
+  .control-disclosure[aria-expanded="true"]:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--mark); background: var(--mark-tint-strong); color: var(--mark); }
+}
+/* 2026-11-18: compact toggles also track an emulated hover on touch; ordinary disclosures keep their resting tint. */
+@media (hover: none) {
+  .control-toggle:is([aria-pressed="true"], [aria-expanded="true"], .is-on):hover:not(:disabled, [aria-disabled="true"]) { background: var(--mark-tint-strong); }
 }
 /* Destructive: danger ink and a danger hairline; the confirming button in a dialog is the solid --danger-fill. */
-:is(.control, .button-outline).destructive { border-color: color-mix(in srgb, var(--danger) 60%, transparent); color: var(--danger); }
+/* 2026-11-18: danger keeps its own hairline under the pointer, rather than looking like an ordinary action. */
+:is(.control, .button-outline).destructive { --destructive-line: color-mix(in srgb, var(--danger) 60%, transparent); border-color: var(--destructive-line); color: var(--danger); }
 .button-default.destructive { background: var(--danger-fill); color: var(--danger-fill-ink); }
 @media (hover: hover) {
   :is(.control, .button-outline, .button-ghost).destructive:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
+  :is(.control, .button-outline).destructive:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--destructive-line); }
   .button-default.destructive:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in srgb, var(--danger-fill) 88%, white); color: var(--danger-fill-ink); opacity: 1; }
 }
 
 /* Field: text inputs, search boxes and the closed part of a select. A recessed well with a quiet edge; hover brings the
    violet hairline, focus the focus colour on the edge itself (the caret shows where typing goes), no ring round it. */
-.control-field { min-height: 30px; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background-color: var(--control-field); color: var(--ink); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); transition: border-color var(--motion-feedback), box-shadow var(--motion-feedback); }
+/* 2026-11-18: a composite or native editor can share the well without changing its hit target, focus owner or disabled face. */
+.control-field, .control-well, .catalog-field > :where(input:not([type="color"]), select, textarea) { border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background-color: var(--control-field); }
+/* 2026-11-26: the edge eases in under the pointer only, like every control; focus and a theme switch apply at once. */
+.control-field, .catalog-field > :where(input:not([type="color"]), select, textarea) { --control-hover-duration: 0ms; color: var(--ink); transition: border-color var(--control-hover-duration) var(--ease-out), box-shadow var(--control-hover-duration) var(--ease-out); }
+.control-field { min-height: 30px; font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
 .control-field::placeholder, .control-field :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
-@media (hover: hover) { .control-field:hover:not(:disabled, :focus, :focus-within) { border-color: var(--button-line); } }
-.control-field:is(:focus, :focus-within) { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
-.control-field:is(:focus, :focus-within, :focus-visible) { outline: none; }
+/* 2026-11-18: unavailable fields stay readable; only the face and label quieten, not the input boundary. */
+.control-field:is(:disabled, [aria-disabled="true"]) { background-color: var(--canvas); color: var(--muted); cursor: default; }
+@media (hover: hover) { :is(.control-field, .catalog-field > :where(input:not([type="color"]), select, textarea)):hover:not(:disabled, [aria-disabled="true"], :focus, :focus-within) { --control-hover-duration: var(--motion-control); border-color: var(--button-line); } }
+.control-field:is(:focus, :focus-within), .catalog-field > :is(input:not([type="color"]), select, textarea):focus { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); outline: none; }
 
 /* Segmented: one quiet hairline frame round several choices; the chosen one carries the mark (its hairline drawn inside
    the segment, so the frame keeps one line), the others are plain text. */
@@ -71,14 +100,14 @@
 .control-segmented > :is(button, [role="tab"], [role="radio"]):last-child { border-start-end-radius: inherit; border-end-end-radius: inherit; }
 .control-segmented > :is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) { background: var(--mark-tint); color: var(--mark); box-shadow: inset 0 0 0 var(--control-hairline) var(--mark); }
 .control-segmented > :focus-visible { position: relative; z-index: 1; }
-@media (hover: hover) { .control-segmented > :is(button, [role="tab"], [role="radio"]):not([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--hover); color: var(--ink); } }
+@media (hover: hover) { .control-segmented > :is(button, [role="tab"], [role="radio"]):not([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); color: var(--ink); } }
 
 /* Tabs that switch a page section: label only, 14/600 (one weight in every state, so choosing a tab never shifts its
    neighbours), a 2px underline in the mark on the chosen one, over a 1px rule. */
 .control-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-1) var(--space-6); border-bottom: 1px solid var(--line); }
 .control-tab { display: inline-flex; flex-shrink: 0; align-items: center; gap: var(--space-2); min-height: 38px; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; box-shadow: inset 0 -2px 0 transparent; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 20px; }
 .control-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--mark); }
-@media (hover: hover) { .control-tab:hover:not([aria-selected="true"], :disabled) { color: var(--ink); } }
+@media (hover: hover) { .control-tab:hover:not([aria-selected="true"], :disabled, [aria-disabled="true"]) { color: var(--ink); } }
 
 /* The screen's one creating action — «Create space», the open deck's Journey button — is a mint hairline round a mint
    label (the Foil Rule: colour marks it by a line, not by a face). */
@@ -121,6 +150,9 @@
 .dialog-head, .dialog-foot, .dialog-panel > :is(header, footer) { flex: 0 0 auto; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
 .dialog-title { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
+.dialog-heading { display: flex; flex-direction: column; gap: var(--dialog-heading-gap, var(--space-1)); min-width: 0; }
+.dialog-caption { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.dialog-close.ui-button { flex-shrink: 0; width: 32px; height: 32px; }
 .dialog-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-4); }
 .dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
 
@@ -132,13 +164,18 @@
 @media (max-width: 420px) {
   .page-head { padding-inline-start: var(--shelf-inset, var(--space-2)); }
   .page-title { font-size: 22px; line-height: 26px; }
-  .action-mint { width: 30px; padding: 0; justify-content: center; }
-  .action-mint > span, .action-mint > span.reserved-text { display: none; }
+  /* 2026-11-18: only header actions have a compact icon form; in dialogs the label is the action. */
+  :where(.page-head, .deck-gallery-header, .deck-open-toolbar) .action-mint { width: 30px; padding: 0; justify-content: center; }
+  /* 2026-11-29: a grouped label (ReservedGroup) keeps its icon; only the words of both copies leave. */
+  :is(.page-head, .deck-gallery-header, .deck-open-toolbar) .action-mint > span:not(.reserved-group),
+  :is(.page-head, .deck-gallery-header, .deck-open-toolbar) .action-mint > .reserved-group > span > span { display: none; }
 }
 @media (hover: none) { .panel-actions { opacity: 1; } }
 /* 2026-11-11: only the minimum target grows; extra padding or fixed widths would make dense toolbars wrap early.
    Local toolbars reserve the target and the gap in their layout; glyphs keep their desktop scale. */
 @media (pointer: coarse) {
+  /* 2026-11-18: match the Button size variants with higher weight, so the desktop minimum cannot win by import order. */
+  .ui-button:is(.button-size-default, .button-size-sm, .button-size-icon),
   :is(.ui-button, .control, .action-mint, .control-tab, .control-field, .dropdown-item),
   .control-segmented > :is(button, [role="tab"], [role="radio"]) { min-width: var(--control-target-touch); min-height: var(--control-target-touch); }
   .control-tabs { row-gap: var(--space-2); }

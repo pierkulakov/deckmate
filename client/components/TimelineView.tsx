@@ -7,21 +7,24 @@ import type { CatalogCard, CatalogView, RunRecord } from '../../src/catalog-cont
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import type { PlanningEdit } from '../../src/planning-files.ts';
 import { useCatalog } from '../useCatalog.ts';
+import { useInitialSection, type InitialReady } from '../opening-ready.ts';
 import { useMenuHandoff } from '../useMenuHandoff.ts';
 import { readFreshCatalog } from '../catalog-store.ts';
 import '../planning.css';
 import { actorHeaders, currentMember, onMemberChange } from '../current-member.ts';
-import { addDays, dayDistance, formatPlanningDate, isoWeek, metrics, monthStart, workdaysUntil } from '../planning-metrics.ts';
+import { addDays, dayDistance, formatPlanningDate, metrics, monthStart, workdaysUntil } from '../planning-metrics.ts';
 import { localIsoDate } from '../../src/catalog-hand.ts';
-import { PlanningProgress, PlanningScope, type PlanningPlan, type PlanningTarget } from './PlanningScope.tsx';
+import { PlanningCount, PlanningProgress, PlanningScope, type PlanningPlan, type PlanningTarget } from './PlanningScope.tsx';
 import { orderedRunChoices, runLabel } from '../run-label.ts';
 import { PlanningCalendar, countdown, type CalendarDraft } from './PlanningCalendar.tsx';
+import { dayWidth, daysInMonth, PlanningAxisScale } from './PlanningAxisScale.tsx';
 import type { ShortcutScreen } from '../keyboard-shortcuts.ts';
 import { ShortcutsHelp } from './ShortcutsHelp.tsx';
 import { Button } from './ui/button.tsx';
-import { defineText, locale, useLang, useText, type Lang } from '../i18n.ts';
+import { defineText, englishPlural, locale, russianPlural, useLang, useText, type Lang } from '../i18n.ts';
 import { ReservedText } from '../ReservedText.tsx';
 import { stateLabel } from '../locales/common.ts';
+import { memberForOwner } from './CardOwnerAvatar.tsx';
 import { failureMessage } from '../failure-message.ts';
 import { EmptyState } from './EmptyState.tsx';
 import { LoadingState } from './LoadingState.tsx';
@@ -43,9 +46,9 @@ const text = defineText({
   axisLabel: 'Timeline: scroll with the wheel, by dragging, or with arrow keys',
   milestoneTitle: (title: string, date: string, countdown: string, done: number, tasks: number) => `${title} · ${date} · ${countdown} · ${stateLabel('done', 'en').toLocaleLowerCase(locale('en'))} ${done.toLocaleString(locale())}/${tasks.toLocaleString(locale())}`,
   dueMarker: (date: string) => `Due dates ${date}`,
-  dueMarkerTitle: (member: string, date: string, count: number) => `${member} · ${date} · ${count.toLocaleString(locale())} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards'}`,
+  dueMarkerTitle: (member: string, date: string, count: number) => `${member} · ${date} · ${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')}`,
   openRun: (label: string) => `Open ${label}`,
-  runTitle: (goal: string, start: string, end: string, count: number) => `${goal} · ${start} — ${end} · ${count.toLocaleString(locale())} ${new Intl.PluralRules(locale('en')).select(count) === 'one' ? 'card' : 'cards'}`,
+  runTitle: (goal: string, start: string, end: string, count: number) => `${goal} · ${start} — ${end} · ${count.toLocaleString(locale())} ${englishPlural(count, 'card', 'cards')}`,
   noMilestones: 'The project has no Milestones yet.',
   readOnlyPlanHint: 'Runs and Milestones appear here once the plan has them.',
   selectPrompt: 'Select a Run, Milestone diamond, or due-date bell on the axis.',
@@ -56,7 +59,6 @@ const text = defineText({
   createMilestone: 'Create Milestone',
   cluster: (count: number, date: string) => `${count.toLocaleString(locale())} items from ${date}`,
   more: (count: number) => `+${count.toLocaleString(locale())}`,
-  remainingEffort: 'Effort left',
 }, {
   timeline: 'Timeline',
   milestone: (title: string) => `Milestone ${title}`,
@@ -81,18 +83,10 @@ const text = defineText({
   createHintBefore: 'Создать Milestone или Run можно кнопкой',
   createHintAfter: 'вверху.',
   createMilestone: 'Создать Milestone',
-  cluster: (count: number, date: string) => {
-    const rule = new Intl.PluralRules(locale('ru')).select(count);
-    if (rule === 'one') return `${count.toLocaleString(locale())} отметка с ${date}`;
-    if (rule === 'few') return `${count.toLocaleString(locale())} отметки с ${date}`;
-    return `${count.toLocaleString(locale())} отметок с ${date}`;
-  },
+  cluster: (count: number, date: string) => `${count.toLocaleString(locale())} ${russianPlural(count, 'отметка', 'отметки', 'отметок')} с ${date}`,
   more: (count: number) => `+${count.toLocaleString(locale())}`,
-  remainingEffort: 'Осталось по оценке',
 });
 
-/** Ten pixels per day keep each ISO week cell 70 pixels wide. */
-const dayWidth = 10;
 /**
  * Axis band layout (2026-11-05, layout B): the month row, one row of Milestones, one row of the viewer's due dates
  * when there are any, then the date strip, week cells and Run lanes. Each kind of mark keeps its own row, so nothing climbs over
@@ -100,27 +94,27 @@ const dayWidth = 10;
  */
 const band = { month: 8, rows: 30, row: 32, stripGap: 2, weekGap: 20, runsGap: 24, lane: 60, minRuns: 24 } as const;
 /** Width of a milestone or due marker on the axis (.timeline-milestone-marker in planning.css); closer marks in a row merge. */
-const markerWidth = 30;
+const desktopMarker = 30;
+function axisTargetWidth() {
+  return window.matchMedia('(pointer: coarse)').matches ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-target-touch')) || 44 : desktopMarker;
+}
 type PlanningSaveResult = { ok: boolean; revisions?: CatalogView; message?: string };
 export type SavePlanning = (action: PlanningEdit) => Promise<PlanningSaveResult>;
-function monthName(iso: string, lang: Lang) { return new Intl.DateTimeFormat(locale(lang), { month: 'long', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`)); }
-/** The elapsed fraction of the day positions the shaded past's edge at the current hour. */
-function dayFraction(now = new Date()) { return (now.getHours() * 60 + now.getMinutes()) / 1440; }
 /**
  * Each Run schedule, and the standalone Runs without one, keeps its own lanes (2026-11-05): two «Run 3» of different schedules
  * never interleave. Inside a group a Run takes the first lane that is free by its start.
  */
-function runLanes(runs: RunRecord[]) {
+function runLanes(runs: RunRecord[], minDays: number) {
   const groups = new Map<string, RunRecord[]>();
   for (const run of [...runs].sort((first, second) => first.start.localeCompare(second.start))) groups.set(run.configurationId ?? '', [...groups.get(run.configurationId ?? '') ?? [], run]);
   const placed: { run: RunRecord; lane: number }[] = [];
   let base = 0;
   for (const [, group] of [...groups].sort(([first, firstRuns], [second, secondRuns]) => Number(!first) - Number(!second) || firstRuns[0].start.localeCompare(secondRuns[0].start))) {
-    const ends: string[] = [];
+    const ends: RunRecord[] = [];
     for (const run of group) {
-      let lane = ends.findIndex(end => end < run.start);
+      let lane = ends.findIndex(previous => previous.end < run.start && dayDistance(previous.start, run.start) >= minDays);
       if (lane < 0) lane = ends.length;
-      ends[lane] = run.end;
+      ends[lane] = run;
       placed.push({ run, lane: base + lane });
     }
     base += ends.length;
@@ -134,7 +128,7 @@ function dueTone(due: CatalogCard[], date: string, today = localIsoDate()): stri
   if (open && workdaysUntil(today, date) <= 5) return ' is-soon';
   return '';
 }
-function clusters<T>(marks: { x: number; item: T }[]): { x: number; items: T[] }[] {
+function clusters<T>(marks: { x: number; item: T }[], markerWidth: number): { x: number; items: T[] }[] {
   const groups: { x: number; items: T[] }[] = [];
   for (const mark of [...marks].sort((first, second) => first.x - second.x)) {
     const last = groups.at(-1);
@@ -144,10 +138,12 @@ function clusters<T>(marks: { x: number; item: T }[]): { x: number; items: T[] }
   return groups;
 }
 
-export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, onOpenCard, onEditing }: {
+export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, onOpenCard, onEditing, onInitialReady }: {
+  onInitialReady?: InitialReady;
   snapshot: WorkspaceSnapshot; refreshKey: number; selectCurrentRun?: boolean; onOpenCard: (id: string) => void; onEditing?: (editing: boolean) => void;
 }) {
   const { catalog, error, warning, pending, edit, refresh } = useCatalog(snapshot, refreshKey);
+  useInitialSection(onInitialReady, Boolean(catalog || error));
   const t = useText(text);
   const lang = useLang();
   const [planningPending, setPlanningPending] = useState(false);
@@ -165,6 +161,7 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
   const calendarButton = useRef<HTMLButtonElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const calendarOpener = useRef<HTMLElement | null>(null);
+  const view = useRef<HTMLElement>(null);
   // A toolbar close or draft switch over a dirty form becomes a request the calendar answers through its strip (2026-11-05).
   const [calendarRequest, setCalendarRequest] = useState<{ id: number; draft: CalendarDraft | null } | null>(null);
   const calendarRequestId = useRef(0);
@@ -173,15 +170,34 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
   useEffect(() => () => onEditing?.(false), [onEditing]);
   const [memberRevision, setMemberRevision] = useState(0);
   const today = localIsoDate();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointer: number; left: number; start: number } | null>(null);
+  const [markerWidth, setMarkerWidth] = useState(axisTargetWidth);
+  useEffect(() => {
+    const media = window.matchMedia('(pointer: coarse)');
+    const change = () => setMarkerWidth(axisTargetWidth());
+    change(); media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
   useEffect(() => onMemberChange(() => { setMemberRevision(value => value + 1); setSelection(previous => previous?.kind === 'dueDate' ? null : previous); }), []);
   const runs = [...catalog?.runs ?? []].sort((first, second) => first.start.localeCompare(second.start));
   const currentRun = orderedRunChoices(runs, today)[0];
   const milestones = catalog?.milestones ?? [];
-  const cards = useMemo(() => (catalog?.cards ?? []).filter(card => !card.archived && !card.deleted), [catalog]);
+  const cards = useMemo(() => (catalog?.cards ?? []).filter(card => !card.archived && !card.deleted), [catalog?.cards]);
+  // 2026-11-26: compressed scroll projects each mark again, but neither its cards nor their progress changed.
+  const { runCardsById, milestoneMetrics } = useMemo(() => {
+    const groups = { run: new Map<string, CatalogCard[]>(), milestone: new Map<string, CatalogCard[]>() };
+    for (const card of cards) for (const key of ['run', 'milestone'] as const) {
+      const id = card[key];
+      if (!id) continue;
+      const group = groups[key].get(id);
+      if (group) group.push(card); else groups[key].set(id, [card]);
+    }
+    return { runCardsById: groups.run, milestoneMetrics: new Map([...groups.milestone].map(([id, group]) => [id, metrics(group)])) };
+  }, [cards]);
   const member = useMemo(() => currentMember(catalog?.members ?? []), [catalog?.members, memberRevision]);
-  const dueCards = useMemo(() => cards.filter(card => card.dueDate && member && [member.label, ...member.aliases].some(name => name.toLocaleLowerCase('ru') === card.owner?.toLocaleLowerCase('ru'))), [cards, member]);
+  // 2026-11-16: card.owner may hold a label, an alias or a registry id; resolve through the shared matcher,
+  // as Hand's own-cards filter does, so the due-date row never misses the viewer's cards.
+  const dueCards = useMemo(() => cards.filter(card => card.dueDate && member
+    && memberForOwner(card.owner, catalog?.members ?? [])?.id === member.id), [cards, member, catalog?.members]);
   const dueGroups = useMemo(() => {
     const dates = new Map<string, CatalogCard[]>();
     for (const card of dueCards) dates.set(card.dueDate!, [...dates.get(card.dueDate!) ?? [], card]);
@@ -191,23 +207,22 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
   const model = useMemo(() => {
     const dates = [addDays(today, -120), addDays(today, 240), ...runs.flatMap(run => [run.start, run.end]), ...milestones.map(milestone => milestone.date), ...dueCards.map(card => card.dueDate!)].sort();
     const start = monthStart(dates[0]);
-    const end = monthStart(dates.at(-1)!, 1);
-    const months: string[] = [];
-    for (let current = start; current < end; current = monthStart(current, 1)) months.push(current);
-    const weeks: string[] = [];
-    let monday = addDays(start, (8 - (new Date(`${start}T00:00:00Z`).getUTCDay() || 7)) % 7);
-    for (; monday < end; monday = addDays(monday, 7)) weeks.push(monday);
-    return { start, width: dayDistance(start, end) * dayWidth, months, weeks, today: dayDistance(start, today) * dayWidth, now: (dayDistance(start, today) + dayFraction()) * dayWidth };
+    const lastMonth = monthStart(dates.at(-1)!);
+    return { start, days: dayDistance(start, lastMonth) + daysInMonth(lastMonth) };
   }, [catalog, dueCards, today]);
-  const lanes = runLanes(runs);
-  const offset = (date: string) => dayDistance(model.start, date) * dayWidth;
-  const milestoneMarks = clusters(milestones.map(milestone => ({ x: offset(milestone.date), item: milestone })));
-  const dueMarks = clusters(dueGroups.map(group => ({ x: offset(group[0]), item: group })));
-  const rows = { milestones: band.rows, due: band.rows + band.row };
-  const stripTop = band.rows + (dueMarks.length ? 2 : 1) * band.row + band.stripGap;
+  const touchExtra = markerWidth - desktopMarker;
+  const lanes = runLanes(runs, Math.ceil((touchExtra ? markerWidth : 28) / dayWidth));
+  const inset = markerWidth;
+  const offset = (date: string) => inset + dayDistance(model.start, date) * dayWidth;
+  const milestoneMarks = clusters(milestones.map(milestone => ({ x: offset(milestone.date), item: milestone })), markerWidth);
+  const dueMarks = clusters(dueGroups.map(group => ({ x: offset(group[0]), item: group })), markerWidth);
+  const rowHeight = band.row + touchExtra;
+  const laneHeight = band.lane + touchExtra;
+  const rows = { milestones: band.rows, due: band.rows + rowHeight };
+  const stripTop = band.rows + (dueMarks.length ? 2 : 1) * rowHeight + band.stripGap;
   const weekTop = stripTop + band.weekGap;
   const runsTop = weekTop + band.runsGap;
-  const height = runsTop + Math.max(band.minRuns, lanes.count * band.lane);
+  const height = runsTop + Math.max(band.minRuns, lanes.count * laneHeight);
   // With more than one schedule a Run bar names its schedule, as the short name is meant to tell parallel Runs apart.
   const bandRunLabel = (run: RunRecord) => {
     const shortName = lanes.schedules > 1 ? catalog?.runConfigurations?.find(candidate => candidate.id === run.configurationId)?.shortName : undefined;
@@ -236,20 +251,6 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
     } catch { /* 2026-11-04: storage is optional; an unavailable browser store must not block the view. */ }
   }, [storageKey, selectCurrentRun, currentRun?.id]);
   function choose(target: PlanningTarget) { if (locked) return; setSelection(target); setOverview(false); remember(target); }
-  useEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return;
-    element.scrollLeft = Math.max(0, model.today - element.clientWidth * .22);
-    const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-      const before = element.scrollLeft;
-      const scale = event.deltaMode === 1 ? 16 : 1;
-      element.scrollLeft += event.deltaY * scale;
-      if (before !== element.scrollLeft) event.preventDefault();
-    };
-    element.addEventListener('wheel', wheel, { passive: false });
-    return () => element.removeEventListener('wheel', wheel);
-  }, [Boolean(catalog), hasDates, model.start, model.width]);
   const savedRun = selection?.kind === 'run' ? runs.find(run => run.id === selection.id) : undefined;
   const savedMilestone = selection?.kind === 'milestone' ? milestones.find(milestone => milestone.id === selection.id) : undefined;
   useEffect(() => {
@@ -284,9 +285,21 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
     setCalendarDraft(null);
     setCalendarOpen(false);
   }
+  // 2026-12-07: deleting the selected Milestone or Run removes its panel with the button that asked; the scale it stood
+  // on takes focus, so the page never ends on body.
+  function planDeleted() {
+    setSelection(null);
+    if (storageKey) { try { localStorage.removeItem(storageKey); } catch { /* 2026-11-05: navigation memory is optional. */ } }
+    requestAnimationFrame(() => moveFocus(view.current?.querySelector<HTMLElement>('.timeline-scroll'), { preventScroll: true }));
+  }
   function closeCalendar() {
     if (calendarDirty) { setCalendarRequest({ id: ++calendarRequestId.current, draft: null }); return; }
     hideCalendar();
+  }
+
+  async function reloadPlanning() {
+    setPlanningError(null);
+    await refresh();
   }
 
   const savePlanning: SavePlanning = async action => {
@@ -309,6 +322,8 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
         if (response.status === 409 || result.saved) {
           revisions = await readFreshCatalog(snapshot.source);
         }
+        // 2026-12-07: repeating a write built on the old hashes only meets the same conflict; Retry reloads the plan.
+        if (response.status === 409) retryPlanning.current = reloadPlanning;
         setPlanningError(result.message ?? t.saveError);
         return { ok: false, revisions, message: result.message ?? t.saveError };
       }
@@ -327,38 +342,28 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
   };
 
   const actions = <div className="timeline-actions page-tools">
-      {writable && <DropdownMenu.Root modal={false}><DropdownMenu.Trigger asChild><Button ref={createButton} variant="default" size="icon" className="timeline-create action-mint" aria-label={t.createPlan} title={t.createPlan} disabled={locked || planningPending}><Plus size={18} /></Button></DropdownMenu.Trigger>
+      {writable && <DropdownMenu.Root modal={false}><DropdownMenu.Trigger asChild><Button ref={createButton} variant="default" size="icon" className="timeline-create action-mint" aria-label={t.createPlan} title={t.createPlan} disabled={!catalog || locked || planningPending}><Plus size={18} /></Button></DropdownMenu.Trigger>
         <DropdownMenu.Portal><DropdownMenu.Content className="planning-create-menu" align="end" sideOffset={6} collisionPadding={12} onCloseAutoFocus={createMenuHandoff.onCloseAutoFocus}>
           <DropdownMenu.Item onSelect={() => createMenuHandoff.defer(() => openCalendar({ kind: 'milestone', date: today }, createButton.current))}>{t.createMilestone}</DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => createMenuHandoff.defer(() => openCalendar({ kind: 'configuration' }, createButton.current))}>{t.setupRuns}</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal>
       </DropdownMenu.Root>}
-      <Button ref={calendarButton} variant="outline" size="icon" className="timeline-tool" aria-label={t.calendar} title={t.calendar} aria-pressed={calendarOpen} disabled={locked || planningPending} onClick={event => { if (calendarOpen) closeCalendar(); else openCalendar(null, event.currentTarget); }}><CalendarDays size={16} /></Button>
-      <Button disabled={locked} variant="outline" size="icon" className="timeline-tool" aria-label={t.overview} title={t.overview} aria-pressed={overview} onClick={() => setOverview(value => !value)}><BarChart3 size={16} /></Button>
+      <Button ref={calendarButton} variant="outline" size="icon" className="timeline-tool" aria-label={t.calendar} title={t.calendar} aria-pressed={calendarOpen} disabled={!catalog || locked || planningPending} onClick={event => { if (calendarOpen) closeCalendar(); else openCalendar(null, event.currentTarget); }}><CalendarDays size={16} /></Button>
+      <Button disabled={!catalog || locked} variant="outline" size="icon" className="timeline-tool" aria-label={t.overview} title={t.overview} aria-pressed={overview} onClick={() => setOverview(value => !value)}><BarChart3 size={16} /></Button>
     </div>;
 
-  return <section className="planning-view planning-parity page-light">
+  return <section ref={view} className="planning-view planning-parity page-light page-frame">
     <header className="page-head"><div className="page-head-main"><div className="page-title-block"><h1 className="page-title">{t.timeline}</h1></div>{actions}</div></header>
     <ErrorState message={error} onRetry={refresh} />{warning && <div className="notice" role="status">{warning}</div>}
-    <ErrorState variant="saved-input" message={calendarOpen ? null : planningError} pending={planningPending} onRetry={() => retryPlanning.current()} />
+    {/* 2026-12-07: an open plan form or dialog states its own failure, so the shared line waits until it closes. */}
+    <ErrorState variant="saved-input" className="timeline-plan-error" message={calendarOpen || locked ? null : planningError} pending={planningPending} onRetry={() => retryPlanning.current()} />
     {catalog?.warnings.filter(message => /(?:deckmate|freetion)-(runs|milestones)/u.test(message)).map(message => <div key={message} className="notice">{message}</div>)}
     {!catalog && !error && <LoadingState message={t.loading} />}
-    {catalog && <div className="timeline-axis-panel glass-panel"><div className="timeline-band"><div className="timeline-scroll" ref={scrollRef} tabIndex={0} role="region" aria-label={t.axisLabel}
-      onKeyDown={event => { if (event.target !== event.currentTarget) return; if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); event.currentTarget.scrollLeft += event.key === 'ArrowRight' ? dayWidth * 7 : -dayWidth * 7; } if (event.key === 'Home') { event.preventDefault(); event.currentTarget.scrollLeft = model.today - event.currentTarget.clientWidth * .22; } }}
-      onPointerDown={event => { if (event.button !== 0 || (event.target as Element).closest('button')) return; drag.current = { pointer: event.pointerId, start: event.clientX, left: event.currentTarget.scrollLeft }; event.currentTarget.setPointerCapture(event.pointerId); }}
-      onPointerMove={event => { if (drag.current?.pointer === event.pointerId) event.currentTarget.scrollLeft = drag.current.left - (event.clientX - drag.current.start); }}
-      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>
-      <div className="timeline-canvas" style={{ width: model.width, height }}>
-        {model.months.map(date => <span key={date} className="timeline-month" style={{ left: offset(date), top: band.month, width: dayDistance(date, monthStart(date, 1)) * dayWidth }}><span className="timeline-month-label"><ReservedText values={{ en: monthName(date, 'en'), ru: monthName(date, 'ru') }} /><small>{date.slice(0, 4)}</small></span></span>)}
-        {model.months.map(date => <span key={`strip-${date}`} className="timeline-month-strip" style={{ left: offset(date), top: stripTop, width: dayDistance(date, monthStart(date, 1)) * dayWidth }} aria-hidden="true" />)}
-        {model.weeks.map(date => <span key={date} className={`timeline-week-label${date <= today && today < addDays(date, 7) ? ' is-current' : ''}`} style={{ left: offset(date), top: weekTop, width: dayWidth * 7 }}>{isoWeek(date).toLocaleString(locale(lang))}</span>)}
-        <span className="timeline-now-line" style={{ left: model.now, top: band.rows - 2 }} aria-hidden="true" />
-        <span className="timeline-now" style={{ left: model.now, top: stripTop }}><ReservedText values={{ en: formatPlanningDate(today, 'en'), ru: formatPlanningDate(today, 'ru') }} /></span>
-        <div className="timeline-past" style={{ width: model.now }} aria-hidden="true" />
+    {catalog && <PlanningAxisScale {...model} today={today} inset={inset} height={height} monthTop={band.month} stripTop={stripTop} weekTop={weekTop} lineTop={band.rows - 2} label={t.axisLabel}>{project => <>
         {milestoneMarks.map(mark => {
           const [milestone] = mark.items;
-          const summary = metrics(cards.filter(card => card.milestone === milestone.id));
-          const marker = <button disabled={locked} className={`timeline-milestone-marker${milestone.date < today ? ' is-past' : ''}`} style={{ left: mark.x, top: rows.milestones, color: milestone.color }}
+          const summary = milestoneMetrics.get(milestone.id) ?? metrics([]);
+          const marker = <button disabled={locked} data-axis-date={milestone.date} className={`timeline-milestone-marker${milestone.date < today ? ' is-past' : ''}`} style={{ left: project(mark.x), top: rows.milestones, color: milestone.color }}
             aria-label={mark.items.length > 1 ? t.cluster(mark.items.length, formatPlanningDate(milestone.date, lang)) : t.milestone(milestone.title)}
             aria-pressed={selection?.kind === 'milestone' && mark.items.some(item => item.id === selection.id)}
             title={mark.items.length > 1 ? undefined : t.milestoneTitle(milestone.title, formatPlanningDate(milestone.date, lang), countdown(milestone.date, today, lang), summary.done, summary.tasks)}
@@ -369,7 +374,7 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
         {dueMarks.map(mark => {
           const [[date, due]] = mark.items;
           const tone = dueTone(mark.items.flatMap(([, group]) => group), mark.items[0][0]);
-          const marker = <button disabled={locked} className={`timeline-due-marker${tone}`} style={{ left: mark.x, top: rows.due }}
+          const marker = <button disabled={locked} data-axis-date={date} className={`timeline-due-marker${tone}`} style={{ left: project(mark.x), top: rows.due }}
             aria-label={mark.items.length > 1 ? t.cluster(mark.items.length, formatPlanningDate(date, lang)) : t.dueMarker(formatPlanningDate(date, lang))}
             aria-pressed={selection?.kind === 'dueDate' && mark.items.some(([itemDate]) => itemDate === selection.id)}
             title={mark.items.length > 1 ? undefined : t.dueMarkerTitle(member?.label ?? '', formatPlanningDate(date, lang), due.length)}
@@ -378,27 +383,27 @@ export function TimelineView({ snapshot, refreshKey, selectCurrentRun = false, o
           return mark.items.length > 1 ? <TimelineCluster key={date} trigger={marker} entries={mark.items.map(([itemDate, group]) => ({ key: itemDate, icon: <Bell size={14} aria-hidden="true" />, label: t.dueMarkerTitle(member?.label ?? '', formatPlanningDate(itemDate, lang), group.length), date: '', onSelect: () => choose({ kind: 'dueDate', id: itemDate }) }))} />
             : <span key={date} className="timeline-mark">{marker}</span>;
         })}
-        {[...new Map(lanes.placed.map(({ run, lane }) => [lane, run])).entries()].map(([lane, run]) => <div key={lane} className="timeline-lane-label" style={{ top: runsTop + lane * band.lane }}><span>{catalog.runConfigurations?.find(configuration => configuration.id === run.configurationId)?.shortName ?? t.timeline}</span></div>)}
+        {[...new Map(lanes.placed.map(({ run, lane }) => [lane, run])).entries()].map(([lane, run]) => <div key={lane} className="timeline-lane-label" style={{ top: runsTop + lane * laneHeight }}><span>{catalog.runConfigurations?.find(configuration => configuration.id === run.configurationId)?.shortName ?? t.timeline}</span></div>)}
         {lanes.placed.map(({ run, lane }) => {
-          const runCards = cards.filter(card => card.run === run.id);
+          const runCards = runCardsById.get(run.id) ?? [];
           const active = !run.finishedAt && run.start <= today && run.end >= today;
           const configuration = catalog.runConfigurations?.find(candidate => candidate.id === run.configurationId);
-          const width = dayDistance(run.start, addDays(run.end, 1)) * dayWidth - 6;
-          return <button disabled={locked} key={run.id} className={`timeline-run${active ? ' is-active' : ''}${run.finishedAt || run.end < today ? ' is-past' : ''}`} style={{ left: offset(run.start) + 3, width, top: runsTop + lane * band.lane + 18, borderColor: configuration?.color }} aria-label={t.openRun(bandRunLabel(run))} aria-pressed={selection?.kind === 'run' && selection.id === run.id} title={t.runTitle(bandRunLabel(run), formatPlanningDate(run.start, lang), formatPlanningDate(run.end, lang), runCards.length)} onClick={() => choose({ kind: 'run', id: run.id })}><span>{width < 100 ? run.number.toLocaleString(locale(lang)) : runLabel(run, lang)}</span><PlanningProgress cards={runCards} /></button>;
+          const left = project(offset(run.start) + 3);
+          const width = project(offset(run.end) + dayWidth - 3) - left;
+          return <button disabled={locked} key={run.id} data-axis-date={run.start} data-axis-end={run.end} className={`timeline-run${active ? ' is-active' : ''}${run.finishedAt || run.end < today ? ' is-past' : ''}`} style={{ left, width, top: runsTop + lane * laneHeight + 18, borderColor: configuration?.color }} aria-label={t.openRun(bandRunLabel(run))} aria-pressed={selection?.kind === 'run' && selection.id === run.id} title={t.runTitle(bandRunLabel(run), formatPlanningDate(run.start, lang), formatPlanningDate(run.end, lang), runCards.length)} onClick={() => choose({ kind: 'run', id: run.id })}><span>{width < 100 ? run.number.toLocaleString(locale(lang)) : runLabel(run, lang)}</span><PlanningProgress cards={runCards} /></button>;
         })}
-      </div>
-    </div></div></div>}
+      </>}</PlanningAxisScale>}
     {catalog && overview && <section className="planning-overview glass-panel" aria-label={t.overview}>{milestones.map(milestone => {
-      const summary = metrics(cards.filter(card => card.milestone === milestone.id));
+      const summary = milestoneMetrics.get(milestone.id) ?? metrics([]);
       return <article className="planning-overview-row" key={milestone.id}>
-      <button className="planning-overview-title" onClick={() => choose({ kind: 'milestone', id: milestone.id })}><span className="planning-diamond" style={{ color: milestone.color }} /><strong className="planning-overview-name">{milestone.title}</strong><span>{formatPlanningDate(milestone.date, lang)}</span><small>{countdown(milestone.date, today, lang)}</small></button>
-      <div className="planning-count"><span>{stateLabel('done', lang)} <span className="page-number">{summary.done.toLocaleString(locale(lang))} / {summary.tasks.toLocaleString(locale(lang))}</span></span><span>{t.remainingEffort} <span className="page-number">{(summary.effort - summary.doneEffort).toLocaleString(locale(lang))}</span></span></div>
+      <button className="planning-overview-title" onClick={() => choose({ kind: 'milestone', id: milestone.id })}><strong className="planning-overview-name"><span className="planning-diamond" style={{ color: milestone.color }} />{milestone.title}</strong><small>{formatPlanningDate(milestone.date, lang)} · {countdown(milestone.date, today, lang)}</small></button>
+      <PlanningCount summary={summary} />
     </article>;
     })}{!milestones.length && (writable
       ? <EmptyState variant="first-run" title={t.noMilestones} art="milestone"
           message={t.createHintBefore + ' + ' + t.createHintAfter} action={{ label: t.createMilestone, onClick: () => openCalendar({ kind: 'milestone', date: today }) }} />
       : <EmptyState variant="first-run" art="milestone" title={t.noMilestones} message={t.readOnlyPlanHint} />)}</section>}
-    {catalog && validSelection && !overview && selection && <div className="timeline-scope-panel glass-panel"><PlanningScope key={`${selection.kind}:${selection.id}:${selection.kind === 'dueDate' ? member?.id : ''}`} title={title} subtitle={subtitle} retainedPlan={retainedPlan} target={selection.kind === 'dueDate' ? undefined : selection} cards={selectedCards} catalog={catalog} snapshot={snapshot} pending={pending || planningPending} onEdit={edit} onOpenCard={onOpenCard} onLockChange={setLocked} onDirtyChange={setScopeDirty} onPlanningEdit={savePlanning} planningError={planningError} onDeleted={() => { setSelection(null); if (storageKey) { try { localStorage.removeItem(storageKey); } catch { /* 2026-11-05: navigation memory is optional. */ } } }} /></div>}
+    {catalog && validSelection && !overview && selection && <div className="timeline-scope-panel glass-panel"><PlanningScope key={`${selection.kind}:${selection.id}:${selection.kind === 'dueDate' ? member?.id : ''}`} title={title} subtitle={subtitle} retainedPlan={retainedPlan} target={selection.kind === 'dueDate' ? undefined : selection} cards={selectedCards} catalog={catalog} snapshot={snapshot} pending={pending || planningPending} onEdit={edit} onOpenCard={onOpenCard} onLockChange={setLocked} onDirtyChange={setScopeDirty} onPlanningEdit={savePlanning} planningError={planningError} onDeleted={planDeleted} /></div>}
     {catalog && !validSelection && !overview && <aside className="timeline-nothing glass-panel"><EmptyState variant="first-run" title={<ReservedText values={{ en: text.en.nothingSelected, ru: text.ru.nothingSelected }} />} art="milestone"
       message={<ReservedText values={{ en: emptyMessage('en'), ru: emptyMessage('ru') }} />} /></aside>}
     {catalog && <PlanningCalendar open={calendarOpen} selected={selection} onClose={hideCalendar} draft={calendarDraft} onDraftChange={setCalendarDraft} onDirtyChange={setCalendarDirty}

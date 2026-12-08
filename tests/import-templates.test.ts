@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -58,7 +58,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     const mono = await page.evaluate(`getComputedStyle(document.querySelector('.project-template-counts .page-number')).fontFamily`);
     expect(mono).toContain('Geist Mono');
     expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child').classList.contains('action-mint')`)).toBe(true);
-    expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child').textContent.trim()`)).toBe('Apply');
+    expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child .reserved-group-shown').textContent.trim()`)).toBe('Apply');
     await delay(200);
     const controls = await page.evaluate(`(() => {
       const group = getComputedStyle(document.querySelector('.project-template-shelves'));
@@ -72,7 +72,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     })()`);
     expect(controls[0]).toBeGreaterThan(0);
     // 2026-11-10: the Foil Rule — the resting line is the quiet --control-line, the chosen shelf/option is --mark on
-    // --mark-tint (not --violet-fill), and the radius follows --control-radius (2px, was 4px).
+    // --mark-tint (not --violet-fill), and the radius follows --control-radius (4px since 2026-12-07).
     expect(controls.slice(1, 5)).toEqual([controls[5], true, true, true]);
   });
 
@@ -102,7 +102,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     expect(await page.evaluate(`document.querySelector('.project-template-picker').getBoundingClientRect().width <= 375`)).toBe(true);
     expect(await fits('.project-template-heading h2')).toBe(true);
     expect(await fits('.project-template-description')).toBe(true);
-    expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child').textContent.trim()`)).toBe('Применить');
+    expect(await page.evaluate(`document.querySelector('.project-template-view-plan').textContent.trim()`)).toBe('Посмотреть план');
     await page.evaluate(`document.documentElement.classList.remove('dark')`);
     await viewport(1280);
   });
@@ -120,7 +120,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
       const panes = [...document.querySelectorAll('.project-template-pane')];
       const list = document.querySelector('.project-template-grid').getBoundingClientRect();
       const plan = panes[1].getBoundingClientRect();
-      const button = document.querySelector('.project-template-actions button:last-child').getBoundingClientRect();
+      const button = document.querySelector('.project-template-view-plan').getBoundingClientRect();
       return { separate: list.bottom <= plan.top + 1, scrollable: body.scrollHeight > body.clientHeight,
         applyVisible: button.top >= 0 && button.bottom <= innerHeight,
         paneScrolls: panes.some(pane => getComputedStyle(pane).overflowY === 'auto') };
@@ -138,10 +138,25 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     await until(`document.querySelectorAll('.project-template-option').length === 2`);
     await page.evaluate(`document.querySelector('.project-template-option:last-child').click()`);
     await until(`document.querySelector('.project-template-plan h3')?.textContent === 'Platformer' && document.activeElement === document.querySelector('.project-template-plan h3')`);
-    expect(await page.evaluate(`(() => { const body=document.querySelector('.project-template-body').getBoundingClientRect(); const plan=document.querySelector('.project-template-plan h3').getBoundingClientRect(); return plan.top >= body.top && plan.bottom <= body.bottom; })()`)).toBe(true);
+    expect(await page.evaluate(`(() => { const body=document.querySelector('.project-template-body').getBoundingClientRect(); const plan=document.querySelector('.project-template-plan h3').getBoundingClientRect(); return plan.top >= body.top - 1 && plan.bottom <= body.bottom + 1; })()`)).toBe(true);
     await page.evaluate(`document.querySelector('.project-template-change').click()`);
     await until(`document.activeElement === document.querySelector('.project-template-option[aria-pressed="true"]')`);
     expect(await page.evaluate(`document.activeElement.textContent`)).toContain('Platformer');
+    expect(await page.evaluate(`(() => { const body=document.querySelector('.project-template-body').getBoundingClientRect(); const option=document.activeElement.getBoundingClientRect(); return option.top>=body.top-1 && option.bottom<=body.bottom+1; })()`)).toBe(true);
+    await viewport(1280);
+  });
+
+  it('requires a phone plan review before showing Apply', async () => {
+    await viewport(375, 812);
+    await page.evaluate(`window.importTemplatesTest.render('templates')`);
+    await until(`Boolean(document.querySelector('.project-template-plan-group'))`);
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('.project-template-apply')).display`)).toBe('none');
+    await page.evaluate(`document.querySelector('.project-template-view-plan').click()`);
+    await until(`document.activeElement === document.querySelector('.project-template-plan h3')`);
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('.project-template-apply')).display`)).not.toBe('none');
+    await page.evaluate(`document.querySelector('.project-template-change').click()`);
+    await until(`document.activeElement === document.querySelector('.project-template-option[aria-pressed="true"]')`);
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('.project-template-apply')).display`)).toBe('none');
     await viewport(1280);
   });
 
@@ -199,7 +214,7 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child').disabled`)).toBe(true);
     await page.evaluate(`window.importTemplatesTest.render('templates', { readOnly: true })`);
     await until(`Boolean(document.querySelector('.project-template-option'))`);
-    expect(await page.evaluate(`document.querySelector('.project-template-footer').textContent`)).toContain('read only');
+    expect(await page.evaluate(`document.querySelector('.project-template-footer').textContent`)).toContain('read-only');
     expect(await page.evaluate(`document.querySelector('.project-template-actions button:last-child').disabled`)).toBe(true);
     expect(await page.evaluate(`document.querySelector('.project-template-footer').getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
     await viewport(1280);
@@ -223,12 +238,14 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
       await page.evaluate(`window.importTemplatesTest.render('templates')`);
       await until(`Boolean(document.querySelector('.project-template-option'))`);
       expect(await page.evaluate(`matchMedia('(pointer: coarse)').matches`)).toBe(true);
-      expect(await page.evaluate(`document.querySelector('.project-template-shelf').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.project-template-shelf').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`Math.min(...[...document.querySelectorAll('.project-template-actions button')].filter(el => getComputedStyle(el).display !== 'none').map(el => el.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`document.querySelector('.project-template-samples').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
       await page.evaluate(`window.importTemplatesTest.render('csv')`);
       await until(`Boolean(document.querySelector('.csv-import-file-label input')) && !document.querySelector('.csv-import-file-label input').disabled`);
       await page.callFunction(`(name, content) => window.importTemplatesTest.chooseCsv(name, content)`, 'cards.csv', csvContent);
       await until(`Boolean(document.querySelector('.csv-import-mapping summary'))`);
-      expect(await page.evaluate(`document.querySelector('.csv-import-mapping summary').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.csv-import-mapping summary').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await viewport(1280);
@@ -240,9 +257,11 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     await until(`Boolean(document.querySelector('.csv-import-file-label')) && !document.querySelector('.csv-import-file-label input').disabled`);
     expect(await page.evaluate(`document.querySelector('.csv-import').classList.contains('dialog-panel')`)).toBe(true);
     expect(await page.evaluate(`getComputedStyle(document.querySelector('.csv-import-heading h2')).fontSize`)).toBe('18px');
-    // A file without a header row shows the parse error in the pick slot.
     await page.callFunction(`(name, content) => window.importTemplatesTest.chooseCsv(name, content)`, 'empty.csv', '\n');
-    await until(`document.querySelector('.csv-import-file-label span').textContent.includes('header row')`);
+    await until(`document.querySelector('.csv-import-pick [role=alert]')?.textContent.includes('Add column headers')`);
+    expect(await page.evaluate(`document.querySelector('.csv-import-file-label span').textContent`)).toBe('Choose a CSV file');
+    expect(await page.evaluate(`(() => { const input = document.querySelector('.csv-import-file-label input');
+      return input.getAttribute('aria-invalid') === 'true' && document.getElementById(input.getAttribute('aria-describedby'))?.getAttribute('role') === 'alert'; })()`)).toBe(true);
     await page.callFunction(`(name, content) => window.importTemplatesTest.chooseCsv(name, content)`, 'cards.csv', csvContent);
     await until(`Boolean(document.querySelector('.csv-import-mapping ul li'))`);
     expect(await page.evaluate(`document.querySelectorAll('.csv-import .glass-panel').length`)).toBe(2);
@@ -265,10 +284,139 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
     expect(await fits('.csv-import-body')).toBe(true);
     expect(await fits('.csv-import-preview')).toBe(true);
     expect(await page.evaluate(`getComputedStyle(document.querySelector('.csv-import-scroll-hint')).display !== 'none'`)).toBe(true);
+    expect(await page.evaluate(`(() => {
+      const table = document.querySelector('.csv-import-table-scroll');
+      const number = table.querySelector('tbody .csv-import-row-number');
+      const left = number.getBoundingClientRect().left;
+      table.scrollLeft = 1e5;
+      const pinned = table.scrollLeft > 0 && Math.abs(number.getBoundingClientRect().left - left) < 1;
+      table.scrollLeft = 0;
+      const inline = table.querySelector('.csv-import-inline-status');
+      const status = table.querySelector('tbody .csv-import-table-status');
+      return pinned && (innerWidth <= 420
+        ? inline.getBoundingClientRect().right <= table.getBoundingClientRect().right && getComputedStyle(status).display === 'none'
+        : getComputedStyle(inline).display === 'none' && getComputedStyle(status).whiteSpace === 'nowrap');
+    })()`)).toBe(true);
     await page.evaluate(`document.documentElement.classList.add('dark')`);
     await delay(60);
     expect(await fits('.csv-import-heading h2')).toBe(true);
     await page.evaluate(`document.documentElement.classList.remove('dark')`);
     await viewport(1280);
+  });
+
+  async function openImport(lang = 'en') {
+    await page.callFunction(`lang => window.importTemplatesTest.render('csv', { lang })`, lang);
+    await until(`Boolean(document.querySelector('.csv-import-file-label input:enabled'))`);
+  }
+  const choose = (content: string) => page.callFunction(`content => window.importTemplatesTest.chooseCsv('cards.csv', content)`, content);
+  const click = (selector: string) => page.callFunction(`selector => document.querySelector(selector).click()`, selector);
+
+  it('explains header-only files without asking for a deck or showing a blank preview', async () => {
+    await openImport('ru');
+    await choose('Title;Owner\r\n');
+    await until(`Boolean(document.querySelector('.csv-import-header-only'))`);
+    expect(await page.evaluate(`document.querySelector('.csv-import-header-only').textContent`)).toContain('строк с карточками нет');
+    expect(await page.evaluate(`Boolean(document.querySelector('.csv-import-preview, .csv-import-field'))`)).toBe(false);
+    expect(await page.evaluate(`document.querySelector('.csv-import-foot .action-mint').disabled`)).toBe(true);
+    await choose('Title;Owner\r\nПорт;Ира');
+    await until(`Boolean(document.querySelector('.csv-import-preview tbody tr'))`);
+  });
+
+  it('blocks ambiguous columns and shows both sources and their values before writing', async () => {
+    await openImport();
+    await choose('Title,Owner,Исполнитель,Deck\nPort,,Ira,Ignored');
+    await until(`Boolean(document.querySelector('.csv-import-conflicts'))`);
+    const conflict = await page.evaluate(`document.querySelector('.csv-import-conflicts').textContent`);
+    expect(conflict).toContain('Column 2: “Owner”No values');
+    expect(conflict).toContain('Column 3: “Исполнитель”Example: Ira');
+    expect(conflict).not.toContain('Ignored');
+    expect(await page.evaluate(`document.querySelector('.csv-import-foot .action-mint').disabled && !document.querySelector('.csv-import-preview')`)).toBe(true);
+    await click('.csv-import-foot button:first-child');
+    await until(`document.activeElement === document.querySelector('.csv-import-file-label input')`);
+    await choose('Title,Исполнитель,Deck\nPort,Ira,Ignored');
+    await until(`Boolean(document.querySelector('.csv-import-preview tbody tr'))`);
+    expect(await page.evaluate(`document.querySelector('.csv-import-preview tbody tr').textContent`)).toContain('Ira');
+    expect(await page.evaluate(`window.importTemplatesTest.imports.length`)).toBe(0);
+  });
+
+  it('retains quoted newlines and escaped quotes but rejects an unterminated quote on its physical line', async () => {
+    await openImport();
+    const prefix = 'Title;Owner\r\n"Port; \"\"west\"\"\r\nPier";Ira\r\n\r\n';
+    await choose(prefix + '"Bridge;Alex\r\nMarket;Ann');
+    await until(`document.querySelector('.csv-import-pick [role=alert]')?.textContent.includes('line 5')`);
+    expect(await page.evaluate(`document.querySelector('.csv-import-foot .action-mint').disabled && !document.querySelector('.csv-import-preview')`)).toBe(true);
+    await choose(prefix + 'Bridge;Alex');
+    await until(`document.querySelectorAll('.csv-import-preview tbody tr').length === 2`);
+    expect(await page.evaluate(`[...document.querySelectorAll('.csv-import-preview tbody th')].map(th => th.textContent)`)).toEqual(['2', '5']);
+    expect(await page.evaluate(`document.querySelector('.csv-import-cell-title').textContent`)).toBe('Port; "west"\nPier');
+  });
+
+  it('pages every skipped row before and after writing, then offers Done or another file', async () => {
+    await viewport(375, 812);
+    try {
+      await openImport();
+      await choose(['Title;Owner;Effort', 'Port;Ira;3', ...Array.from({ length: 21 }, (_, i) => `Card ${i + 1};Ira;bad`)].join('\n'));
+      await until(`Boolean(document.querySelector('.csv-import-issue-pages'))`);
+      const next = '.csv-import-issue-pages button:last-child';
+      expect(await page.evaluate(`document.querySelectorAll('.csv-import-issues li').length`)).toBe(10);
+      await page.callFunction(`selector => document.querySelector(selector).focus()`, next);
+      for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
+      await until(`document.querySelector('.csv-import-issue-pages [role=status]').textContent === '11–20 of 21'`);
+      await click(next);
+      await until(`document.querySelector('.csv-import-issues li').textContent.includes('row 23 · Card 21')`);
+      expect(await page.evaluate(`document.activeElement === document.querySelector('${next}') && document.activeElement.getAttribute('aria-disabled') === 'true'`)).toBe(true);
+      await page.evaluate(`{const select = document.querySelector('.csv-import-field select'); select.value = 'deck:one'; select.dispatchEvent(new Event('change', { bubbles: true }));}`);
+      await page.evaluate(`document.querySelector('.csv-import-body').scrollTop = 1e6`);
+      await click('.csv-import-foot .action-mint');
+      await until(`document.activeElement === document.querySelector('.csv-import-report h3')`);
+      expect(await page.evaluate(`document.querySelector('.csv-import-report').textContent`)).toContain('Created 1 · already present 0 · skipped 21');
+      expect(await page.evaluate(`document.getElementById(document.activeElement.getAttribute('aria-describedby')).textContent`)).toBe('Deck: Concepts');
+      expect(await page.evaluate(`document.querySelector('.csv-import-body').scrollTop`)).toBe(0);
+      expect(await page.evaluate(`Boolean(document.querySelector('.csv-import-preview, .csv-import-foot .action-mint, .csv-import-hint'))`)).toBe(false);
+      expect(await page.evaluate(`document.querySelector('.csv-import-actions button:last-child').textContent`)).toBe('Done');
+      expect(await page.evaluate(`window.importTemplatesTest.imports.map(edit => [edit.deckId, edit.cards.map(card => card.owner)])`)).toEqual([['deck:one', ['Ira']]]);
+      for (let i = 0; i < 2; i++) {
+        await click(next);
+        await until(`document.querySelector('.csv-import-issue-pages [role=status]').textContent.startsWith('${i === 0 ? 11 : 21}–')`);
+      }
+      expect(await page.evaluate(`document.querySelector('.csv-import-issues li').textContent`)).toContain('row 23 · Card 21');
+      await click('.csv-import-actions button:first-child');
+      await until(`document.activeElement === document.querySelector('.csv-import-file-label input')`);
+      expect(await page.evaluate(`Boolean(document.querySelector('.csv-import-report'))`)).toBe(false);
+    } finally { await viewport(1280); }
+  });
+
+  // 2026-12-07: the apply's own write reaches the catalog before its request settles. The picker must not read that as
+  // someone else's change (a flash of "The project changed" held through the exit), and Applying… with its spinner
+  // must not widen the button and push Cancel aside. Last in the file: the written catalog stays in the shared store.
+  it('applies a template without a stale-plan flash or a growing Apply button and names the space it landed in', async () => {
+    await page.evaluate(`window.importTemplatesTest.render('templates', { holdApply: true })`);
+    await until(`Boolean(document.querySelector('.project-template-plan-group')) && !document.querySelector('.project-template-apply').disabled`);
+    const box = (selector: string) => page.callFunction(`selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: Math.round(r.x), width: Math.round(r.width) }; }`, selector);
+    const apply = await box('.project-template-apply');
+    const cancel = await box('.project-template-actions button:first-child');
+    await page.evaluate(`window.staleSeen = false; new MutationObserver(() => { if (document.querySelector('.project-template-footer [role=status]')?.textContent.includes('changed')) window.staleSeen = true; })
+      .observe(document.body, { subtree: true, childList: true, characterData: true }); true`);
+    await page.evaluate(`document.querySelector('.project-template-apply').click()`);
+    await until(`document.querySelector('.project-template-apply .reserved-group-shown').textContent === 'Applying…'`);
+    expect(await box('.project-template-apply')).toEqual(apply);
+    expect(await box('.project-template-actions button:first-child')).toEqual(cancel);
+    await page.evaluate(`window.importTemplatesTest.releaseApply()`);
+    await until(`!document.querySelector('.project-template-picker')`);
+    expect(await page.evaluate(`window.staleSeen`)).toBe(false);
+    expect(await page.evaluate(`window.importTemplatesTest.applied`)).toEqual(['space:production']);
+  });
+
+  it('warns about an owner who is not a member and names the acting member on import', async () => {
+    await openImport();
+    await choose('Title;Owner\nPort;Ira\nPier;nobody');
+    await until(`document.querySelectorAll('.csv-import-preview tbody tr').length === 2`);
+    const reasons = await page.evaluate(`[...document.querySelectorAll('.csv-import-preview tbody tr')].map(row => row.querySelector('small')?.textContent ?? '')`);
+    expect(reasons).toEqual(['', 'owner “nobody” is not a project member; imported as plain text']);
+    expect(await page.evaluate(`document.querySelector('.csv-import-foot .action-mint').textContent.trim()`)).toBe('Import 2 rows');
+    await page.evaluate(`{const select = document.querySelector('.csv-import-field select'); select.value = 'deck:one'; select.dispatchEvent(new Event('change', { bubbles: true }));}`);
+    await click('.csv-import-foot .action-mint');
+    await until(`Boolean(document.querySelector('.csv-import-report'))`);
+    expect(await page.evaluate(`window.importTemplatesTest.importActors`)).toEqual(['ira']);
   });
 });

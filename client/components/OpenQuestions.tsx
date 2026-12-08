@@ -15,6 +15,8 @@ import { copyText } from '../clipboard.ts';
 import { formatShortcut, primaryModifierPressed, shortcutAria } from '../shortcut-format.ts';
 import type { CatalogAction } from '../useCatalog.ts';
 import { decisionsOf, questionsOf, targetDetails, type Decision, type Question } from '../question-model.ts';
+import { ReservedState } from '../ReservedText.tsx';
+import { EmptyState } from './EmptyState.tsx';
 import { Button } from './ui/button.tsx';
 import { CardOwnerAvatar } from './CardOwnerAvatar.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -34,7 +36,7 @@ const text = defineText({
   appliedOn: (date: string) => `Applied: ${date}`,
   cancel: 'Cancel', save: 'Save', send: 'Ask', saving: 'Saving…',
   answerRequired: 'Enter an answer.', questionRequired: 'Enter a question.',
-  notSaved: 'Not saved. Check the catalog message and try again; your text is preserved.',
+  notSaved: 'Not saved. See the error message in Decks and try again; your text is preserved.',
   stale: 'The card changed. Review your draft before using the current version.', useCurrent: 'Use current version',
   changedQuestion: 'The question changed. Copy your answer before closing this form.',
   readOnly: 'This source is read-only.', toApply: 'to apply', applied: 'applied',
@@ -50,9 +52,9 @@ const text = defineText({
   sectionHint: 'Укажите идентификатор раздела, например working-notes для «Working notes». Без него цель — вся карточка.',
   pendingHint: 'После изменения цели подтвердите внесение отдельно через CLI или с помощью агента. Агент автоматически не запускается.',
   appliedOn: (date: string) => `Внесено: ${date}`,
-  cancel: 'Отмена', save: 'Записать', send: 'Спросить', saving: 'Записываю…',
+  cancel: 'Отмена', save: 'Записать', send: 'Спросить', saving: 'Запись…',
   answerRequired: 'Введите ответ.', questionRequired: 'Введите вопрос.',
-  notSaved: 'Не сохранено. Проверьте сообщение каталога и повторите; текст сохранён.',
+  notSaved: 'Не сохранено. Прочитайте сообщение об ошибке в Decks и повторите; текст сохранён.',
   stale: 'Карточка изменилась. Проверьте черновик перед использованием актуальной версии.', useCurrent: 'Использовать актуальную версию',
   changedQuestion: 'Вопрос изменился. Скопируйте ответ перед закрытием формы.',
   readOnly: 'Источник открыт только для чтения.', toApply: 'к внесению', applied: 'внесено',
@@ -274,7 +276,7 @@ export function OpenQuestions({ id, card, catalog, writable, disabled, onEdit, o
           setAskDraft(value => value && { ...value, sourceHash: card.sourceHash }); setError('');
         }}>{t.useCurrent}</Button> : <Button type="submit" size="sm" disabled={locked || (answerDraft ? !answerDraft.answer.trim() || !answerAuthor : !askDraft?.text.trim())}
           aria-busy={saving || undefined} aria-keyshortcuts={shortcutAria(shortcut)} title={t.shortcut(formatShortcut(shortcut).display, formatShortcut({ key: 'Escape' }).display)}>
-          {saving ? t.saving : submitLabel}</Button>}
+          <ReservedState shown={saving ? t.saving : submitLabel} other={saving ? submitLabel : t.saving} /></Button>}
       </span>
     </div>
     <span className="visually-hidden" role="status">{saving ? t.saving : ''}</span>
@@ -285,10 +287,10 @@ export function OpenQuestions({ id, card, catalog, writable, disabled, onEdit, o
     {formFooter}
   </form>;
 
-  return <section ref={container} id={id} className="open-questions" aria-label={t.panel}>
+  return <section ref={container} id={id} className="open-questions" data-open-empty={questions.length === 0 || undefined} aria-label={t.panel}>
     {(card.openQuestionWarnings?.length ?? 0) > 0 && <ul className="open-question-warnings">{card.openQuestionWarnings!.map((warning, index) => <li key={index}><AlertCircle size={13} aria-hidden="true" />{warning}</li>)}</ul>}
     <h3 className="questions-section-title">{t.open} <span className="page-number">{questions.length}</span></h3>
-    {questions.length === 0 ? <p className="open-questions-empty">{t.noQuestions}</p> : <Tooltip.Provider><ul className="open-questions-list">{questions.map((question, index) => {
+    {questions.length === 0 ? <EmptyState compact className="open-questions-empty" message={t.noQuestions} /> : <Tooltip.Provider><ul className="open-questions-list">{questions.map((question, index) => {
       const item = items.find(candidate => candidate.position?.start.offset === parsed?.[index]?.start);
       const answering = answerVisible && answerDraft?.questionIndex === index;
       const target = targetDetails(question.target, card, catalog, lang);
@@ -313,12 +315,24 @@ export function OpenQuestions({ id, card, catalog, writable, disabled, onEdit, o
     })}</ul></Tooltip.Provider>}
     {answerDraft && !answerVisible && <div className="open-question-orphan"><p className="open-question-text">{answerDraft.question.text}</p>{answerForm}</div>}
     <span className="visually-hidden" aria-live="polite" aria-atomic="true">{visibleCopyFeedback?.message ?? ''}</span>
-    {decisions.length > 0 && <section className="open-questions-resolved"><h3 className="questions-section-title">{t.decisions} <span className="page-number">{decisions.length}</span></h3>{decisions.some(decision => !decision.applied) && <p className="open-question-hint pending-hint">{t.pendingHint}</p>}<ul className="resolved-list">{decisions.map((decision, index) => <li className="resolved-item" key={decision.index ?? index}>
-      {decision.question && <p className="resolved-question">{decision.question} →</p>}
-      <div className="resolved-decision"><Markdown tree={decision.nodes ? { type: 'root', children: decision.nodes } : parseEditorMarkdown(decision.answer)} rawMarkdown={decision.nodes ? card.markdown : decision.answer} source={source} path={card.path} members={catalog.members} cards={catalog.cards} onOpenCard={onSelect} /></div>
-      <QuestionTarget target={targetDetails(decision.target, card, catalog, lang)} source={source} onSelect={onSelect} disabled={locked || active} />
-      <div className="resolved-attribution">{(decision.by || decision.date) && <span>{[decision.by, decision.date].filter(Boolean).join(' · ')}</span>}<DecisionStatus decision={decision} card={card} catalog={catalog} source={source} onSelect={onSelect} disabled={locked || active} />{decision.applied && <span>{t.appliedOn(decision.applied)}</span>}</div>
-    </li>)}</ul></section>}
+    {decisions.length > 0 && <section className="open-questions-resolved">
+      <h3 className="questions-section-title">{t.decisions} <span className="page-number">{decisions.length}</span></h3>
+      <ul className="resolved-list">{decisions.map((decision, index) => {
+        const target = targetDetails(decision.target, card, catalog, lang);
+        const byline = [decision.by, decision.date].filter(Boolean).join(' · ');
+        return <li className="resolved-item" key={decision.index ?? index}>
+          {decision.question && <p className="resolved-question">{decision.question} →</p>}
+          <div className="resolved-decision"><Markdown tree={decision.nodes ? { type: 'root', children: decision.nodes } : parseEditorMarkdown(decision.answer)} rawMarkdown={decision.nodes ? card.markdown : decision.answer} source={source} path={card.path} members={catalog.members} cards={catalog.cards} onOpenCard={onSelect} /></div>
+          <div className="resolved-attribution">
+            {!target.isCurrent && <span className="resolved-detail"><QuestionTarget target={target} source={source} onSelect={onSelect} disabled={locked || active} /></span>}
+            {byline && <span className="resolved-detail">{byline}</span>}
+            {decision.applied && <span className="resolved-detail">{t.appliedOn(decision.applied)}</span>}
+            <DecisionStatus decision={decision} card={card} catalog={catalog} source={source} onSelect={onSelect} disabled={locked || active} />
+          </div>
+        </li>;
+      })}</ul>
+      {decisions.some(decision => !decision.applied) && <p className="open-question-hint pending-hint">{t.pendingHint}</p>}
+    </section>}
     {!writable && <p className="open-questions-readonly">{t.readOnly}</p>}
     {writable && !active && <Button type="button" variant="ghost" size="sm" className="open-question-ask-action" disabled={locked} onClick={() => {
       setError(''); clearCopyFeedback(); setAskDraft({ text: '', assignee: '', targetId: card.id, section: '', search: '', sourceHash: card.sourceHash });
@@ -331,7 +345,7 @@ export function OpenQuestions({ id, card, catalog, writable, disabled, onEdit, o
         <option value={card.id}>{t.thisCard}</option>{matchingCards.filter(candidate => candidate.id !== card.id).map(candidate => <option value={candidate.id} key={candidate.id}>{candidate.title}</option>)}
         {askDraft.targetId !== card.id && !matchingCards.some(candidate => candidate.id === askDraft.targetId) && <option value={askDraft.targetId}>{catalog.cards.find(candidate => candidate.id === askDraft.targetId)?.title ?? askDraft.targetId}</option>}
       </select></label>
-      {askDraft.search && matchingCards.length === 0 && <p className="open-questions-empty">{t.noResults}</p>}
+      {askDraft.search && matchingCards.length === 0 && <EmptyState compact className="open-questions-empty" message={t.noResults} />}
       <label className="open-question-field"><span>{t.section}</span><input className="control-field" value={askDraft.section} disabled={locked} aria-describedby={sectionHintId} onChange={event => setAskDraft({ ...askDraft, section: event.target.value })} /><span id={sectionHintId} className="open-question-hint">{t.sectionHint}</span></label>
       {formFooter}
     </form>}

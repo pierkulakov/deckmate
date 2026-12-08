@@ -9,7 +9,9 @@ import { Switch } from './CardOrdering.tsx';
 import { PlanningColorField, planningColors } from './PlanningColors.tsx';
 import { ConfirmStrip } from './ConfirmStrip.tsx';
 import type { SavePlanning } from './TimelineView.tsx';
+import { DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import { validPlanningCover } from '../../src/planning-cover.ts';
 import { failureMessage } from '../failure-message.ts';
 
@@ -29,7 +31,7 @@ const text = defineText({
   failed: 'Could not save the Milestone. Your draft is kept; try again.',
   conflict: 'The file changed. Load the saved Milestone before editing again. Your draft is kept here.',
   loadSaved: 'Load saved Milestone',
-  missing: 'This Milestone was removed. Your draft is kept; close the form to return.',
+  missing: 'This Milestone was deleted. You can copy your draft before closing this form.',
   details: 'Description and cover', description: 'Description', cover: 'Cover image',
   coverHint: 'Project-relative image path or HTTPS URL.',
   coverInvalid: 'Use an HTTPS image URL or a project-relative path without “..”.',
@@ -50,7 +52,7 @@ const text = defineText({
   failed: 'Не удалось сохранить Milestone. Черновик сохранён; повторите действие.',
   conflict: 'Файл изменился. Загрузите сохранённый Milestone перед новой правкой. Черновик остался в форме.',
   loadSaved: 'Загрузить сохранённый Milestone',
-  missing: 'Milestone удалён. Черновик сохранён; закройте форму для возврата.',
+  missing: 'Milestone удалён. Вы можете скопировать черновик, прежде чем закрыть форму.',
   details: 'Описание и обложка', description: 'Описание', cover: 'Обложка',
   coverHint: 'Путь к изображению внутри проекта или HTTPS-ссылка.',
   coverInvalid: 'Укажите HTTPS-ссылку или путь внутри проекта без «..».',
@@ -69,6 +71,7 @@ export function PlanningPopover({ anchor, placement, wide, title, closeLabel, di
   onClose: () => void; children: ReactNode;
 }) {
   const t = useText(text);
+  const layer = useHeldLayer();
   // Radix mounts the content after its own presence pass, so the node arrives through a callback ref, not on the first effect.
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   // Until it is measured the form waits off-screen but visible, so Radix can still move focus into its first field.
@@ -101,8 +104,8 @@ export function PlanningPopover({ anchor, placement, wide, title, closeLabel, di
       window.removeEventListener('animationend', place, true);
     };
   }, [anchor, placement, element]);
-  return <Dialog.Root open modal={false} onOpenChange={value => { if (!value) onClose(); }}><Dialog.Portal>
-    <Dialog.Content ref={setElement} aria-describedby={undefined} className={`planning-popover dialog-panel${wide ? ' is-wide' : ''}`} style={position}
+  return <Dialog.Root open={layer.open} modal={false} onOpenChange={value => { if (!value) onClose(); }}><Dialog.Portal>
+    <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content ref={setElement} aria-describedby={undefined} className={`planning-popover dialog-panel${wide ? ' is-wide' : ''}`} style={position}
       // A press on the anchor itself is left to its own click: «Set up Runs» toggles, a date cell keeps its form.
       onInteractOutside={event => { if (dirty || pending || anchor.contains(event.target as Node)) event.preventDefault(); }}
       onEscapeKeyDown={event => { if (pending) event.preventDefault(); }}
@@ -110,12 +113,12 @@ export function PlanningPopover({ anchor, placement, wide, title, closeLabel, di
       onPointerDownCapture={() => { if (!confirm) onInteract?.(); }}
       onKeyDownCapture={event => { if (!confirm && event.key !== 'Escape') onInteract?.(); }}
       onCloseAutoFocus={event => { event.preventDefault(); if (anchor.isConnected) moveFocus(anchor.querySelector<HTMLElement>('button') ?? anchor); }}>
-      <header className="dialog-head"><Dialog.Title className="dialog-title" title={title}>{title}</Dialog.Title><button type="button" className="planning-popover-close control control-ghost" disabled={pending} aria-label={closeLabel} onClick={onClose}><X size={20} /></button></header>
+      <DialogHeader title={title} titleHint={title}><button type="button" className="planning-popover-close control control-ghost" disabled={pending} aria-label={closeLabel} onClick={onClose}><X size={20} /></button></DialogHeader>
       {/* The wrapper always renders: mounting it with the strip would reset the form's own draft state (2026-11-05). */}
       <div className="planning-popover-body" inert={Boolean(confirm)}>{children}</div>
       {confirm && <ConfirmStrip question={t.discard} keepLabel={t.keepEditing} confirmLabel={t.discardChanges}
         onKeep={confirm.onKeep} onConfirm={confirm.onDiscard} />}
-    </Dialog.Content>
+    </Dialog.Content></HeldWhileClosing>
   </Dialog.Portal></Dialog.Root>;
 }
 
@@ -137,7 +140,8 @@ export function MilestoneForm({ date, milestone, catalog, pending, onSave, onDir
   const [validation, setValidation] = useState(false);
   const [conflict, setConflict] = useState<CatalogView | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const missing = Boolean(milestone && !(conflict ?? catalog).milestones?.some(record => record.id === id));
+  const missing = Boolean(milestone && (!catalog.milestones?.some(record => record.id === id)
+    || conflict && !conflict.milestones?.some(record => record.id === id)));
   const dirty = JSON.stringify(value) !== JSON.stringify(initial.current);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -200,7 +204,7 @@ export function MilestoneForm({ date, milestone, catalog, pending, onSave, onDir
     <div className="planning-form-feedback">
       {validation && <p className="error-banner" role="alert">{t.titleRequired}</p>}
       {error && <p className="error-banner" role="alert">{error}</p>}
-      {(conflict || missing) && <p className="planning-stat-note">{missing ? t.missing : t.conflict}</p>}
+      {(conflict || missing) && <p className="planning-stat-note" role="status">{missing ? t.missing : t.conflict}</p>}
       {conflict && !missing && <Button type="button" size="sm" variant="outline" disabled={pending} onClick={loadSaved}>{t.loadSaved}</Button>}
     </div>
     <footer className="dialog-foot">

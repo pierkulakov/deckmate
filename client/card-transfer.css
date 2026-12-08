@@ -9,7 +9,8 @@
 @media (hover: hover) { .card-transfer-handle:hover { color: var(--ink); background: var(--hover); } }
 .card-transfer-handle:focus-visible:where(:root[data-tab-focus] *) { color: var(--ink); background: var(--hover); }
 .card-transfer-handle[aria-disabled="true"] { cursor: default; opacity: .35; }
-.deck-card > .card-transfer-handle { position: absolute; z-index: 6; right: 3px; top: 3px; width: 22px; height: 22px; color: var(--card-ink); background: var(--card-face); opacity: 0; }
+/* 2026-11-26: the grip stands on the title's first line, 2px above the face's 12px top inset (5px under a strip's 7px). */
+.deck-card > .card-transfer-handle { position: absolute; z-index: 6; right: 3px; top: 10px; width: 22px; height: 22px; color: var(--card-ink); background: var(--card-face); opacity: 0; }
 /* The pointer drags the whole tile (2026-11-04), so the grip shows only for keyboard drag; on hover it just hid the title's end. */
 .deck-card .card-transfer-handle:focus-visible { opacity: 1; }
 /* 2026-11-11: a visible grip must not cover title glyphs, including below an affiliation strip. */
@@ -18,11 +19,15 @@
    the pointer lifts with a mint ring and the heading names it. One authored moment: the rise; the rest answers the pointer. */
 .card-transfer-targets { position: fixed; z-index: 130; left: 50%; bottom: 16px; width: min(1180px, calc(100vw - 32px)); max-height: min(272px, 40dvh); overflow: hidden auto; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--glass-radius); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); translate: -50% 0; animation: transfer-dock-rise var(--motion-material) var(--ease-out); scrollbar-width: thin; }
 @keyframes transfer-dock-rise { from { opacity: 0; translate: -50% 18px; } }
+/* 2026-12-07: it sinks back the way it rose, quicker and without catching the pointer, when the drag ends or is cancelled. */
+.card-transfer-targets[data-state="closed"] { pointer-events: none; animation: transfer-dock-sink var(--motion-exit-quick) var(--ease-exit); }
+@keyframes transfer-dock-sink { to { opacity: 0; translate: -50% 18px; } }
+@media (prefers-reduced-motion: reduce) { .card-transfer-targets[data-state="closed"] { animation: none; } }
 .card-transfer-targets-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 12px; }
 .card-transfer-destination { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; font-size: 13px; line-height: 22px; }
 .card-transfer-destination > span:first-child { color: var(--muted); }
 .card-transfer-destination strong { overflow-wrap: anywhere; color: var(--ink); font-size: 16px; font-weight: 600; animation: transfer-name-in var(--motion-feedback) var(--ease-out); }
-.card-transfer-destination em { color: var(--muted); font-style: normal; opacity: .75; }
+.card-transfer-destination em { color: var(--muted); font-style: normal; }
 .card-transfer-destination-space { color: var(--muted); font-size: 12px; }
 @keyframes transfer-name-in { from { opacity: 0; translate: 0 4px; } }
 .card-transfer-help { color: var(--muted); font-size: 12px; }
@@ -30,8 +35,8 @@
 .card-transfer-target-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .card-transfer-space { color: var(--muted); font-size: 12px; font-weight: 600; line-height: 15px; }
 .card-transfer-target-row { display: flex; flex-wrap: wrap; gap: 10px; }
-.card-transfer-target { display: flex; flex-direction: column; gap: var(--space-1); width: 104px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; transition: opacity var(--motion-feedback); }
-.card-transfer-thumb { position: relative; display: grid; place-items: center; width: 104px; height: 64px; overflow: hidden; border-radius: var(--glass-radius); color: var(--overlay-ink); box-shadow: var(--card-shadow); transition: box-shadow var(--motion-feedback); }
+.card-transfer-target { display: flex; flex-direction: column; gap: var(--space-1); width: 104px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; transition: opacity var(--motion-feedback) var(--ease-out); }
+.card-transfer-thumb { position: relative; display: grid; place-items: center; width: 104px; height: 64px; overflow: hidden; border-radius: var(--glass-radius); color: var(--overlay-ink); box-shadow: var(--card-shadow); transition: box-shadow var(--motion-feedback) var(--ease-out); }
 .card-transfer-thumb > :is(img, .image-fallback) { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
 .card-transfer-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-inline: 2px; font-size: 12px; font-weight: 600; line-height: 16px; overflow-wrap: anywhere; }
 /* 2026-11-06: one rule (the solid ring of the first was always overridden), and the dashed edge sits on the thumb's own edge:
@@ -43,23 +48,24 @@
 .card-transfer-target.is-here { opacity: .6; }
 .card-transfer-here { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: var(--control-radius); background: var(--overlay-face); color: var(--overlay-ink); font-size: 10px; font-weight: 600; line-height: 14px; }
 .card-transfer-targets.has-target .card-transfer-target:not(.is-over):not(:disabled) .card-transfer-thumb { opacity: .82; }
-.deck-neighbor-rail > button.is-transfer-compatible { opacity: .95; }
-.deck-neighbor-rail > button.is-transfer-over { outline: 3px solid var(--focus); outline-offset: 3px; opacity: 1; transform: none; }
+.deck-neighbor-rail > button:not(:disabled):is(.is-transfer-compatible, .is-transfer-over) { --deck-face-opacity: 1; }
+.deck-neighbor-rail > button.is-transfer-over { outline: 3px solid var(--focus); outline-offset: 3px; transform: none; }
 /* A row-sized chip follows the pointer, leaving the drop target visible; the target highlights itself. */
 .card-transfer-overlay { display: inline-flex; align-items: center; gap: 8px; width: max-content; max-width: min(340px, calc(100vw - 32px)); height: 34px; padding: 0 12px; border: 1px solid var(--focus); border-radius: var(--glass-radius); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); pointer-events: none; }
 .card-transfer-overlay > svg { flex: 0 0 auto; color: var(--muted); }
 .card-transfer-overlay > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
 .card-transfer-overlay-count { flex: 0 0 auto; padding: 1px 6px; border-radius: var(--control-radius); background: var(--accent-soft); color: var(--ink); font-size: 11px; font-weight: 600; }
 /* Priority lanes accept dragged Task cards. */
-.catalog-card-group.is-drop-target, tbody.is-drop-target > tr > * { transition: background-color var(--motion-feedback), box-shadow var(--motion-feedback); }
+.catalog-card-group.is-drop-target, tbody.is-drop-target > tr > * { transition: background-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
 .catalog-card-group.is-drop-over { border-radius: var(--glass-radius); background: var(--mark-tint); box-shadow: inset 0 0 0 1px var(--mark); }
 tbody.is-drop-over > tr > * { background: var(--mark-tint); }
 tbody.is-drop-over > tr.catalog-table-group > th { box-shadow: inset 0 2px 0 var(--mark); }
+/* 2026-12-07: a finger on the face scrolls, so on touch the grip is where a card is lifted. */
 @media (hover: none), (pointer: coarse) {
   .deck-card > .card-transfer-handle { opacity: 1; }
   .deck-card:has(> .card-transfer-handle) .deck-card-title { padding-right: 20px; }
 }
-@media (max-width: 600px) { .card-transfer-targets { bottom: 8px; width: calc(100vw - 16px); padding: 10px; } .card-transfer-help { display: none; } .card-transfer-target, .card-transfer-thumb { width: 84px; } .card-transfer-thumb { height: 52px; } }
+@media (max-width: 600px) { .card-transfer-targets { bottom: 8px; width: calc(100vw - 16px); padding: 10px; } .card-transfer-help { display: none; } .card-transfer-target, .card-transfer-thumb { width: 84px; } .card-transfer-thumb { height: 52px; } .card-transfer-name { display: block; overflow: visible; } }
 @media (prefers-reduced-motion: reduce) { .card-transfer-overlay, .card-transfer-handle, .card-transfer-target, .card-transfer-thumb, .card-transfer-targets, .card-transfer-destination strong, .is-card-transfer-active .deck-card { animation: none; transition: none; } }
 
 .deck-card:has(> .card-family-trigger) > .card-transfer-handle { grid-row: 2; top: 5px; }
@@ -69,14 +75,13 @@ tbody.is-drop-over > tr.catalog-table-group > th { box-shadow: inset 0 2px 0 var
 .is-card-pointer-transfer .deck-card-space[data-card-transfer-source="true"] > * { visibility: hidden; }
 .is-card-pointer-transfer .deck-table-row[data-card-transfer-source="true"] { border-left-color: transparent; }
 .is-card-pointer-transfer .deck-table-row[data-card-transfer-source="true"] > * { visibility: hidden; }
-.is-card-pointer-transfer .deck-neighbor-rail > button.is-transfer-compatible { opacity: 1; }
 .is-card-pointer-transfer .deck-neighbor-rail > button.is-transfer-over { outline-color: var(--mark); }
 .is-card-pointer-transfer .catalog-card-group { position: relative; }
 .is-card-pointer-transfer .catalog-card-group.is-drop-over { background: transparent; box-shadow: none; }
 .is-card-pointer-transfer tbody.is-drop-over > tr > * { background: unset; box-shadow: none; }
 .is-card-pointer-transfer tbody.is-drop-over > tr.catalog-table-group > th { background: transparent; box-shadow: none; }
 /* 2026-11-05: a light mint fill and thin edge keep cards visible in the drop lane; a small chip shows the hint. */
-.card-group-drop-surface { position: absolute; inset: 0; z-index: 9; border-radius: var(--glass-radius); pointer-events: none; text-align: center; transition: background-color var(--motion-feedback) ease-out, box-shadow var(--motion-feedback) ease-out; }
+.card-group-drop-surface { position: absolute; inset: 0; z-index: 9; border-radius: var(--glass-radius); pointer-events: none; text-align: center; transition: background-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
 .card-group-drop-surface > span { position: sticky; top: calc(var(--catalog-content-offset, 64px) + 12px); display: block; width: fit-content; max-width: 100%; margin: var(--space-3) auto 0; padding: var(--space-1) var(--space-2); border: var(--control-hairline) solid var(--mark); border-radius: var(--control-radius); background: var(--canvas); color: var(--mark); font-size: 12px; font-weight: 600; line-height: 16px; visibility: hidden; }
 .is-drop-over > .card-group-drop-surface, .is-drop-over > .card-table-drop-layer .card-group-drop-surface { background: var(--mark-tint); box-shadow: inset 0 0 0 1px var(--mark); }
 .is-drop-over > .card-group-drop-surface > span, .is-drop-over > .card-table-drop-layer .card-group-drop-surface > span { visibility: visible; }
@@ -94,6 +99,7 @@ tbody.is-drop-over > tr.catalog-table-group > th { box-shadow: inset 0 2px 0 var
 .global-tabs .card-drag-tab { white-space: normal; line-height: 16px; padding-inline: 12px; }
 .global-tabs .card-drag-tab:not(:disabled) { color: var(--ink); }
 .global-tabs .card-drag-tab:not(:disabled)::before { background: var(--surface); }
+.global-tabs .card-drag-tab:hover:not(:disabled)::after { opacity: 0; }
 .global-tabs .card-drag-tab.is-over:not(:disabled) { color: var(--mark); }
 .global-tabs .card-drag-tab.is-over:not(:disabled)::before { background: color-mix(in srgb, var(--mark) 16%, var(--canvas)); }
 .global-tabs .card-drag-tab:disabled { opacity: .4; }
@@ -111,7 +117,9 @@ tbody.is-drop-over > tr.catalog-table-group > th { box-shadow: inset 0 2px 0 var
 .card-drop-deck-list { min-height: 0; overflow-y: auto; }
 .card-drop-deck-picker > :is(.dialog-head, .dialog-foot) { flex: 0 0 auto; }
 .card-hero-promotion-dialog footer { flex-wrap: wrap; }
-.card-drag-face { position: relative; pointer-events: none; filter: drop-shadow(var(--shadow)); transform-origin: 50% 12%; transition: scale var(--motion-feedback) var(--ease-out), opacity var(--motion-feedback); }
+.card-drag-face { position: relative; pointer-events: none; filter: drop-shadow(var(--shadow)); transform-origin: 50% 12%; transition: scale var(--motion-feedback) var(--ease-out), opacity var(--motion-feedback) var(--ease-out); }
+/* 2026-11-18: keep navigation labels readable when the dragged face crosses their drop target. */
+:root:has(.card-drag-tab.is-over) .card-drag-face { visibility: hidden; }
 /* Over a deck (dock or neighbor cover) the tile shrinks toward the pointer, keeping the chosen deck in sight (2026-11-06). */
 .is-transfer-target-over .card-drag-face { scale: .42; opacity: .92; }
 .card-drag-face-content { position: relative; z-index: 1; width: 100%; height: 100%; }

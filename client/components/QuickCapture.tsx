@@ -2,13 +2,15 @@
 // Like CardComposer, it uses create-card through useCatalog so hashes, conflicts and errors share one path.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, LoaderCircle, Plus, X } from 'lucide-react';
+import { Check, LoaderCircle, Plus } from 'lucide-react';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { deckCanBeInbox, newCardDeckId } from '../../src/catalog-contracts.ts';
 import { useCatalog } from '../useCatalog.ts';
 import { catalogStore } from '../catalog-store.ts';
 import { defineText, useText } from '../i18n.ts';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing } from './ui/held-while-closing.tsx';
 import { ErrorState } from './ErrorState.tsx';
 import { moveFocus } from '../focus.ts';
 import { readOnlyDescription } from '../source-access.ts';
@@ -23,20 +25,21 @@ const text = defineText({
   close: 'Close',
   description: 'Capture an idea, bug, or finding as a Task. Inbox is the deck chosen to collect cards for triage.',
   titleRequired: 'Enter a title; the card cannot be saved without one.',
-  limits: 'The title is limited to 1000 characters and the text to 200000 characters.',
+  titleLimit: 'Shorten the title to 1000 characters or fewer.',
+  textLimit: 'Shorten the text to 200000 characters or fewer.',
   chooseInboxFirst: 'Choose a deck for Inbox first.',
   noSpaces: 'First create a space and a Task or Mixed deck in Decks.',
   noCompatibleDecks: 'First create a Task or Mixed deck in Decks, then choose it as Inbox here.',
   inboxNotConfirmed: 'Inbox assignment was not confirmed. Choose the deck again and retry.',
-  unconfirmed: 'The create result is not confirmed. Your draft is kept. Re-read the catalog to check before saving again.',
+  unconfirmed: 'The create result is not confirmed. Your draft remains in this form. Re-read the catalog before saving again.',
   savedWarning: 'The server reported a save warning. Re-read the catalog to check the card before continuing.',
   checkResult: 'Re-read and check',
   checking: 'Checking…',
-  notFound: 'The card was not found after re-reading. Your draft is kept; you can save again with the same card ID.',
+  notFound: 'The card was not found after re-reading. You can save your draft again.',
   saved: 'Saved to Inbox',
   open: 'Open',
   captureAnother: 'Capture another',
-  title: 'Title',
+  title: 'Title — required',
   titlePlaceholder: 'What should I capture?',
   findingTitle: 'Finding title',
   optionalText: 'Text — optional',
@@ -49,7 +52,7 @@ const text = defineText({
   setInbox: 'Set as Inbox',
   deck: (title: string) => `Deck “${title}”`,
   space: (title: string) => ` · space “${title}”`,
-  shortcutHint: (enter: string, escape: string) => `${enter} — save · ${escape} — close`,
+  shortcutHint: (enter: string, modified: string, escape: string) => `${enter} in title or ${modified} — save · ${escape} — close`,
   save: 'Save',
 }, {
   quickCapture: 'Быстрая запись в Inbox',
@@ -57,20 +60,21 @@ const text = defineText({
   close: 'Закрыть',
   description: 'Запишите идею, баг или находку как Task. Inbox — назначенная колода для входящих карточек, которые нужно разобрать.',
   titleRequired: 'Введите название — без него карточку не сохранить.',
-  limits: 'Название ограничено 1000 знаками, текст — 200000 знаками.',
+  titleLimit: 'Сократите название до 1000 знаков.',
+  textLimit: 'Сократите текст до 200000 знаков.',
   chooseInboxFirst: 'Сначала выберите колоду для Inbox.',
   noSpaces: 'Сначала создайте пространство и колоду Task или Mixed в Decks.',
   noCompatibleDecks: 'Сначала создайте колоду Task или Mixed в Decks, затем назначьте её Inbox здесь.',
   inboxNotConfirmed: 'Назначение Inbox не подтверждено. Выберите колоду ещё раз и повторите.',
-  unconfirmed: 'Результат создания не подтверждён. Черновик сохранён. Перечитайте каталог для проверки перед повторным сохранением.',
+  unconfirmed: 'Результат создания не подтверждён. Черновик остаётся в форме. Перечитайте каталог перед повторным сохранением.',
   savedWarning: 'Сервер сообщил о сохранении с предупреждением. Перечитайте каталог и проверьте карточку перед продолжением.',
   checkResult: 'Перечитать и проверить',
   checking: 'Проверяем…',
-  notFound: 'После перечитывания карточка не найдена. Черновик сохранён; можно сохранить снова с тем же ID карточки.',
+  notFound: 'После перечитывания карточка не найдена. Вы можете сохранить черновик снова.',
   saved: 'Записано в Inbox',
   open: 'Открыть',
   captureAnother: 'Записать ещё',
-  title: 'Название',
+  title: 'Название — обязательно',
   titlePlaceholder: 'Что записать?',
   findingTitle: 'Название находки',
   optionalText: 'Текст — необязательно',
@@ -83,7 +87,7 @@ const text = defineText({
   setInbox: 'Назначить Inbox',
   deck: (title: string) => `Колода «${title}»`,
   space: (title: string) => ` · пространство «${title}»`,
-  shortcutHint: (enter: string, escape: string) => `${enter} — сохранить · ${escape} — закрыть`,
+  shortcutHint: (enter: string, modified: string, escape: string) => `${enter} в названии или ${modified} — сохранить · ${escape} — закрыть`,
   save: 'Сохранить',
 });
 
@@ -92,28 +96,7 @@ export function QuickCapture({ snapshot, refreshKey, onOpenCard }: {
   refreshKey: number;
   onOpenCard: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const t = useText(text);
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild>
-      <Button variant="ghost" size="icon" className="quick-capture-trigger" aria-label={t.quickCapture} title={t.quickCapture}>
-        <Plus size={26} strokeWidth={2} aria-hidden="true" />
-      </Button>
-    </Dialog.Trigger>
-    <Dialog.Portal>
-      {/* 2026-11-10: the frame, head, body and foot come from the shared dialog grammar in surface.css; the panel stays
-          anchored under the top-bar “+”, like the Create space popover. */}
-      <Dialog.Content ref={prepareEntrance} className="quick-capture-panel dialog-panel">
-        <header className="dialog-head">
-          <Dialog.Title className="dialog-title">{t.quickCapture}</Dialog.Title>
-          <Dialog.Close asChild>
-            <Button variant="ghost" size="icon" className="quick-capture-close" aria-label={t.closeQuickCapture} title={t.close}><X size={17} /></Button>
-          </Dialog.Close>
-        </header>
-        <QuickCaptureForm snapshot={snapshot} refreshKey={refreshKey} onOpenCard={onOpenCard} />
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <QuickCaptureForm key={`${snapshot.projectName}:${snapshot.source}`} snapshot={snapshot} refreshKey={refreshKey} onOpenCard={onOpenCard} />;
 }
 
 function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
@@ -123,6 +106,7 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
 }) {
   const catalog = useCatalog(snapshot, refreshKey);
   const t = useText(text);
+  const [open, setOpen] = useState(false);
   const [draftId, setDraftId] = useState(() => 'card:' + crypto.randomUUID());
   const [title, setTitle] = useState('');
   const [markdown, setMarkdown] = useState('');
@@ -131,12 +115,13 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
   const [savedTitle, setSavedTitle] = useState('');
   const [notice, setNotice] = useState<{ message: string; unresolved: boolean; saved?: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
-  const [localError, setLocalError] = useState<'' | 'titleRequired' | 'limits' | 'chooseInboxFirst' | 'noSpaces' | 'inboxNotConfirmed'>('');
+  const [localError, setLocalError] = useState<'' | 'titleRequired' | 'chooseInboxFirst' | 'noSpaces' | 'inboxNotConfirmed'>('');
   const [inboxChoice, setInboxChoice] = useState<{ id: string; manifestHash: string } | null>(null);
   const [inboxUnconfirmed, setInboxUnconfirmed] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
+  const openingCard = useRef<string | null>(null);
   const inFlight = useRef(false);
   const checkingInFlight = useRef(false);
   const focusAfterAssignment = useRef(false);
@@ -151,15 +136,20 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
   let inboxSetupHint = t.noSpaces;
   if (inboxChoices.length) inboxSetupHint = t.missingInbox;
   else if (spaces.length) inboxSetupHint = t.noCompatibleDecks;
-  const error = localError ? t[localError] : catalog.error || '';
+  let titleError = '';
+  if (title.length > 1000) titleError = t.titleLimit;
+  else if (localError === 'titleRequired') titleError = t.titleRequired;
+  const textError = markdown.length > 200000 ? t.textLimit : '';
+  const error = localError && localError !== 'titleRequired' ? t[localError] : notice?.unresolved ? '' : catalog.error || '';
   const locked = saving || checking || catalog.pending || !canWrite || Boolean(notice?.unresolved);
 
-  useEffect(() => {
-    // Radix gives initial focus to the first focusable node (the close button); the title field is the real entry point.
-    if (savedCardId) moveFocus(openButton.current);
-    else if (notice?.unresolved) moveFocus(checkButton.current);
-    else moveFocus(titleInput.current);
-  }, [savedCardId, notice?.unresolved]);
+  function focusEntry() {
+    let target: HTMLElement | null = titleInput.current;
+    if (savedCardId) target = openButton.current;
+    else if (notice?.unresolved) target = checkButton.current;
+    if (target !== document.activeElement) moveFocus(target, { preventScroll: true });
+  }
+  useEffect(() => { if (open) focusEntry(); }, [open, savedCardId, notice?.unresolved]);
 
   useEffect(() => {
     if (saving || !focusAfterAssignment.current) return;
@@ -171,7 +161,7 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
     if (inFlight.current || locked || savedCardId || !catalog.catalog) return;
     const draftTitle = title.trim();
     if (!draftTitle) { setLocalError('titleRequired'); return; }
-    if (draftTitle.length > 1000 || markdown.length > 200000) { setLocalError('limits'); return; }
+    if (title.length > 1000 || markdown.length > 200000) return;
     if (!inboxDeck || inboxUnconfirmed) { setLocalError(spaces.length ? 'chooseInboxFirst' : 'noSpaces'); return; }
     inFlight.current = true;
     setLocalError('');
@@ -252,40 +242,43 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
   }
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
+    // 2026-11-16: with an IME, Enter first commits the composition and must not save the draft.
+    if (event.nativeEvent.isComposing) return;
     if (primaryModifierPressed(event) && event.key === 'Enter') { event.preventDefault(); void save(); }
   }
 
   const enterShortcut = formatShortcut({ key: 'Enter' });
+  const modifiedShortcut = formatShortcut({ key: 'Enter', modifiers: ['primary'] });
   const escapeShortcut = formatShortcut({ key: 'Escape' });
-  if (savedCardId) return <div className="quick-capture-form" role="status" onKeyDown={handleKeys}>
+  const form = savedCardId ? <div className="quick-capture-form" role="status" onKeyDown={handleKeys}>
     <div className="quick-capture-body dialog-body">
-    <Dialog.Description className="quick-capture-caption">{t.description}</Dialog.Description>
+    <Dialog.Description className="sr-only">{t.saved}</Dialog.Description>
     <div className="quick-capture-saved">
       <span className="quick-capture-saved-mark" aria-hidden="true"><Check size={15} /></span>
-      <span className="quick-capture-saved-text"><strong>{t.saved}</strong>«{savedTitle}»</span>
+      <span className="quick-capture-saved-text"><strong>{t.saved}</strong><span>{savedTitle}</span></span>
     </div>
     </div>
     {/* Actions sit at the end of a footer row, the primary one last, as in every dialog. */}
     <footer className="quick-capture-footer dialog-foot">
       <Button variant="ghost" size="sm" onClick={startAnother}>{t.captureAnother}</Button>
-      <Dialog.Close asChild><Button ref={openButton} size="sm" onClick={() => onOpenCard(savedCardId)}>{t.open}</Button></Dialog.Close>
+      <Dialog.Close asChild><Button ref={openButton} size="sm" onClick={() => { openingCard.current = savedCardId; onOpenCard(savedCardId); }}>{t.open}</Button></Dialog.Close>
     </footer>
-  </div>;
-
-  return <div className="quick-capture-form" onKeyDown={handleKeys}>
+  </div> : <div className="quick-capture-form" onKeyDown={handleKeys}>
     <div className="quick-capture-body dialog-body">
     <Dialog.Description className="quick-capture-caption">{t.description}</Dialog.Description>
     <label className="quick-capture-field"><span>{t.title}</span>
-      <input ref={titleInput} className="control-field quick-capture-input" value={title} maxLength={1000} placeholder={t.titlePlaceholder}
-        aria-label={t.findingTitle} disabled={locked}
-        onChange={event => { setTitle(event.target.value); setLocalError(''); }}
-        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void save(); } }} />
+      <input ref={titleInput} className="control-field quick-capture-input" value={title} placeholder={t.titlePlaceholder}
+        aria-label={t.findingTitle} required aria-invalid={Boolean(titleError)} aria-describedby={titleError ? 'quick-capture-title-error' : undefined} disabled={locked}
+        onChange={event => { setTitle(event.target.value); if (event.target.value.trim()) setLocalError(''); }}
+        onKeyDown={event => { if (!event.nativeEvent.isComposing && event.key === 'Enter') { event.preventDefault(); void save(); } }} />
     </label>
+    {titleError && <p id="quick-capture-title-error" className="quick-capture-error" role="alert">{titleError}</p>}
     <label className="quick-capture-field"><span>{t.optionalText}</span>
-      <textarea className="control-field quick-capture-text" value={markdown} maxLength={200000} rows={4}
-        placeholder={t.textPlaceholder} aria-label={t.findingText} disabled={locked}
-        onChange={event => { setMarkdown(event.target.value); setLocalError(''); }} />
+      <textarea className="control-field quick-capture-text" value={markdown} rows={4}
+        placeholder={t.textPlaceholder} aria-label={t.findingText} aria-invalid={Boolean(textError)} aria-describedby={textError ? 'quick-capture-text-error' : undefined} disabled={locked}
+        onChange={event => { setMarkdown(event.target.value); }} />
     </label>
+    {textError && <p id="quick-capture-text-error" className="quick-capture-error" role="alert">{textError}</p>}
     <ErrorState variant="inline" message={!catalog.catalog ? catalog.error : null} onRetry={catalog.refresh} pending={catalog.loading} />
     {catalog.catalog && error && <p className="quick-capture-error" role="alert">{error}</p>}
     {notice && <div className="quick-capture-warning" role="status" aria-busy={checking}>
@@ -310,10 +303,32 @@ function QuickCaptureForm({ snapshot, refreshKey, onOpenCard }: {
     {inboxDeck && !inboxUnconfirmed && <p className="quick-capture-note">{t.deck(inboxDeck.title)}{inboxSpace ? t.space(inboxSpace.title) : ''}</p>}
     </div>
     <footer className="quick-capture-footer dialog-foot">
-      <span className="quick-capture-hint" role="group" aria-label={t.shortcutHint(enterShortcut.name, escapeShortcut.name)}>{t.shortcutHint(enterShortcut.display, escapeShortcut.display)}</span>
-      <Button size="sm" disabled={locked || !title.trim() || !inboxDeck || inboxUnconfirmed} onClick={() => void save()}>
+      <span className="quick-capture-hint" role="group" aria-label={t.shortcutHint(enterShortcut.name, modifiedShortcut.name, escapeShortcut.name)}>{t.shortcutHint(enterShortcut.display, modifiedShortcut.display, escapeShortcut.display)}</span>
+      <Button size="sm" disabled={locked || !title.trim() || Boolean(titleError || textError) || !inboxDeck || inboxUnconfirmed} onClick={() => void save()}>
         {saving ? <LoaderCircle size={13} className="spin" /> : <Check size={13} />}{t.save}
       </Button>
     </footer>
   </div>;
+  return <Dialog.Root open={open} onOpenChange={next => {
+    if (next) openingCard.current = null;
+    // 2026-11-22: closing from the saved screen must reset it; otherwise the next open replays the stale saved card.
+    if (!next && savedCardId) startAnother();
+    setOpen(next);
+  }}>
+    <Dialog.Trigger asChild><Button variant="ghost" size="icon" className="quick-capture-trigger" aria-label={t.quickCapture} title={t.quickCapture}>
+      <Plus size={22} strokeWidth={2} aria-hidden="true" />
+    </Button></Dialog.Trigger>
+    <Dialog.Portal><HeldWhileClosing open={open} onCloseAutoFocus={event => {
+      // 2026-11-26: the destination reader takes focus on commit. If navigation wasn't accepted, keep the normal return.
+      if (openingCard.current && new URL(location.href).searchParams.get('card') === openingCard.current) event.preventDefault();
+    }}><Dialog.Content ref={prepareEntrance} className="quick-capture-panel dialog-panel" onOpenAutoFocus={event => {
+      event.preventDefault();
+      focusEntry();
+    }}>
+      <DialogHeader title={t.quickCapture}>
+        <Dialog.Close asChild><DialogCloseButton className="dialog-close" aria-label={t.closeQuickCapture} title={t.close} /></Dialog.Close>
+      </DialogHeader>
+      {form}
+    </Dialog.Content></HeldWhileClosing></Dialog.Portal>
+  </Dialog.Root>;
 }

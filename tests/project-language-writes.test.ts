@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import { readActivity } from '../server/activity.ts';
+import { readWholeActivity } from '../server/activity.ts';
 import { createApp } from '../server/app.ts';
 import { readCardOptions } from '../server/card-options.ts';
 import { CatalogService } from '../server/catalog-service.ts';
@@ -18,6 +18,7 @@ import { readProjectTags } from '../server/project-tags.ts';
 import { projectLanguage } from '../server/project-language.ts';
 import { readRuns } from '../server/runs.ts';
 import { activityEventGroups } from '../src/activity-groups.ts';
+import type { DeckActivityPage } from '../src/activity-contracts.ts';
 import type { CatalogView, RunConfiguration } from '../src/catalog-contracts.ts';
 import type { FormatLanguage } from '../src/format-vocabulary.ts';
 
@@ -57,7 +58,13 @@ async function project(language: FormatLanguage) {
   const app = await createApp(config);
   applications.push(app);
   const token = (await app.inject({ url: '/api/snapshot?source=sandbox', headers: host })).json<{ token: string }>().token;
-  const headers = { ...host, 'x-deckmate-token': token, cookie: `deckmate-lang=${language === 'en' ? 'ru' : 'en'}` };
+  const interfaceLanguage: FormatLanguage = language === 'en' ? 'ru' : 'en';
+  const headers = { ...host, 'x-deckmate-token': token, cookie: `deckmate-lang=${interfaceLanguage}` };
+  const feed = async () => {
+    const response = await app.inject({ url: '/api/activity?source=sandbox&deckId=audio', headers });
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<DeckActivityPage>();
+  };
   const post = async (url: string, payload: Record<string, unknown>): Promise<CatalogView> => {
     const response = await app.inject({ method: 'POST', url, headers, payload: { source: 'sandbox', ...payload } });
     expect(response.statusCode, response.body).toBe(200);
@@ -67,7 +74,7 @@ async function project(language: FormatLanguage) {
   const initial = (await app.inject({ url: '/api/catalog?source=sandbox', headers })).json<CatalogView>();
   const view = await post('/api/catalog', { action: 'create-card', manifestHash: initial.manifestHash, cardId, kind: 'task', title: 'Bell',
     markdown: 'Ring.\n', deckId: 'audio', parentId: null, trackIds: [], owner: 'Kimi', effort: 2, priority: 'medium' });
-  return { root, config, post, view, cardId };
+  return { root, config, post, view, cardId, feed, interfaceLanguage };
 }
 
 /** The first line below the YAML block, where a managed registry keeps its human header. */
@@ -91,7 +98,7 @@ const expected = {
 
 for (const language of ['en', 'ru'] as const) {
   it(`journals card and board changes in the ${language} project language, readable by the deck feed filters`, async () => {
-    const { root, post, view: created, cardId } = await project(language);
+    const { root, post, view: created, cardId, feed, interfaceLanguage } = await project(language);
     const words = expected[language];
     const sourceHash = (catalog: CatalogView) => catalog.cards.find(card => card.id === cardId)!.sourceHash;
     const changed = await post('/api/catalog', { action: 'set-card-properties', manifestHash: created.manifestHash, cardId,
@@ -100,14 +107,21 @@ for (const language of ['en', 'ru'] as const) {
       cards: [{ cardId, sourceHash: sourceHash(changed) }], change: { kind: 'hand', memberId: 'kimi', mode: 'add' } });
     await post('/api/boards', { title: 'Vision', hash: '', scene: { type: 'excalidraw', version: 2, elements: [], appState: {}, files: {} } });
 
-    const [hand, properties, creation] = (await readActivity(root, 'audio')).events;
+    // 2026-11-18: the feed localizes summaries for the request; the journal must retain the project's language.
+    const journal = await readWholeActivity(root);
+    expect(journal.unreadable).toBe(0);
+    const deckEvents = journal.events.filter(event => event.deckIds.includes('audio'));
+    expect(deckEvents).toHaveLength(3);
+    const [creation, properties, hand] = deckEvents;
     expect([creation.summary, properties.summary, hand.summary]).toEqual([words.created, words.properties, words.updated]);
     expect(creation.details).toEqual([`Bell: ${words.created}`]);
     expect(properties.details).toEqual([`Bell: ${words.owner}`, 'Bell: Effort: 2 → 5']);
     expect(hand.details).toEqual(['Bell: Hand: null → ["kimi"]']);
-    expect(activityEventGroups(creation)).toEqual(new Set(['created']));
-    expect(activityEventGroups(properties)).toEqual(new Set(['properties']));
-    expect(activityEventGroups(hand)).toEqual(new Set(['properties']));
+    const displayed = expected[interfaceLanguage];
+    const { events } = await feed();
+    expect(events.map(event => event.id)).toEqual([hand.id, properties.id, creation.id]);
+    expect(events.map(event => event.summary)).toEqual([displayed.updated, displayed.properties, displayed.created]);
+    expect(events.map(activityEventGroups)).toEqual([new Set(['properties']), new Set(['properties']), new Set(['created'])]);
     const directory = path.join(root, 'tasks/deckmate-activity');
     const files = await Promise.all((await readdir(directory)).map(name => readFile(path.join(directory, name), 'utf8')));
     const board = files.find(text => text.includes('action: save-board'))!;

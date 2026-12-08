@@ -1,6 +1,7 @@
 /* Motion vocabulary, 2026-11-05. Springs (mass 1, tension/friction below) are sampled into linear() curves, so CSS plays
    their overshoot and settle; durations are where each spring has settled.
-   Movement uses translate/scale/opacity only; reduced motion in styles.css makes transitions instant and shortens CSS animations to .01 ms. */
+   2026-11-18: pair --motion-feedback and --motion-material with --ease-out for card layout feedback. The shelf's
+   fades instead use --motion-feedback with --ease-scroll to share the travel curve without sharing its distance budget. */
 :root {
   /* tension 500, friction 30: popovers, menus, tooltips — 6 % overshoot over a 20 px slide. */
   --ease-spring-quick: linear(0, 0.036, 0.122, 0.239, 0.367, 0.498, 0.619, 0.728, 0.819, 0.895, 0.953, 0.996, 1.026, 1.045, 1.054, 1.058, 1.056, 1.052, 1.045, 1.038, 1.03, 1.023, 1.017, 1.011, 1);
@@ -31,5 +32,26 @@
 @keyframes sheet-slide { from { opacity: 0; translate: var(--sheet-from, 100% 0); } }
 /* Toasts rise 15 px and grow from half size. */
 @keyframes toast-rise { from { opacity: 0; translate: 0 15px; scale: .5; } }
-/* Banners open their own height; interpolate-size lets the height run to auto. */
-@keyframes banner-reveal { from { opacity: 0; height: 0; padding-block: 0; margin-block: 0; } }
+/* 2026-11-26: an overlay leaves the way it came: the same properties return to where its entrance started, quicker than
+   the entrance and without its overshoot. After a spring entrance the exit takes --motion-exit; after an entrance of
+   150 ms or less (side sheets, small status cards) it takes --motion-exit-quick. A backdrop leaves with its panel.
+   Radix keeps a closed layer mounted until this animation ends, so each layer names its exit beside its entrance under
+   [data-state="closed"]. The exit timing is defined here with the exit keyframes: a stylesheet loaded without this file
+   gets no exit at all rather than one that never ends and holds the layer open. */
+:root { --motion-exit: var(--motion-feedback); --motion-exit-quick: var(--motion-control); --ease-exit: var(--ease-out); }
+/* 2026-12-07: Presence matches an animationend/cancel by substring. A cancelled entrance must not match the exit that
+   replaced it, even when Escape interrupts the very first frame, so no exit is named after its entrance. */
+@keyframes overlay-retreat { to { opacity: 0; translate: var(--overlay-from, 0 -20px); } }
+@keyframes dialog-lift-out { to { opacity: 0; translate: 0 -50px; } }
+@keyframes backdrop-out { to { opacity: 0; } }
+@keyframes sheet-retreat { to { opacity: 0; translate: var(--sheet-from, 100% 0); } }
+@keyframes toast-retreat { to { opacity: 0; translate: 0 15px; scale: .5; } }
+/* A closing layer is only finishing its picture: the next click belongs to whatever lies beneath it, and a double click
+   cannot repeat the action that closed it. Radix writes pointer-events inline on its overlays and on layers above a
+   modal, hence the priority. Overlays are portaled straight into body; contents carry a role or sit in a popper. */
+:is(body > *, [data-radix-popper-content-wrapper] > *, [role="dialog"], [role="alertdialog"], [role="menu"])[data-state="closed"] { pointer-events: none !important; }
+/* 2026-11-18: reserve the banner's final height at insertion so its editor doesn't reflow during the fade.
+   There is no completion event to preserve: without the keyframes the draft remains readable from the first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes banner-reveal { from { opacity: 0; } }
+}

@@ -3,7 +3,7 @@
 /* Zone headings reveal rename and reorder controls on hover, plus delete for empty zones. 2026-11-06: tools and the rename field use the
    24 px height of Add Card and the confirmation buttons in the same row. */
 .catalog-zone-heading { gap: 8px; }
-.catalog-zone-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; opacity: 0; transition: opacity var(--motion-feedback); }
+.catalog-zone-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; opacity: 0; transition: opacity var(--motion-feedback) var(--ease-out); }
 .catalog-card-group-heading:hover .catalog-zone-tools, .catalog-zone-tools:focus-within { opacity: 1; }
 @media (hover: none) { .catalog-zone-tools { opacity: 1; } }
 .catalog-zone-tools .ui-button { width: 24px; height: 24px; min-height: 24px; padding: 0; border: 1px solid var(--control-line); border-radius: var(--control-radius); color: var(--muted); background: transparent; }
@@ -16,12 +16,12 @@
 .catalog-zone-tools .confirm-strip { min-height: 0; padding: 2px 6px; }
 .catalog-zone-tools .confirm-strip .ui-button { width: auto; height: 24px; padding: 0 9px; font-size: var(--text-help-size); }
 .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep { border-color: transparent; background: var(--violet-fill, var(--accent)); color: var(--violet-fill-ink, var(--surface)); }
-@media (hover: hover) { .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep:hover:not(:disabled) { border-color: transparent; background: var(--violet-fill, var(--accent)); opacity: .9; } }
+@media (hover: hover) { .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-keep:hover:not(:disabled) { border-color: transparent; background: var(--violet-fill-hover, var(--accent)); } }
 .catalog-zone-tools .confirm-strip .ui-button.confirm-strip-confirm.is-danger { border-color: var(--danger); color: var(--danger); }
 .catalog-zone-handle { border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
 .catalog-zone-handle:disabled { cursor: default; opacity: .4; }
 .catalog-zone-handle svg { pointer-events: none; }
-.catalog-zone-title-input { min-width: 80px; max-width: 260px; height: 24px; padding: 2px 7px; border: 1px solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); font: inherit; font-size: 12px; }
+.catalog-zone-title-input { min-width: 80px; max-width: 260px; height: 24px; padding: 2px 7px; border-width: 1px; color: var(--ink); font: inherit; font-size: 12px; }
 /* 2026-11-12: the rename field must yield space to the count and Add control in narrow Cards and Table headings. */
 .catalog-card-group-heading .catalog-zone-title-input { flex-shrink: 1; }
 .catalog-card-group.is-zone-over { box-shadow: inset 0 3px 0 var(--accent); }
@@ -29,7 +29,7 @@
 /* Manual order drop affordance: the tile the pointer marks receives the cards before itself. Its row opens a 20 px gap there
    (tiles step 10 px apart in 150 ms) with a hairline in the middle, behind the tiles (2026-11-05). */
 .deck-card-order-slot { position: relative; }
-.deck-card-order-slot > * { transition: translate var(--motion-feedback) ease-out; }
+.deck-card-order-slot > * { transition: translate var(--motion-feedback) var(--ease-out); }
 .deck-card-order-slot[data-order-shift="before"] > * { translate: -10px 0; }
 .deck-card-order-slot[data-order-shift="after"] > * { translate: 10px 0; }
 .deck-card-order-slot.is-card-order-target::before { content: ''; position: absolute; inset: 0 auto 0 -8.5px; width: 1px; background: var(--line); pointer-events: none; }
@@ -38,7 +38,7 @@
 .catalog-add-zone { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 420px; margin-top: 14px; padding: 9px 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; letter-spacing: .01em; cursor: pointer; }
 @media (hover: hover) { .catalog-add-zone:hover:not(:disabled) { border-color: var(--button-line); color: var(--ink); background: var(--hover); } }
 .catalog-add-zone-form { display: flex; gap: 8px; width: 100%; max-width: 420px; margin-top: 14px; }
-.catalog-add-zone-form input { flex: 1; min-width: 0; height: 32px; padding: 4px 10px; border: 1px solid var(--control-field-line); border-radius: var(--control-radius); background: var(--control-field); color: var(--ink); font: inherit; font-size: 13px; }
+.catalog-add-zone-form input { flex: 1; min-width: 0; height: 32px; padding: 4px 10px; border-width: 1px; color: var(--ink); font: inherit; font-size: 13px; }
 @media (hover: hover) { :is(.catalog-zone-title-input, .catalog-add-zone-form input):hover:not(:disabled, :focus) { border-color: var(--button-line); } }
 :is(.catalog-zone-title-input, .catalog-add-zone-form input):focus { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
 

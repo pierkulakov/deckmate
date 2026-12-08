@@ -1,8 +1,22 @@
 /* 2026-11-13: a fixed status has no replacement geometry; the actual shell keeps its final layout underneath. */
 .first-screen[data-state="loading"] { min-height: 100dvh; background-color: var(--canvas); background-image: var(--gallery-light); background-repeat: no-repeat; background-attachment: fixed; }
 .first-screen[data-state="loading"] .app-shell { opacity: 0; will-change: opacity; }
+/* 2026-12-07: once the board is complete it is drawn while the scene still covers it, so the first rasterization of
+   the screen (on a first run that includes compiling the GPU programs of its materials) is over before the scene
+   lifts. A compositor draws neither a layer at opacity 0 nor a layer behind an opaque one. Hence a shell at 1% behind
+   a scene that passes 1%: a ten-thousandth of the shell reaches the screen, less than one step of an 8-bit channel.
+   The second opacity only gives the waiting frames a compositor change to commit (client/raster-settled.ts). The
+   scene keeps its background while it fades, so lifting it repaints nothing. */
+.first-screen[data-state="loading"][data-settling] .app-shell { opacity: .01; }
+.first-screen[data-state="loading"][data-settling="1"] .app-shell { opacity: .011; }
+.first-screen[data-settling] + .first-screen-status .opening-screen { background-color: color-mix(in srgb, var(--canvas) 99%, transparent); }
 .first-screen[data-state="ready"] .app-shell { animation: backdrop-fade var(--motion-feedback) ease-out; }
 .first-screen-status { position: fixed; inset: 0; pointer-events: none; }
+.first-screen .topbar-shortcuts[data-launcher]:empty { display: flex; }
+.first-screen .decoded-image[data-initial-image], .first-screen[data-state="loading"] .decoded-image { --image-reveal-duration: 0ms; }
+.first-screen .decoded-image[data-initial-placeholder] { opacity: 0; }
+.first-screen [data-deck-cover]:has([data-initial-placeholder]) :is(.catalog-cover-backdrop, .catalog-cover-art) { --cover-c: initial; }
+.first-screen-recovery { min-block-size: 100dvh; display: grid; place-items: center; background: var(--canvas); }
 .first-screen-status[data-state="ready"] { opacity: 0; visibility: hidden; transition: opacity var(--motion-feedback) var(--ease-out), visibility 0s var(--motion-feedback); }
 @media (prefers-reduced-motion: reduce) {
   .first-screen[data-state="ready"] .app-shell { animation: none; }

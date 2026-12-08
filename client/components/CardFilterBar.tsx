@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { X } from 'lucide-react';
-import { defineText, formatNumber, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, formatNumber, russianPlural, useLang, useText } from '../i18n.ts';
 import { moveFocus } from '../focus.ts';
 import type { CardOrderKey } from '../catalog-ordering.ts';
 import '../card-filter-bar.css';
@@ -12,7 +12,7 @@ const text = defineText({
   clearLabel: 'Clear search and filters',
   filter: (kind: string, value: string) => `${kind}: ${value}`,
   of: 'of',
-  cards: (count: number): string => count === 1 ? 'card' : 'cards',
+  cards: (count: number): string => englishPlural(count, 'card', 'cards'),
   state: 'State', priority: 'Priority', owner: 'Owner', tags: 'Tags', search: 'Search', mine: 'My cards',
   kind: 'Type', effort: 'Effort', run: 'Run', milestone: 'Milestone', hero: 'Hero Card', deck: 'Deck',
   manual: 'Zone', updated: 'Last updated', created: 'Creation date', title: 'Title',
@@ -24,7 +24,7 @@ const text = defineText({
   filter: (kind: string, value: string) => `${kind}: ${value}`,
   of: 'из',
   // After the Russian equivalent of "out of", the noun is genitive and its ending varies with the number.
-  cards: (count: number) => count % 10 === 1 && count % 100 !== 11 ? 'карточки' : 'карточек',
+  cards: (count: number) => russianPlural(count, 'карточки', 'карточек', 'карточек'),
   state: 'Состояние', priority: 'Приоритет', owner: 'Исполнитель', tags: 'Теги', search: 'Поиск', mine: 'Мои карточки',
   kind: 'Тип', effort: 'Оценка', run: 'Run', milestone: 'Milestone', hero: 'Hero Card', deck: 'Колода',
   manual: 'Зона', updated: 'Последнее изменение', created: 'Дата создания', title: 'Название',

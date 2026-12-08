@@ -157,27 +157,29 @@ export function insertEditorCommand(value: string, trigger: EditorTrigger, comma
 }
 
 // 2026-11-04: measuring text in a mirror preserves textarea wrapping, tabs and the current font metrics.
-export function measureEditorCaret(textarea: HTMLTextAreaElement) {
-  const computed = getComputedStyle(textarea);
+export function editorCaretMirror(textarea: HTMLTextAreaElement) {
   const mirror = document.createElement('div');
+  const before = document.createTextNode(''), marker = document.createElement('span');
   const properties = ['font-family', 'font-size', 'font-weight', 'font-style', 'font-variant', 'font-stretch', 'line-height',
     'letter-spacing', 'word-spacing', 'text-indent', 'text-align', 'text-transform', 'tab-size', 'direction',
     'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width'];
-  for (const property of properties) mirror.style.setProperty(property, computed.getPropertyValue(property));
   Object.assign(mirror.style, { position: 'fixed', visibility: 'hidden', pointerEvents: 'none', top: '0', left: '0',
-    boxSizing: 'border-box', borderStyle: 'solid', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
-    width: `${textarea.clientWidth + parseFloat(computed.borderLeftWidth) + parseFloat(computed.borderRightWidth)}px` });
+    boxSizing: 'border-box', borderStyle: 'solid', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
   mirror.setAttribute('aria-hidden', 'true');
-  mirror.textContent = textarea.value.slice(0, textarea.selectionStart);
-  const marker = document.createElement('span');
-  marker.textContent = textarea.value.slice(textarea.selectionStart) || '\u200b';
-  mirror.append(marker);
+  mirror.append(before, marker);
   document.body.append(mirror);
-  const markerBox = marker.getClientRects()[0];
-  const textareaBox = textarea.getBoundingClientRect();
-  const lineHeight = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.2;
-  const caret = { left: textareaBox.left + markerBox.left - textarea.scrollLeft,
-    top: textareaBox.top + markerBox.top - textarea.scrollTop, height: lineHeight };
-  mirror.remove();
-  return caret;
+  return { dispose: () => mirror.remove(), measure(box: DOMRect) {
+    const computed = getComputedStyle(textarea);
+    const width = textarea.clientWidth + parseFloat(computed.borderLeftWidth) + parseFloat(computed.borderRightWidth);
+    const height = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.2;
+    const { scrollTop, scrollLeft, selectionStart, value } = textarea;
+    for (const property of properties) mirror.style.setProperty(property, computed.getPropertyValue(property));
+    mirror.style.width = `${width}px`;
+    const prefix = value.slice(0, selectionStart), suffix = value.slice(selectionStart) || '\u200b';
+    // 2026-12-07: textContent, like on the marker, states at the write that the typed text stays text and is never parsed.
+    if (before.textContent !== prefix) before.textContent = prefix;
+    if (marker.textContent !== suffix) marker.textContent = suffix;
+    const caret = marker.getClientRects()[0];
+    return { left: box.left + caret.left - scrollLeft, top: box.top + caret.top - scrollTop, height };
+  } };
 }

@@ -7,14 +7,17 @@
 :is(.deck-gallery, .card-scope-view) .deck-gallery-search .catalog-search { height: 30px; padding-inline: 10px 4px; }
 :is(.deck-gallery, .card-scope-view) .deck-gallery-search input { height: 28px; font-size: 13px; }
 :is(.deck-gallery, .card-scope-view) .deck-gallery-search input::-webkit-search-cancel-button { display: none; }
-:is(.deck-gallery, .card-scope-view) .deck-gallery-search button { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted); }
-@media (hover: hover) { :is(.deck-gallery, .card-scope-view) .deck-gallery-search button:hover:not(:disabled) { background: var(--hover); color: var(--ink); } }
+.catalog-search-count { flex-shrink: 0; color: var(--muted); white-space: nowrap; }
+:is(.deck-gallery, .card-scope-view) .deck-gallery-search button { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--control-radius); }
 /* 2026-11-10: compact scope controls stay in the project row so filtering does not introduce another panel. */
 :is(.deck-gallery, .card-scope-view) .catalog-browser-navigation { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; }
 :is(.deck-gallery, .card-scope-view) .catalog-nav-section { display: flex; align-items: center; gap: 4px; }
 :is(.deck-gallery, .card-scope-view) .catalog-nav-section > div { display: flex; gap: 4px; }
 :is(.deck-gallery, .card-scope-view) .catalog-nav-section > .catalog-nav-label { display: none; }
 :is(.deck-gallery, .card-scope-view) .catalog-nav-section button { min-height: 30px; padding: 4px 9px; font-size: 13px; }
+/* 2026-11-26: a one-digit count keeps two figures' width in every scope, so switching scopes leaves the search and the
+   controls in place. */
+:is(.deck-gallery, .card-scope-view) .catalog-nav-count { min-width: 2ch; text-align: start; }
 :is(.deck-gallery, .card-scope-view) .catalog-nav-section button[aria-current="page"] { background: linear-gradient(var(--mark-tint), var(--mark-tint)), var(--canvas); color: var(--ink); }
 :is(.deck-gallery, .card-scope-view) .catalog-track-picker { display: flex; align-items: center; gap: 6px; margin-left: 8px; }
 :is(.deck-gallery, .card-scope-view) .catalog-track-picker .catalog-nav-label { display: none; }
@@ -43,3 +46,5 @@
   :is(.deck-gallery, .card-scope-view) .catalog-track-picker .ui-button { flex-basis: var(--control-target-touch); min-width: var(--control-target-touch); min-height: var(--control-target-touch); }
   :is(.deck-gallery, .card-scope-view) :is(.catalog-browser-navigation, .catalog-nav-section, .catalog-nav-section > div, .catalog-track-picker > div) { gap: var(--space-2); }
 }
+/* 2026-11-18: a disabled picker still names the current track, so it keeps ink on the field well. */
+.catalog-track-picker select:disabled { color: var(--ink); background-color: var(--control-field); }

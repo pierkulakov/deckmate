@@ -77,6 +77,10 @@ jobs:
             ['desktop/package.json', JSON.parse(readFileSync('desktop/package.json', 'utf8')).version],
             ['desktop/src-tauri/tauri.conf.json', JSON.parse(readFileSync('desktop/src-tauri/tauri.conf.json', 'utf8')).version],
           ];
+          for (const file of ['package-lock.json', 'desktop/package-lock.json']) {
+            const lockfile = JSON.parse(readFileSync(file, 'utf8'));
+            sources.push([file, lockfile.version], [`${file} (root package)`, lockfile.packages?.['']?.version]);
+          }
           const manifest = readFileSync('desktop/src-tauri/Cargo.toml', 'utf8');
           const packageBlock = manifest.match(/^\[package\]\r?$([\s\S]*?)(?=^\[)/m)?.[1];
           const manifestVersion = packageBlock?.match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];

@@ -15,7 +15,7 @@ import type { WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 
 const fault = vi.hoisted(() => {
   vi.stubGlobal('document', { documentElement: { lang: '' }, cookie: '' });
-  return { cardPath: '', manifestPath: '', renameTarget: '', failBeforeRenameTarget: '' };
+  return { cardPath: '', manifestPath: '', renameTarget: '', failBeforeRenameTarget: '', failEveryRenameTarget: '', renameCode: '' };
 });
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -29,6 +29,10 @@ vi.mock('node:fs/promises', async importOriginal => {
       }
     },
     async rename(...args: Parameters<typeof actual.rename>) {
+      // 2026-12-07: a read-only target refuses every attempt, retries included, with a system error that carries its path.
+      if (fault.failEveryRenameTarget && String(args[1]).replaceAll('\\', '/').endsWith(fault.failEveryRenameTarget)) {
+        throw Object.assign(new Error(`${fault.renameCode}: operation not permitted, rename '${String(args[1])}'`), { code: fault.renameCode, syscall: 'rename', path: String(args[1]) });
+      }
       if (fault.failBeforeRenameTarget && String(args[1]).replaceAll('\\', '/').endsWith(fault.failBeforeRenameTarget)) {
         fault.failBeforeRenameTarget = '';
         throw new Error('Injected bulk publication failure');
@@ -47,7 +51,7 @@ const apps: FastifyInstance[] = [];
 const existingCardId = 'task:features/work.md#1.0';
 const host = '127.0.0.1:44369';
 afterEach(async () => {
-  Object.assign(fault, { cardPath: '', manifestPath: '', renameTarget: '', failBeforeRenameTarget: '' });
+  Object.assign(fault, { cardPath: '', manifestPath: '', renameTarget: '', failBeforeRenameTarget: '', failEveryRenameTarget: '', renameCode: '' });
   for (const app of apps.splice(0)) await app.close();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
   vi.unstubAllGlobals();
@@ -115,6 +119,22 @@ it.each(['en', 'ru'] as const)('shows a real server partial-save response after 
   expect(store.getSnapshot().catalog!.warnings).not.toContain(message);
   const ordinaryRead = await fetch(`/api/catalog?source=sandbox`).then(response => response.json()) as CatalogView;
   expect(ordinaryRead.savedWarning).toBeUndefined();
+});
+
+it.each(['en', 'ru'] as const)('adds a named disk cause to the partial-save notice instead of replacing it (%s)', async lang => {
+  const root = await fixture();
+  const { store, snapshot, posts } = await connect(root, lang);
+  const uuid = randomUUID();
+  const action: CatalogAction = { action: 'create-card', cardId: `card:${uuid}`, kind: 'task', title: 'Saved before a read-only registry',
+    markdown: 'Keep my draft.', deckId: 'work', trackIds: [], parentId: null, owner: null, effort: null, priority: null };
+  Object.assign(fault, { failEveryRenameTarget: 'tasks/deckmate.md', renameCode: 'EPERM' });
+  expect(await store.edit(snapshot, action)).toBe(true);
+  const partial = lang === 'en' ? 'Some changes were saved. Refresh the data before continuing.' : 'Часть изменений сохранена. Обновите данные перед продолжением.';
+  const warning = String((posts[0].body as { savedWarning?: string }).savedWarning);
+  expect(warning.startsWith(partial + ' ')).toBe(true);
+  expect(warning).toContain(lang === 'en' ? 'read-only' : 'только для чтения');
+  expect(warning).not.toContain('deckmate.md');
+  expect(store.getSnapshot().catalog!.cards.some(card => card.id === action.cardId)).toBe(true);
 });
 
 it.each(['en', 'ru'] as const)('keeps drafts and the real recovery message for saved and completed Journey conflicts (%s)', async lang => {

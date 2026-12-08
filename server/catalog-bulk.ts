@@ -45,7 +45,7 @@ const bulkText = defineText({
   copyUuid: "Each source card needs a separate new UUID.",
   copyCardUuid: "A copy needs a new card UUID.",
   unknownAction: "Unknown bulk action.",
-  workspaceRequired: "Create a workspace first.",
+  workspaceRequired: "Create a deck first: the project has no catalog yet.",
   partiallySaved: (error: unknown) => `Some changes were saved. Refresh the catalog before retrying. ${error instanceof Error ? error.message : String(error)}`,
 }, {
   invalidFields: "Недопустимые поля массового действия.",
@@ -59,12 +59,12 @@ const bulkText = defineText({
   incompatibleDeck: "Целевая колода не принимает выбранные типы карточек.",
   stateTaskOnly: "Состояние меняется только у Task.",
   invalidState: `Недопустимое состояние Task. Допустимо: ${cardStates.flatMap(cardStateWords).join(', ')}.`,
-  heroRequirements: "Новый Hero требует названия и Task/Doc-карточек вне Journey.",
+  heroRequirements: "Новому Hero нужны название и Task или Doc Cards вне Journey.",
   heroId: "Новый Hero требует UUID карточки.",
   selfParent: "Карточка не может стать собственным родителем.",
   restoreHero: "Сначала восстановите будущий Hero из архива или удаления.",
   journeyHero: "Карточку Journey нельзя повысить до отдельного Hero.",
-  subCardParent: "Нельзя назначить свою подкарточку родителем.",
+  subCardParent: "Нельзя назначить свою Sub Card родителем.",
   unsetHeroHash: "Чтобы снять Hero, передайте пустую версию родителя.",
   trackMissing: "Трек не найден.",
   handMemberMissing: "Участник Hand не найден.",
@@ -72,12 +72,12 @@ const bulkText = defineText({
   convertHeroJourney: "Hero и карточки Journey нельзя конвертировать.",
   restoreCard: "Сначала восстановите карточку.",
   docWithSubCards: "Doc со своими Sub Cards нельзя превратить в Task.",
-  projectDocConversion: "Документ проекта нельзя превратить в Task без нового ID. Создайте отдельную Task-карточку.",
+  projectDocConversion: "Документ проекта нельзя превратить в Task без нового ID. Создайте отдельную Task Card.",
   copyMap: "Некорректная карта копирования.",
   copyUuid: "Каждой исходной карточке нужен отдельный новый UUID.",
   copyCardUuid: "Копия требует нового UUID карточки.",
   unknownAction: "Неизвестное массовое действие.",
-  workspaceRequired: "Сначала создайте рабочее пространство.",
+  workspaceRequired: "Сначала создайте колоду: у проекта ещё нет каталога.",
   partiallySaved: (error: unknown) => `Сохранена часть изменений. Обновите каталог перед повтором. ${error instanceof Error ? error.message : String(error)}`,
 });
 
@@ -86,7 +86,7 @@ const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 const optionsPath = 'tasks/deckmate-card-options.md';
 const copyProperties = ['owner', 'effort', 'priority', 'tags', 'run', 'milestone', 'dueDate', 'tracks'];
 type NativeChanges = Parameters<typeof patchNativeCardFields>[1];
-interface Publication { ids: string[]; path: string; nextHash?: string; publish: (guard: () => Promise<void>) => Promise<void>; createdId?: string }
+interface Publication { ids: string[]; path: string; publish: (guard: () => Promise<void>) => Promise<void>; createdId?: string }
 export interface BulkResult { changedPaths: string[]; outcome: BulkOutcome }
 
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }
@@ -205,7 +205,7 @@ export async function editCatalogBulk(root: string, edit: BulkEditRequest, actor
     for (const [relative, cards] of legacyByPath) {
       const bytes = await readProjectMarkdown(root, relative);
       const candidate = patchLegacyCardStates(bytes, cards, state, iteration, catalog.formatLanguage);
-      if (!candidate.equals(bytes)) publications.push({ ids: cards.filter(card => card.state !== state).map(card => card.id), path: relative, nextHash: digest(candidate),
+      if (!candidate.equals(bytes)) publications.push({ ids: cards.filter(card => card.state !== state).map(card => card.id), path: relative,
         publish: before => replaceProjectMarkdown(root, relative, expected.get(relative)!, candidate, before) });
     }
   } else if (change.kind === 'create-parent') {
@@ -328,7 +328,7 @@ export async function editCatalogBulk(root: string, edit: BulkEditRequest, actor
     const existing = await readNativeCard(root, cardId);
     if (!existing || existing.fileHash !== byId.get(cardId)?.sourceHash) throw new Error('CARD_CONFLICT');
     const candidate = patchNativeCardFields(existing, changes, catalog.formatLanguage);
-    if (!candidate.equals(existing.bytes)) publications.push({ ids: [cardId], path: existing.card.path, nextHash: digest(candidate),
+    if (!candidate.equals(existing.bytes)) publications.push({ ids: [cardId], path: existing.card.path,
       publish: before => replaceProjectMarkdown(root, existing.card.path, existing.fileHash, candidate, before) });
   }
   if (legacyChanges.size) {
@@ -351,7 +351,7 @@ export async function editCatalogBulk(root: string, edit: BulkEditRequest, actor
     }
     if (changed.length) {
       const bytes = manifest.bytes!;
-      publications.push({ ids: changed, path: catalogPath, nextHash: digest(bytes), publish: before => replaceProjectMarkdown(root, catalogPath, edit.manifestHash, bytes, before) });
+      publications.push({ ids: changed, path: catalogPath, publish: before => replaceProjectMarkdown(root, catalogPath, edit.manifestHash, bytes, before) });
     }
   }
   if (Object.keys(optionChanges).length) {
@@ -363,7 +363,7 @@ export async function editCatalogBulk(root: string, edit: BulkEditRequest, actor
         const normalized = value === false || value === null || (Array.isArray(value) && !value.length) ? undefined : value;
         return !isDeepStrictEqual(old, normalized);
       })).map(id => optionOwners.get(id)!);
-      const publication = { ids: [...new Set(changed)], path: optionsPath, nextHash: plan.nextHash, publish: plan.publish };
+      const publication = { ids: [...new Set(changed)], path: optionsPath, publish: plan.publish };
       if (change.kind === 'properties') publications.unshift(publication);
       else publications.push(publication);
     }
@@ -408,7 +408,8 @@ export async function editCatalogBulk(root: string, edit: BulkEditRequest, actor
       changedPaths.push(publication.path);
       for (const id of publication.ids) completed.set(id, (completed.get(id) ?? 0) + 1);
       if (publication.createdId) created.push(publication.createdId);
-      expected.set(publication.path, publication.nextHash ?? await currentHash(root, publication.path));
+      // 2026-11-16: only completed-path rereads are eliminated; checking all pending sources still takes quadratic reads.
+      expected.delete(publication.path);
     }
   }
   return result([]);

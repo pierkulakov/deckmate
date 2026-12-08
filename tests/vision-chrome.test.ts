@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
@@ -19,6 +19,10 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
   async function open(theme: 'dark' | 'light', lang = 'en') {
     await page.send('Page.navigate', { url: `${browserFixtureUrl('vision-chrome')}?theme=${theme}&lang=${lang}&instance=${Math.random()}` });
     await until(`Boolean(document.querySelector('.vision-canvas .excalidraw')) && ['Saved', 'Сохранено'].includes(document.querySelector('.vision-save-state').textContent)`);
+  }
+  async function key(key: 'Enter' | 'Escape' | 'End' | 'Tab') {
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key,
+      windowsVirtualKeyCode: { Enter: 13, Escape: 27, End: 35, Tab: 9 }[key], text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined });
   }
   beforeAll(async () => {
     page = await openHeadlessBrowser({ width: 1440, height: 900, scale: 1 });
@@ -45,7 +49,7 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
         caption: document.querySelector('.page-caption').textContent.trim(), access: Boolean(document.querySelector('.vision-access')),
         controlRadius, glassRadius };
     })()`);
-    // 2026-11-10: the Foil Rule — page title 26/600 (was 26/700), controls 2px --control-radius, glass 4px --glass-radius.
+    // 2026-11-10: the Foil Rule — page title 26/600 (was 26/700), controls --control-radius (4px since 2026-12-07), glass 4px --glass-radius.
     expect(measured.name).toBe('26px/600');
     expect(measured.picker).toBe(`${measured.controlRadius}/30px`);
     expect(measured.panel).toBe(measured.glassRadius);
@@ -72,7 +76,7 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
       const expectedPressed = getComputedStyle(probe).backgroundColor; probe.remove(); button.removeAttribute('aria-pressed');
       return { ...before, pressed, expectedPressed };
     })()`);
-    // 2026-11-10: the Foil Rule — the control is a 2px --control-radius rectangle (was 4px), compared against the token.
+    // 2026-11-10: the Foil Rule — the control is a --control-radius rectangle (4px since 2026-12-07), compared against the token.
     expect(control.radius).toBe(control.expectedRadius);
     expect(control.width).toBeGreaterThan(0);
     expect(control.edge).toBe(control.expectedEdge);
@@ -95,6 +99,47 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
     expect(await page.evaluate(`document.querySelector('.vision-panel .panel-count').textContent`)).toBe('1');
   });
 
+  it('does not lock the board until the named, team-wide file-only decision is confirmed', async () => {
+    await open('dark');
+    await page.evaluate(`window.accessWrites = []; const read = window.fetch; window.fetch = async (url, init) => {
+      if (init?.method !== 'POST') return read(url, init);
+      const saved = await (await read('/api/boards/board-1')).json();
+      const access = JSON.parse(init.body).scene.appState.deckmateAccess;
+      window.accessWrites.push(access); return Response.json({ ...saved, access });
+    }`);
+    async function askToLock() {
+      await page.evaluate(`document.querySelector('.vision-access').focus()`); await key('Enter');
+      await until(`document.activeElement.matches('[role="menuitem"]')`); await key('End');
+      await until(`document.activeElement.textContent === 'Locked'`); await key('Enter');
+      await until(`document.activeElement.matches('.confirm-strip-keep')`);
+    }
+    await askToLock();
+    const question = await page.evaluate(`document.querySelector('.confirm-strip').getAttribute('aria-label')`);
+    for (const detail of ['Chrome board', 'everyone', 'board file']) expect(question).toContain(detail);
+    await key('Escape');
+    await until(`!document.querySelector('.confirm-strip') && document.activeElement.matches('.vision-access')`);
+    expect(await page.evaluate(`window.accessWrites`)).toEqual([]);
+    await askToLock(); await key('Tab'); await key('Enter');
+    await until(`document.querySelector('.vision-access-state.is-locked') && !document.querySelector('.confirm-strip')`);
+    expect(await page.evaluate(`window.accessWrites`)).toEqual(['locked']);
+  });
+
+  it('keeps the dirty editor on Escape and discards its edits only on confirmation', async () => {
+    await open('light', 'ru');
+    await page.evaluate(`window.originalCanvas = document.querySelector('.excalidraw'); document.querySelector('.vision-smart-controls button').click()`);
+    await until(`document.querySelector('.deckmate-vision-smart') && !document.querySelector('.vision-toolbar-actions button:last-child').disabled`);
+    const discard = '.vision-toolbar-actions button:last-child';
+    await page.evaluate(`document.querySelector('${discard}').focus()`); await key('Enter');
+    await until(`document.activeElement.matches('.confirm-strip-keep')`);
+    expect(await page.evaluate(`document.querySelector('.confirm-strip-question').textContent`)).toContain('все несохранённые изменения');
+    await key('Escape');
+    await until(`document.activeElement.matches('${discard}')`);
+    expect(await page.evaluate(`document.querySelector('.excalidraw') === window.originalCanvas && !!document.querySelector('.deckmate-vision-smart')`)).toBe(true);
+    await key('Enter'); await until(`document.activeElement.matches('.confirm-strip-keep')`);
+    await key('Tab'); await key('Enter');
+    await until(`document.querySelector('.vision-save-state').textContent === 'Сохранено' && !document.querySelector('.deckmate-vision-smart')`);
+  });
+
   it('keeps 375px free of horizontal scroll with the collapsed creating action', async () => {
     await open('dark');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
@@ -112,6 +157,19 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
     expect(phone.clipped).toBe(0);
     expect(phone.name).toBe('22px');
     expect(phone.mint).toBe('30x30');
+  });
+
+  it('keeps sidebar action targets at least 44px tall on coarse pointers', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await open('light', 'ru');
+      const heights = await page.evaluate(`Array.from(document.querySelectorAll('.vision-tools .ui-button'), button => button.getBoundingClientRect().height)`);
+      expect(heights.length).toBeGreaterThanOrEqual(2);
+      expect(heights.every((height: number) => height >= touchTargetPx)).toBe(true);
+    } finally {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
   });
 
   it.each(['en', 'ru'] as const)('%s stays consistent on repeated entry', async lang => {
@@ -152,14 +210,19 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
     await page.evaluate(`document.querySelector('.vision-board-name').focus()`);
     const measured = await page.evaluate(`(() => {
       const full = document.querySelector('.vision-title-full'); const r = full.getBoundingClientRect();
-      return { full: full.textContent, visible: getComputedStyle(full).display !== 'none', fits: r.left >= 0 && r.right <= innerWidth,
+      return { full: full.textContent, visible: getComputedStyle(full).display !== 'none', fits: r.left >= 0 && r.right <= innerWidth && r.bottom <= document.querySelector('.vision-board-picker').getBoundingClientRect().top,
+        actions: [...document.querySelectorAll('.vision-toolbar-actions button')].map(button => button.getBoundingClientRect().height),
         controls: [...document.querySelectorAll('.vision-viewport-tools button')].map(button => { const r = button.getBoundingClientRect(); return {width:r.width,height:r.height,left:r.left,right:r.right}; }) };
     })()`);
     expect(measured.full).toBe(fullTitle);
     expect(measured.visible && measured.fits).toBe(true);
-    expect(measured.controls).toHaveLength(3);
-    expect(measured.controls.every((r: { width: number; height: number; left: number; right: number }) => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= 375)).toBe(true);
-    await page.evaluate(`document.querySelector('.vision-board-name').blur(); document.querySelector('[data-vision-viewport="overview"]').click()`);
+    expect(measured.actions.every((height: number) => height >= touchTargetPx)).toBe(true);
+    expect(measured.controls).toHaveLength(4);
+    expect(measured.controls.every((r: { width: number; height: number; left: number; right: number }) => r.width >= touchTargetPx && r.height >= touchTargetPx && r.left >= 0 && r.right <= 375)).toBe(true);
+    await page.evaluate(`document.querySelector('.vision-add-card').focus()`); await key('Enter');
+    await until(`document.activeElement.matches('.vision-search input')`);
+    expect(await page.evaluate(`document.activeElement.getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
+    await page.evaluate(`document.querySelector('[data-vision-viewport="overview"]').scrollIntoView({block:'start'}); document.querySelector('[data-vision-viewport="overview"]').click()`);
     await until(`document.querySelector('.deckmate-vision-card').getBoundingClientRect().width < 100`);
     const point = await page.evaluate(`(() => { const r=document.querySelector('.deckmate-vision-card').getBoundingClientRect(); return {x:r.left+5,y:r.top+5}; })()`);
     await page.send('Input.dispatchMouseEvent', { type:'mousePressed', button:'left', clickCount:1, ...point });

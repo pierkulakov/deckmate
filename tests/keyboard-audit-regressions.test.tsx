@@ -3,14 +3,17 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { Excalidraw, restore } from '@excalidraw/excalidraw';
+import { visibleText } from './helpers/visible-text.ts';
 import { EditorCommandMenu } from '../client/components/EditorCommandMenu.tsx';
 import { ShortcutsHelp } from '../client/components/ShortcutsHelp.tsx';
+import { shortcutsHelpResource } from '../client/components/ShortcutsHelpDialog.tsx';
 import { ShortcutsHelpContent } from '../client/components/ShortcutsHelpContent.tsx';
 import { useCardSelection } from '../client/components/CardSelection.tsx';
 import Vision from '../client/components/Vision.tsx';
 import { ALL_SHORTCUTS, matchShortcut, type ShortcutScreen } from '../client/keyboard-shortcuts.ts';
 import { Keys } from '../client/components/Keys.tsx';
 import { setLang } from '../client/i18n.ts';
+import { setSingleKeyShortcutsEnabled } from '../client/single-key-preference.ts';
 import type { CatalogView } from '../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../src/workspace-contracts.ts';
 
@@ -59,8 +62,8 @@ function render(component: () => ReactNode) {
   throw new Error('Render did not settle');
 }
 class Target {
-  constructor(readonly canvas = false) {}
-  closest(selector: string) { return this.canvas && selector === '.vision-canvas .excalidraw' ? this : null; }
+  constructor(readonly canvas = false, readonly ancestors: readonly string[] = []) {}
+  closest(selector: string) { return (this.canvas && selector === '.vision-canvas .excalidraw') || selector.split(', ').some(part => this.ancestors.includes(part)) ? this : null; }
 }
 function key(code: string, key: string, extra: Record<string, unknown> = {}) {
   const event = new Event('keydown', { cancelable: true });
@@ -80,7 +83,7 @@ const vision = () => Vision({ snapshot, refreshKey: 0, dark: false, onEditing: v
 const help = (screens: readonly ShortcutScreen[] = ['app'], writable = true) => ShortcutsHelp({ screens, writable, vision: true });
 const helpDialog = (screens: readonly ShortcutScreen[] = ['app'], writable = true) => ShortcutsHelpContent({ screens, writable, vision: true });
 const canvas = () => find(element => element.type === Excalidraw);
-const button = (label: string) => find(element => element.props.onClick && renderToStaticMarkup(element).replace(/<[^>]*>/gu, '') === label);
+const button = (label: string) => find(element => element.props.onClick && visibleText(element) === label);
 async function settle(component = vision) { for (let index = 0; index < 30; index++) await Promise.resolve(); render(component); }
 
 beforeEach(() => {
@@ -125,11 +128,14 @@ it('formats with Command on a Mac without breaking the existing Control binding'
   expect(matchShortcut(key('KeyA', 'ф', { metaKey: true }), ALL_SHORTCUTS)?.id).toBe('bulk-select-all');
 });
 
-it('leaves ? inside the Vision canvas to Excalidraw and opens Deckmate help outside', () => {
+// 2026-11-28: the help dialog mounts only after its lazy chunk arrives, so a test that opens it waits for the same load the component started.
+const openHelp = async () => { dispatch(key('Slash', '?', { shiftKey: true })); await shortcutsHelpResource.load(); render(help); };
+
+it('leaves ? inside the Vision canvas to Excalidraw and opens Deckmate help outside', async () => {
   render(help);
   dispatch(key('Slash', '?', { shiftKey: true }), new Target(true)); render(help);
   expect(find(element => element.props.vision === true)).toBeUndefined();
-  dispatch(key('Slash', '?', { shiftKey: true })); render(help);
+  await openHelp();
   expect(find(element => element.props.vision === true).props.open).toBe(true);
   dispatch(key('Slash', '?', { shiftKey: true })); render(help);
   expect(find(element => element.props.vision === true).props.open).toBe(false);
@@ -137,11 +143,26 @@ it('leaves ? inside the Vision canvas to Excalidraw and opens Deckmate help outs
   expect(nodes().some(element => element.props.children === 'The Vision canvas has its own shortcuts: focus the canvas and press ? for its help.')).toBe(true);
 });
 
-it('keeps cancellation when help contents have not loaded yet', () => {
+it('keeps cancellation when help contents have not loaded yet', async () => {
   render(help);
-  dispatch(key('Slash', '?', { shiftKey: true })); render(help);
+  await openHelp();
   find(element => element.props.vision === true).props.onClose(); render(help);
   expect(find(element => element.props.vision === true).props.open).toBe(false);
+});
+
+it('disables the help shortcut and removes disabled Deckmate keys from the help', () => {
+  try {
+    setSingleKeyShortcutsEnabled(false);
+    render(help);
+    dispatch(key('Slash', '?', { shiftKey: true })); render(help);
+    expect(find(element => element.props.vision === true)).toBeUndefined();
+    hooks.reset(); render(() => ShortcutsHelpContent({ screens: ['app'], writable: true, vision: false }));
+    const visibleKeys = nodes().filter(element => element.type === Keys).map(element => element.props.combo.key);
+    expect(visibleKeys).not.toContain('?');
+    expect(visibleKeys).not.toContain('/');
+    expect(visibleKeys).toContain('Digit1');
+    expect(nodes().some(element => element.props.children === 'Single-key shortcuts are off. You can turn them back on in the main menu.')).toBe(true);
+  } finally { setSingleKeyShortcutsEnabled(true); }
 });
 
 it.each(['en', 'ru'] as const)('opens Info and Activity by a stable attribute in %s', lang => {
@@ -172,6 +193,7 @@ it.each(['en', 'ru'] as const)('renders precisely the registry rows for every sc
     expect(shown).toEqual(expected.map(item => [item.combo, item.label]));
     for (const item of expected) {
       const event = key(item.code ?? item.codes?.[0] ?? '', item.key ?? 'ф', { shiftKey: item.shift ?? false, ctrlKey: item.command ?? false });
+      Object.defineProperty(event, 'target', { value: new Target(false, ['.catalog-results', '.card-preview:not(.card-composer)', '.deck-card-space[data-card-id]']) });
       expect(matchShortcut(event, [item])?.id).toBe(item.id);
     }
   }
@@ -289,9 +311,12 @@ it('keeps a deckless Smart Node quiet, puts the video error beside its field, as
   fixture.catalog = catalog;
   render(vision);
   // 2026-11-10: a project without decks is a fact, not an error: Smart Node shows a quiet note, no invalid field or alert.
-  const smart = find(element => element.props['aria-label'] === 'Widget deck');
+  const smart = find(element => element.type === 'select' && element.props['aria-label'] === 'Smart Node deck');
+  expect(smart).toBeDefined();
   expect(smart.props['aria-invalid']).not.toBe(true);
-  expect(nodes().some(element => element.props.className === 'vision-note' && element.props.role !== 'alert')).toBe(true);
+  expect(button('Add node').props.disabled).toBe(true);
+  expect(nodes().some(element => element.props.className === 'vision-note' && element.props.role !== 'alert'
+    && renderToStaticMarkup(element).includes('The project has no decks for Smart Node.'))).toBe(true);
   find(element => element.props['aria-label'] === 'YouTube link').props.onChange({ target: { value: 'invalid' } }); render(vision);
   button('Add').props.onClick(); render(vision);
   const video = find(element => element.props['aria-label'] === 'YouTube link');

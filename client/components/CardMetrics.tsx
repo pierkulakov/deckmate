@@ -3,7 +3,7 @@ import { MessageCircleQuestion } from 'lucide-react';
 import { familyChildren } from '../catalog-lookups.ts';
 import type { CardTileLookups } from '../card-tile-equality.ts';
 import { countCatalogCardWords } from '../card-word-count.ts';
-import { currentLang, defineText, formatNumber, useLang, type Lang } from '../i18n.ts';
+import { currentLang, defineText, englishPlural, formatNumber, russianPlural, useLang, type Lang } from '../i18n.ts';
 import { cardHeroEffort } from './CardQuickSettings.tsx';
 import { EffortIcon } from './EffortIcon.tsx';
 import { PriorityIcon } from './PriorityIcon.tsx';
@@ -19,23 +19,14 @@ const text = defineText({
   openQuestions: (count: string) => `Открытых вопросов: ${count}`,
 });
 
-const englishPlural = new Intl.PluralRules('en-US');
-const russianPlural = new Intl.PluralRules('ru-RU');
-
 // 2026-11-12: a Doc's volume on its material band. The short form keeps a thousands abbreviation; the exact count
 // serves tooltips and menus. Numbers follow the interface language.
 const docWords = defineText({
-  exact: (count: number) => `${formatNumber(count, 0, 'en')} ${englishPlural.select(count) === 'one' ? 'word' : 'words'}`,
+  exact: (count: number) => `${formatNumber(count, 0, 'en')} ${englishPlural(count, 'word', 'words')}`,
   short: (count: number) => `${formatNumber(count, 0, 'en')}w`,
   shortThousand: (value: string) => `${value}kw`,
 }, {
-  exact: (count: number) => {
-    const rule = russianPlural.select(count);
-    let unit = 'слов';
-    if (rule === 'one') unit = 'слово';
-    else if (rule === 'few') unit = 'слова';
-    return `${formatNumber(count, 0, 'ru')} ${unit}`;
-  },
+  exact: (count: number) => `${formatNumber(count, 0, 'ru')} ${russianPlural(count, 'слово', 'слова', 'слов')}`,
   short: (count: number) => `${formatNumber(count, 0, 'ru')} сл.`,
   shortThousand: (value: string) => `${value} тыс. сл.`,
 });

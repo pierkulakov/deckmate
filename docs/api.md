@@ -41,7 +41,7 @@ See [catalog.md](catalog.md#two-language-file-format--2026-11-05) for byte-prese
 
 | Header | Value |
 |---|---|
-| `x-deckmate-token` | Required on every non-GET request. Take `token` from `GET /api/snapshot?source=sandbox`; it is regenerated at each server start. |
+| `x-deckmate-token` | Required on every request except GET and HEAD. Take `token` from `GET /api/snapshot?source=sandbox`; it is regenerated at each server start. |
 | `x-deckmate-actor` | Optional. A member ID from the registry (`CatalogView.members`, pattern `[a-z0-9][a-z0-9-]{0,79}`). It is recorded as `actorMemberId` in the activity journal and names the uploader of an attachment. Without it the record shows an unknown author. |
 
 Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>`, or with a foreign `Origin`, are rejected with 403. For Docker, the host-side published port must match the container port (or `DECKMATE_PORT`): a different mapping makes every request fail with 403 because the `Host` header does not match the configured port.
@@ -98,7 +98,7 @@ Project data reads, the template plan and short-link redirects accept `?source=l
 | `GET /api/card-content` | `{ cardId, title, markdown, sourceHash }` for one card — the full editable text, not the catalog excerpt. |
 | `GET /api/summary` | `track` (ID or unique title) and `limit` (0–100, default 5) → counts, groups `doing/review/blocked/ready/planned`, `dependencies`. |
 | `GET /api/activity` | Deck journal page `{ events, nextCursor, warnings }`; `deckId` required, `limit` 1–50 (default 10), `cursor` opaque. |
-| `GET /api/card-activity` | One card's history page; page ≤ 20 events. |
+| `GET /api/card-activity` | One card's history, newest first: `cardId` required, `limit` 1–50 (default 20; a page never holds more than 20), `cursor` opaque → `events` (up to 20), `nextCursor` and `warnings`. Each event carries `changes` — this card's parsed changes as data (field, before/after values as recorded, `null` for empty) — and `headline`: true when the summary narrates what the changes do not (a question, a report, a decision) or no change parsed. The summary follows the request language. Creation is a `field: 'created'` change, not a date inferred from the first mention. |
 | `GET /api/attachments` | `{ hash, files, projectFiles?, warnings }` of one card. `files` contains uploads; optional `projectFiles` contains project-file links, with current size or `missing: true`, plus `canOpen` and `openBlockedReason`. Legacy cover entries are not returned. |
 | `GET /api/project-pulse` | Decks home pulse, `ProjectPulse` in `src/pulse-contracts.ts`: `inProgress { count, ownerIds }` (started Tasks; owners' member IDs, most frequent first, at most six), `review { count, oldestSince, deckId }` (the oldest last entry into review known to the journal), `accepted { days, total }` (14 project-local days, oldest first; a card counts once, on its last move into done, while it stays accepted), `run` (the first schedule's current Run with accepted and all Tasks, or null), `withoutDeck`. Archived and Trash cards are left out, except that an archived acceptance still counts. Like `GET /api/catalog`, reading the writable source may perform the same server housekeeping writes (Run carry-over and automatic archiving) without a client token; no client-supplied data is written. |
 | `GET /api/journey-metrics` | `journeyId` required; `{ journeyId, steps, warnings }` with instances, accepted, returns, cycle hours, owners, actors and up to three recent return reasons per step. All versions, excluding Trash; structured transitions only. |
@@ -169,7 +169,7 @@ The browser store's `edit` remains `Promise<boolean>`: HTTP 200 retains the exis
 | `reorder-subcards` | `cardId`, `sourceHash`, `cardIds` |
 | `configure-members` | `members` |
 | `save-project-tag` | `tagsHash`, `tag` |
-| `raise-decision` | deprecated alias of `assign-question`: `cardId`, `sourceHash`, `questionIndex`, `questionText`, `memberId` (the human addressee); old `taskCardId` and `deckId` fields are accepted but ignored, and no Task is created |
+| `raise-decision` | deprecated alias of `assign-question`: `cardId`, `sourceHash`, `questionIndex`, `questionText`, `memberId` (the human addressee); the old `taskCardId` and `deckId` fields are still required by the request schema but ignored, and no Task is created |
 | `ask-question` | `cardId`, `sourceHash`, `text`, `assignee` (member ID or null), optional `target` (`c-ref` or `c-ref#section`, or null) |
 | `assign-question` | `cardId`, `sourceHash`, `questionIndex`, `questionText`, `assignee` (null removes the addressee) |
 | `record-decision` | `cardId`, `sourceHash`, `questionIndex`, `questionText`, `answer`, `memberId` |
@@ -225,7 +225,7 @@ Field notes:
 - `state`: English ids `not-started`, `discussing`, `in-iteration`, `started`, `review`, `done`, `wont-do`; the Russian words from the table above are accepted as input too. Responses always use ids. Entering `done` also checks [acceptance rules](#acceptance-and-agent-reports--2026-11-11). `priority`: `high|medium|low` or null. `effort`: number ≥ 0 or null.
 - Card `title` ≤ 1000 chars, no line breaks; `markdown` ≤ 200000 chars. Titles of spaces/decks/tracks/journeys/templates ≤ 120 chars. `description`, `questionText`, `answer` ≤ 2000 chars.
 - Attachment actions run through the attachment module; with `x-deckmate-actor` the uploader is the actor, not `addedBy` from the body.
-- Project links live in the optional `projectFiles` sequence of the existing schema-1 `attachments.md`; legacy upload entries and card Markdown stay unchanged. Links reject absolute/traversing paths, directories, missing files, symlink/junction components (even inside the project), and hardlinks (`nlink !== 1`). These filesystem checks apply to attach, read, open and reveal. Detaching a missing target is allowed. See [storage format](catalog.md#card-attachments--2026-11-14).
+- Project links live in the optional `projectFiles` sequence of the existing schema-1 `attachments.md`; legacy upload entries and card Markdown stay unchanged. Links reject absolute/traversing paths, directories, missing files, symlink/junction components (even inside the project), and hardlinks (`nlink !== 1`). These filesystem checks apply to attach, read, open and reveal. Attach stores the on-disk spelling of the path, so one file is linked once whatever case was typed; a file under `tasks/deckmate-assets/` (or legacy `tasks/freetion-assets/`) belongs to the card it was uploaded to and cannot be linked (2026-12-07). Detaching a missing target is allowed. See [storage format](catalog.md#card-attachments--2026-11-14).
 - Card covers were removed on 2026-11-09. Uploads and removals replace only the registry's `files` block; link edits change only `projectFiles`. Legacy `cover` entries remain byte-for-byte unchanged and are not shown. New registries have no `cover` field. Deck, Run and Milestone covers and Vision images are unaffected.
 
 ### Open a linked project file
@@ -257,6 +257,7 @@ On a transition into `done`, `set-card-state`, bulk state changes and `add-card-
 
 | Endpoint | Body → result |
 |---|---|
+| `POST /api/catalog-batch` | Catalog edits in order, used by the CLI: `{ source: "sandbox", edits: [1..1000] }` → `{ catalog, outcomes }`. Each edit uses the catalog action fields and hash guards; the server supplies `source` and the current `manifestHash`. Each outcome is `{ ok: true, warnings }` or `{ ok: false, status, message, saved }`. Edits are not atomic: a failure is reported per item and later edits can still run. Attachment actions are rejected per item with status 400; use `POST /api/catalog` for them. |
 | `POST /api/catalog-import` | CSV import (one row → one native card). `{ source: "sandbox", manifestHash, optionsHash, deckId, cards[1..5000] }` → report `{ created, unchanged, skipped, warnings }`. |
 | `POST /api/boards` | `{ source, id?, title, hash, scene }` → saved `BoardDocument` with the new `hash`. Scene ≤ 5000 elements / 20 MB. |
 | `POST /api/planning` | `{ source: "sandbox", action, … }`: `update-run`, `save-run-configuration`, `finish-run`, `delete-run`, `resume-runs`, `create-milestone`, `update-milestone`, `delete-milestone`, `pin-milestone`, guarded by `runsHash` / `milestonesHash` (plus `optionsHash` / `manifestHash` where cards or the manifest change) → updated `CatalogView`. Fields: `server/planning-schema.ts`. |
@@ -280,7 +281,7 @@ Response shape: `{ code, message }`, codes `CATALOG`, `CONTENT`, `IMPORT`, `MODE
 | 503 | Write landed, follow-up failed (`saved: true`) — re-read instead of repeating. |
 | 500 | Unexpected server error. |
 
-Body limits: 512 KB default; `/api/catalog` 16 MB; `/api/catalog-import` 24 MB; `/api/boards` 21 MB. Attachment registry ≤ 500 files per card. Catalog writes use a server-side queue; attachment operations follow a separate hash-guarded path and do not create activity events. Other activity events are recorded in `tasks/deckmate-activity/` when applicable.
+Body limits: 512 KB default; `/api/catalog` and `/api/catalog-batch` 16 MB; `/api/catalog-import` 24 MB; `/api/boards` 21 MB. Attachment registry ≤ 500 files per card. Catalog writes use a server-side queue; attachment operations follow a separate hash-guarded path and do not create activity events. Other activity events are recorded in `tasks/deckmate-activity/` when applicable.
 
 ## Examples
 

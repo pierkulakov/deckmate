@@ -5,10 +5,10 @@
 .project-template-picker { position: fixed; z-index: 71; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
   display: flex; flex-direction: column; width: min(1100px, calc(100vw - 40px)); height: min(820px, calc(100dvh - 48px));
   overflow: hidden; animation: dialog-drop var(--motion-spring-firm) var(--ease-spring-firm); }
+.project-template-picker[data-state="closed"] { animation: dialog-lift-out var(--motion-exit) var(--ease-exit); }
 /* The head wraps the tools under the title on a phone; .dialog-head carries the row, padding and hairline. */
-.project-template-header { flex: 0 0 auto; flex-wrap: wrap; }
-.project-template-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.project-template-heading p { margin: 0; max-width: 56ch; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.project-template-header { flex-wrap: wrap; --dialog-heading-gap: 2px; }
+.project-template-heading p { max-width: 56ch; overflow-wrap: anywhere; }
 .project-template-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 /* 2026-11-05: shelf tabs reuse the segmented switcher of the tag picker (card-tags.css), sized for the dialog head;
    2026-11-10 they sit with × in the head's tool cluster, 30px tall like every tool (client/surface.css). */
@@ -34,6 +34,9 @@
 .project-template-option:disabled { cursor: default; opacity: .5; }
 .project-template-option-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .project-template-option-title strong { font-size: 17px; font-weight: 500; line-height: 24px; overflow-wrap: anywhere; }
+.project-template-option-title strong, .project-template-description { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.project-template-option-title strong { -webkit-line-clamp: 3; }
+.project-template-description { -webkit-line-clamp: 4; }
 .project-template-option-title svg { flex-shrink: 0; }
 .project-template-description { color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .project-template-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: auto; padding-top: 3px; color: var(--muted); font-size: 12px; line-height: 16px; }
@@ -47,7 +50,10 @@
 .project-template-message.ui-button { align-self: flex-start; }
 .project-template-plan > .project-template-error { margin-bottom: var(--space-3); }
 .project-template-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.project-template-outcome { min-height: 18px; }
+/* 2026-11-29: the outcome line takes room only when it says something. Kept at 18px, it left an empty 30px band under the
+   buttons for every template that changes anything; empty, it stays in place for the status it may announce but folds
+   away with the gap above it. */
+.project-template-outcome:empty { margin-top: calc(-1 * var(--space-3)); }
 .project-template-plan-group { margin-top: var(--space-4); }
 .project-template-plan-group h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--space-2); font-size: 13px; font-weight: 600; }
 .project-template-plan-group h4 > .panel-count { margin-left: auto; }
@@ -66,21 +72,11 @@
 .project-template-samples strong { display: block; font-size: 14px; font-weight: 500; letter-spacing: .01em; line-height: 1.4; }
 .project-template-samples small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .project-template-actions { display: flex; flex-shrink: 0; gap: var(--space-2); }
+.project-template-view-plan.ui-button { display: none; }
 .project-template-error { margin: 0; padding: 10px 12px; border-radius: var(--glass-radius); background: var(--warning-bg); color: var(--warning-ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 /* ErrorState's page margin would add an extra gap inside the pane. */
 .project-template-state { margin: 0; }
 .project-template-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--warning-ink); font-size: 13px; }
-/* 2026-11-10: the first-project starting block is a flat panel like the pulse bar under it; Deck.tsx owns the markup,
-   so the recipe mirrors .glass-panel from client/surface.css. */
-.project-template-start { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-6); min-width: 0; margin: 0 0 var(--space-4); padding: var(--space-4) var(--shelf-inset, var(--space-6));
-  border-radius: var(--glass-radius); }
-.project-template-start::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
-  background: var(--glass-face);
-  box-shadow: var(--glass-rim), var(--glass-lift); pointer-events: none; }
-.project-template-start h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
-.project-template-start p { max-width: 48ch; margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.project-template-start > .ui-button { flex-shrink: 0; }
 /* The mint fold to a bare icon (surface.css, ≤420px) belongs to page heads whose label sits in a span; the picker's
    creating action is text-only, so it keeps its label at phone widths (2026-11-10). */
 @media (max-width: 420px) { .project-template-actions .action-mint { width: auto; padding: 0 12px 0 9px; } }
@@ -101,12 +97,16 @@
   .project-template-pane { flex: 0 0 auto; min-height: auto; overflow: visible; }
   .project-template-pane > .glass-panel { min-height: 0; }
   .project-template-change.ui-button { display: inline-flex; }
+  .project-template-plan > .panel-head { flex-wrap: wrap; }
+  .project-template-plan > .panel-head .panel-title { flex: 1 1 100%; overflow-wrap: anywhere; }
+  .project-template-footer:not(.is-viewing-plan) .project-template-apply.ui-button { display: none; }
+  .project-template-footer:not(.is-viewing-plan) .project-template-view-plan.ui-button { display: inline-flex; }
   .project-template-footer-row { align-items: stretch; flex-direction: column; gap: var(--space-3); }
   .project-template-actions { justify-content: flex-end; }
-  .project-template-start { align-items: flex-start; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
 }
 @media (pointer: coarse) {
   .project-template-shelves.control-segmented > .project-template-shelf { min-width: var(--control-target-touch, 44px); min-height: var(--control-target-touch, 44px); }
   .project-template-change.ui-button, .project-template-message.ui-button { min-height: var(--control-target-touch, 44px); }
+  .project-template-actions .ui-button, .project-template-actions .action-mint.ui-button, .project-template-samples { min-height: var(--control-target-touch, 44px); }
   .project-template-details summary { min-height: var(--control-target-touch, 44px); }
 }

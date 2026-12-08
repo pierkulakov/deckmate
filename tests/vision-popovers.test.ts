@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
+import { restingPoint } from './browser-layout.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -18,12 +19,7 @@ describe.skipIf(!browserPath)('Vision popover dismissal (browser)', () => {
   }
   async function click(selector: string) {
     await until(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
-    const point = await page.callFunction(`selector => {
-      const element = document.querySelector(selector);
-      element.scrollIntoView({ block: 'nearest' });
-      const r = element.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', {
       type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1,
     });
@@ -99,8 +95,23 @@ describe.skipIf(!browserPath)('Vision popover dismissal (browser)', () => {
           await until(`document.querySelector('.color-picker-input')?.value === 'aabbcc'`);
         } else if (tool === 'text') {
           const font = await page.evaluate(`[...document.querySelectorAll('.properties-content button[value]')].find(button => button.textContent.trim() === 'Nunito').value`);
-          await click(`.properties-content button[value="${font}"]`);
-          await until(`!document.querySelector('${content}')`);
+          // 2026-11-18: Radix's deferred close autofocus calls Excalidraw's onClose even after the list
+          // unmounts. Let that cleanup settle before opening the next list, which it would otherwise close.
+          await page.evaluate(`{
+            window.fontPickerClosed = false;
+            document.querySelector('${content}').addEventListener('focusScope.autoFocusOnUnmount', () => {
+              requestAnimationFrame(() => requestAnimationFrame(() => { window.fontPickerClosed = true; }));
+            }, { once: true });
+          }`);
+          // 2026-12-08: the list sends a hover and a choice through one batch, and each write replaces the one before.
+          // A press in the same moment as the pointer's arrival is applied before the hover's own effect, which then
+          // clears the choice: the list stays open on the old font. The pointer rests on the font until the list shows
+          // it hovered, as it does under a hand, and only then presses.
+          const item = `.properties-content button[value="${font}"]`;
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await restingPoint(page.evaluate, item), button: 'none' });
+          await until(`document.querySelector('${item}').classList.contains('dropdown-menu-item--hovered')`);
+          await click(item);
+          await until(`window.fontPickerClosed && !document.querySelector('${content}')`);
           await click(trigger);
           await until(`Boolean(document.querySelector('.properties-content button[value="${font}"].dropdown-menu-item--selected'))`);
           // 2026-11-14: keep the selected font in the results; Excalidraw 0.18.1 updates its parent during render otherwise.

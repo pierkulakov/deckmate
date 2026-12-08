@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import { appendActivity, describeActivity, readActivity, readCardActivity } from '../server/activity.ts';
+import { appendActivity, describeActivity, displayEventSummary, readActivity, readCardActivity } from '../server/activity.ts';
 import { activityEventGroups } from '../src/activity-groups.ts';
 import { createApp } from '../server/app.ts';
 import { CatalogService } from '../server/catalog-service.ts';
@@ -188,7 +188,8 @@ it('reads legacy journal authors and entries without transitions without rewriti
   await writeFile(filename, legacy);
   const history = await readCardActivity(root, event.cards[0].id);
   expect(history.warnings).toEqual([]);
-  expect(history.events).toEqual([{ ...event, transitions: undefined }]);
+  // 2026-11-18: the summary follows the request language (English outside a request), whatever the journal language.
+  expect(history.events).toEqual([{ ...event, transitions: undefined, changes: [], headline: true, summary: 'Card content changed' }]);
   expect(await readFile(filename)).toEqual(legacy);
 });
 
@@ -324,6 +325,13 @@ it('moving a deck does not attribute a settings edit to untouched neighboring de
   for (const untouched of ['qa', 'concepts', 'other-concepts']) expect((await service.activity('sandbox', untouched)).events).toEqual([]);
 });
 
+it('reads Russian journal summaries written before the glossary fix as the current labels', () => {
+  expect(displayEventSummary('Space перемещён', 'move-space', 'ru')).toBe('Пространство перемещено');
+  expect(displayEventSummary('Space перемещён', 'move-space', 'en')).toBe('Space moved');
+  expect(displayEventSummary('Изменён порядок руки', 'reorder-hand', 'en')).toBe('Hand reordered');
+  expect(displayEventSummary('Карта разблокирована', 'card-unlocked', 'ru')).toBe(displayEventSummary('Карточка разблокирована', 'card-unlocked', 'ru'));
+});
+
 it.each(['en', 'ru'] as const)('journals Space order in %s without attributing edits to unchanged decks', async formatLanguage => {
   const { root, service } = await fixture();
   const source = await readManifest(root);
@@ -332,7 +340,7 @@ it.each(['en', 'ru'] as const)('journals Space order in %s without attributing e
   const before = await service.get('sandbox');
   const after = await service.edit({ action: 'move-space', spaceId: 'archive', beforeSpaceId: 'work', manifestHash: before.manifestHash }, 'sandbox');
   const event = describeActivity(before, after, 'move-space');
-  expect(event).toMatchObject({ action: 'move-space', summary: formatLanguage === 'en' ? 'Space moved' : 'Space перемещён',
+  expect(event).toMatchObject({ action: 'move-space', summary: formatLanguage === 'en' ? 'Space moved' : 'Пространство перемещено',
     deckIds: [], cards: [], details: ['1. Archive', '2. Work'] });
   expect(activityEventGroups(event!)).toEqual(new Set(['properties']));
   const journal = await readdir(path.join(root, 'tasks/deckmate-activity'));
@@ -429,10 +437,27 @@ it('reads English and historic Russian journal fields while localizing generated
     const notification = response.json<NotificationsView>().stacks.find(stack => stack.id === 'owned')!.cards.find(item => item.cardId === card.id)!;
     expect(notification.changes[0].lines).toEqual(language === 'ru' ? ['Перенесена в архив', 'Удалена'] : ['Archived', 'Deleted']);
     const history = await readActivity(root, 'audio');
-    expect(history.events[0].summary).toBe(event.summary);
+    expect(history.events[0].summary).toBe('Card content changed');
     expect(history.events[0].details).toEqual(event.details);
     expect(await readFile(filename)).toEqual(bytes);
   }
+});
+
+it('gives each of two cards with one title its own notification lines', async () => {
+  const { root, app } = await appFixture();
+  const first = await seedCard(root);
+  const second = await seedCard(root);
+  expect(second.title).toBe(first.title);
+  // The journal records the owner of every line when titles repeat (detailCardIndexes).
+  const event = { ...activityEvent(1), at: new Date().toISOString(), actorMemberId: 'another-member',
+    cards: [{ id: first.id, title: first.title }, { id: second.id, title: second.title }],
+    details: [`${first.title}: Archive: false → true`, `${second.title}: Deletion: false → true`], detailCardIndexes: [0, 1] };
+  await appendActivity(root, event, 'en');
+  const response = await app.inject({ url: '/api/notifications?source=sandbox&member=kimi', headers: { ...headers, cookie: 'deckmate-lang=en' } });
+  expect(response.statusCode).toBe(200);
+  const owned = response.json<NotificationsView>().stacks.find(stack => stack.id === 'owned')!.cards;
+  expect(owned.find(item => item.cardId === first.id)?.changes[0].lines).toEqual(['Archived']);
+  expect(owned.find(item => item.cardId === second.id)?.changes[0].lines).toEqual(['Deleted']);
 });
 
 it('localizes cached journal views and notifications without changing names, reasons or journal bytes', async () => {
@@ -473,8 +498,7 @@ it('localizes cached journal views and notifications without changing names, rea
   }
 });
 
-// 2026-11-06: journal scans read entries in parallel chunks and share parses by file bytes. Pages, the first-page
-// creation date and a rewritten entry must read exactly as the sequential scan did, across chunk boundaries.
+// 2026-11-06: journal scans share parses by file bytes. Pagination and a rewritten entry must agree with the sequential scan across chunks.
 it('keeps deck pages and card history exact across read-ahead chunks and after an entry is rewritten', async () => {
   const { root } = await fixture();
   const cardId = 'card:' + randomUUID();
@@ -496,19 +520,61 @@ it('keeps deck pages and card history exact across read-ahead chunks and after a
   expect(deckPages).toEqual(newestFirst.filter(event => event.deckIds.includes('qa')).map(event => event.id));
 
   const historyPages: string[] = [];
-  const created: (string | null)[] = [];
   cursor = undefined;
   do {
     const page = await readCardActivity(root, cardId, 4, cursor);
     historyPages.push(...page.events.map(event => event.id));
-    created.push(page.created?.at ?? null);
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   expect(historyPages).toEqual(newestFirst.filter(event => event.cards.some(card => card.id === cardId)).map(event => event.id));
-  expect(created).toEqual([written[0].at, ...created.slice(1).map(() => null)]);
 
   const newestQa = newestFirst.find(event => event.deckIds.includes('qa'))!;
   const filename = path.join(root, 'tasks/deckmate-activity', newestQa.at.replace(/[-:.]/gu, '') + '-' + newestQa.id + '.md');
   await writeFile(filename, (await readFile(filename, 'utf8')).replace(`summary: ${newestQa.summary}`, 'summary: Rewritten by hand'));
   expect((await readActivity(root, 'qa', 1)).events[0].summary).toBe('Rewritten by hand');
+});
+
+it('lists a member’s open questions once per card, on its newest question event', async () => {
+  const { root, config } = await fixture();
+  const { manifest } = await readManifest(root);
+  manifest.members!.push({ id: 'maya', label: 'Maya', kind: 'human', aliases: [] }, { id: 'leo', label: 'Leo', kind: 'human', aliases: [] });
+  await writeFile(path.join(root, 'tasks/deckmate.md'), renderCatalogManifest(manifest));
+  const fence = await seedCard(root, { title: 'Fence', owner: 'Kimi' });
+  const gate = await seedCard(root, { title: 'Gate', owner: 'Kimi' });
+  const app = await createApp(config);
+  applications.push(app);
+  const token = (await app.inject({ url: '/api/snapshot?source=sandbox', headers })).json<{ token: string }>().token;
+  for (const [cardId, text, assignee] of [[fence.id, 'Wood or metal?', 'leo'], [fence.id, 'Which height?', 'maya'], [gate.id, 'One leaf or two?', 'maya'], [gate.id, 'Which lock?', 'maya']] as const) {
+    const catalog = await readProjectCatalog(root);
+    const asked = await app.inject({ method: 'POST', url: '/api/catalog', headers: { ...headers, 'x-deckmate-token': token, 'x-deckmate-actor': 'kimi' },
+      payload: { action: 'ask-question', cardId, sourceHash: catalog.cards.find(card => card.id === cardId)!.sourceHash, manifestHash: catalog.manifestHash, text, assignee, source: 'sandbox' } });
+    expect(asked.statusCode).toBe(200);
+  }
+  const response = await app.inject({ url: '/api/notifications?source=sandbox&member=maya', headers: { ...headers, cookie: 'deckmate-lang=en' } });
+  const owned = response.json<NotificationsView>().stacks.find(stack => stack.id === 'owned')!.cards;
+  expect(owned.find(item => item.cardId === fence.id)?.changes.map(change => change.lines)).toEqual([['Question asked', 'Which height?']]);
+  expect(owned.find(item => item.cardId === gate.id)?.changes.map(change => change.lines)).toEqual([['Question asked', 'One leaf or two?', 'Which lock?']]);
+});
+
+it('tells the addressee of a question what was asked, also on a card someone else owns', async () => {
+  const { root, config } = await fixture();
+  const { manifest } = await readManifest(root);
+  manifest.members!.push({ id: 'maya', label: 'Maya', kind: 'human', aliases: [] }, { id: 'leo', label: 'Leo', kind: 'human', aliases: [] });
+  await writeFile(path.join(root, 'tasks/deckmate.md'), renderCatalogManifest(manifest));
+  const mine = await seedCard(root, { title: 'Lamp', owner: 'Maya' });
+  const leos = await seedCard(root, { title: 'Fence', owner: 'Leo' });
+  const app = await createApp(config);
+  applications.push(app);
+  const token = (await app.inject({ url: '/api/snapshot?source=sandbox', headers })).json<{ token: string }>().token;
+  for (const [card, text] of [[mine, 'Which light colour?'], [leos, 'Wood or metal?']] as const) {
+    const asked = await app.inject({ method: 'POST', url: '/api/catalog', headers: { ...headers, 'x-deckmate-token': token, 'x-deckmate-actor': 'kimi' },
+      payload: { action: 'ask-question', cardId: card.id, sourceHash: card.sourceHash, manifestHash: (await readProjectCatalog(root)).manifestHash, text, assignee: 'maya', source: 'sandbox' } });
+    expect(asked.statusCode).toBe(200);
+  }
+  const response = await app.inject({ url: '/api/notifications?source=sandbox&member=maya', headers: { ...headers, cookie: 'deckmate-lang=en' } });
+  const owned = response.json<NotificationsView>().stacks.find(stack => stack.id === 'owned')!.cards;
+  expect(owned.find(item => item.cardId === mine.id)?.changes[0]).toMatchObject({ actor: 'Kimi', lines: ['Question asked', 'Which light colour?'] });
+  expect(owned.find(item => item.cardId === leos.id)?.changes[0]).toMatchObject({ actor: 'Kimi', lines: ['Question asked', 'Wood or metal?'] });
+  const leo = (await app.inject({ url: '/api/notifications?source=sandbox&member=leo', headers: { ...headers, cookie: 'deckmate-lang=ru' } })).json<NotificationsView>();
+  expect(leo.stacks.find(stack => stack.id === 'owned')!.cards.find(item => item.cardId === leos.id)?.changes[0].lines).toEqual(['Задан вопрос']);
 });

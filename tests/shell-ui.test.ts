@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { version } from '../package.json';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe.skipIf(!browserPath)('application shell (browser)', () => {
   const session = createBrowserSession({ attempts: 150 });
-  const { send, evaluate, until } = session;
+  const { send, evaluate, callFunction, until } = session;
   const shortcutProjects = Array.from({ length: 10 }, (_, index) => ({
     path: `C:\\Work\\Проект_${index + 1}`, name: `Длинное русское название проекта номер ${index + 1}`,
     current: index === 2, missing: false,
@@ -38,8 +38,10 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await delay(80);
   }
   async function key(key: string) {
-    const keyCodes: Record<string, number> = { Escape: 27, Enter: 13, Tab: 9, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: keyCodes[key], text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined });
+    const keyCodes: Record<string, number> = { Escape: 27, Enter: 13, Tab: 9, ArrowUp: 38, ArrowDown: 40, ' ': 32, q: 81, '/': 191 };
+    const code = ({ ' ': 'Space', q: 'KeyQ', '/': 'Slash' } as Record<string, string>)[key] ?? key;
+    const text = ({ Enter: '\r', q: 'q', '/': '/' } as Partial<Record<string, string>>)[key];
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCodes[key], text: type === 'keyDown' ? text : undefined });
     await delay(100);
   }
   async function render(scene = 'app', options: object = {}, width = 375) {
@@ -57,30 +59,30 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
   }
   async function search(query: string) {
     await evaluate(`(()=>{const trigger=document.querySelector('.global-search-trigger');if(trigger?.getBoundingClientRect().width && trigger.getAttribute('aria-expanded')==='false')trigger.click()})()`);
-    await evaluate(`(()=>{const input=document.querySelector('.global-search input');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(query)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await callFunction(`query=>{const input=document.querySelector('.global-search input');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,query);input.dispatchEvent(new Event('input',{bubbles:true}))}`, query);
     await until(`Boolean(document.querySelector('.global-search-pop'))`);
   }
   async function waitForSearchResult(selector: string) {
     // 2026-11-13: the popover commits before deferred results; Enter needs the focused combobox's active option.
-    await until(`(() => {
+    await until(() => callFunction(`selector => {
       const input = document.querySelector('.global-search input');
       const option = document.getElementById(input.getAttribute('aria-activedescendant'));
       return document.activeElement === input && option?.getAttribute('aria-selected') === 'true'
-        && Boolean(option.querySelector(${JSON.stringify(selector)}));
-    })()`);
+        && option.matches(selector);
+    }`, selector));
   }
   async function expectSearchClosed(width: number, query: string) {
     const target = width === 375 ? '.global-search-trigger' : '.global-search input';
-    await until(`!document.querySelector('.global-search-pop')`);
-    expect(await evaluate(`(() => {
+    await until(`!document.querySelector('.global-search-pop:not([data-state=closed])')`);
+    expect(await callFunction(`target => {
       const input = document.querySelector('.global-search input');
       const active = document.activeElement;
       return { query: input.value, expanded: input.getAttribute('aria-expanded'),
         triggerExpanded: document.querySelector('.global-search-trigger').getAttribute('aria-expanded'),
-        focusReturned: active.matches(${JSON.stringify(target)}), visible: active.getBoundingClientRect().width > 0,
+        focusReturned: active.matches(target), visible: active.getBoundingClientRect().width > 0,
         tabFocus: document.documentElement.hasAttribute('data-tab-focus') };
-    })()`)).toEqual({ query, expanded: 'false', triggerExpanded: 'false', focusReturned: true, visible: true, tabFocus: false });
-    await expectPageStateDuring(evaluate, `!document.querySelector('.global-search-pop') && document.activeElement.matches(${JSON.stringify(target)})`, 200);
+    }`, target)).toEqual({ query, expanded: 'false', triggerExpanded: 'false', focusReturned: true, visible: true, tabFocus: false });
+    await expectPageStateDuring(evaluate, `!document.querySelector('.global-search-pop:not([data-state=closed])') && document.activeElement.matches(${JSON.stringify(target)})`, 200);
   }
   async function workspaceLayoutFailures() {
     return evaluate(`(() => {
@@ -112,13 +114,15 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     })()`);
   }
   async function addMenu() {
+    // A menu that is still leaving stays mounted and takes no focus when reopened; a person cannot reopen it that fast.
+    await until(`!document.querySelector('.mission-control-workspace-menu[data-state="closed"]')`);
     await evaluate(`document.querySelector('.mission-control-workspace-add').focus()`);
     await key('Enter');
     await until(`Boolean(document.querySelector('.mission-control-workspace-menu'))`);
     await until(`Boolean(document.activeElement.closest('.mission-control-workspace-menu'))`);
   }
   async function menuItem(label: string) {
-    await evaluate(`[...document.querySelectorAll('.mission-control-workspace-menu [role="menuitem"]')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    await callFunction(`label => [...document.querySelectorAll('.mission-control-workspace-menu [role="menuitem"]')].find(e => e.textContent.trim() === label).click()`, label);
     await delay(100);
   }
   async function altMove(direction: 'ArrowUp' | 'ArrowDown') {
@@ -132,13 +136,19 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await session.close();
   }, 20000);
 
-  it('does not fetch unused sections or editors while the gallery is idle', async () => {
-    await until(`Boolean(document.querySelector('.catalog-spaces'))`);
-    await expectPageStateDuring(evaluate, `!performance.getEntriesByType('resource').some(entry => ['Vision-', 'TimelineView-', 'CardPreview-', 'CardComposer-', 'JourneyEditor-'].some(prefix => entry.name.split('/').pop().startsWith(prefix)))`, 4000);
+  // 2026-11-28: while the gallery is idle the board only fetches and compiles the canvas chunk. Evaluating it there
+  // inserted the canvas styles too, which was the longest block of work after the board opened; evaluation now waits
+  // for the pointer or focus on the Vision tab, or for the navigation itself.
+  it('prepares card actions by reveal and only the canvas bytes in the background while the gallery is idle', async () => {
+    await until(`Boolean(document.querySelector('.first-screen[data-state="ready"] .catalog-spaces'))`);
+    expect(await evaluate(`shellTest.firstActionsReady()`)).toBe(true);
+    await until(`[...document.querySelectorAll('link[rel="modulepreload"]')].some(link => /Vision/.test(link.href))`);
+    expect(await evaluate(`[...document.fonts].some(face => face.family === 'Assistant')`)).toBe(false);
+    expect(await evaluate(`!document.querySelector('.excalidraw')`)).toBe(true);
     expect(session.errors).toEqual([]);
   }, 15000);
 
-  it('keeps the deck panel visible until the cold composer and its styles are ready', async () => {
+  it('opens the prepared composer without losing the deck panel', async () => {
     await render('app', { deck: true }, 1280);
     await until(`Boolean(document.querySelector('.deck-action-rail button[aria-label="New card"]'))`);
     await send('Network.enable');
@@ -168,7 +178,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     expect(await evaluate(`document.querySelector('.catalog-results').getBoundingClientRect().top`)).toBe(top);
   });
 
-  it('cancels an intent warmup when New card opens without stealing editor focus', async () => {
+  it('keeps editor focus when New card opens immediately after focus intent', async () => {
     await render('app', { deck: true }, 1280);
     await until(`Boolean(document.querySelector('.deck-action-rail button[aria-label="New card"]'))`);
     await evaluate(`(() => { const button = document.querySelector('.deck-action-rail button[aria-label="New card"]'); button.focus(); button.click(); })()`);
@@ -222,7 +232,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await click('.notifications-trigger');
     await until(`Boolean(document.querySelector('.notifications-panel'))`);
     await key('Escape');
-    expect(await evaluate(`!document.querySelector('.notifications-panel') && document.activeElement.matches('.notifications-trigger')`)).toBe(true);
+    // 2026-11-26: the panel plays its exit before Radix unmounts it and returns focus to the bell.
+    await until(`!document.querySelector('.notifications-panel') && document.activeElement.matches('.notifications-trigger')`);
     await render('app', {}, 375);
     await until('window.shellTest.notificationCalls > 0');
     expect(await evaluate(`!document.querySelector('.notifications-panel,.notifications-corner,.notifications-trigger .page-number')`)).toBe(true);
@@ -256,7 +267,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     expect(await evaluate(`!document.querySelector('select:open') && document.activeElement.matches('${selector} select')`)).toBe(true);
     await key('Escape');
     await until(`!document.querySelector('${selector}')`);
-    expect(await evaluate(`document.activeElement.matches('${trigger}')`)).toBe(true);
+    // 2026-12-07: Radix returns focus a task after it removes the layer; a read in that same instant finds the page.
+    await until(`document.activeElement.matches('${trigger}')`);
     if (panel === 'csv') {
       await openDialog();
       expect(await evaluate(`document.querySelector('.csv-import-preview').textContent.includes('Retained import')`)).toBe(true);
@@ -271,26 +283,74 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       await until(`document.activeElement.matches('.level-panel h2')`);
       await click('.notifications-trigger');
       await until(`Boolean(document.querySelector('.notifications-panel'))`);
-      expect(await evaluate(`!document.querySelector('.level-panel') && !document.documentElement.hasAttribute('data-level-panel')`)).toBe(true);
+      // 2026-11-26: Level is closed at once and leaves after its exit.
+      expect(await evaluate(`document.querySelector('.level-panel')?.dataset.state ?? 'closed'`)).toBe('closed');
+      await until(`!document.querySelector('.level-panel')`);
       expect(await evaluate(`Boolean(document.activeElement.closest('.notifications-panel'))`)).toBe(true);
-      expect(await evaluate(`getComputedStyle(document.querySelector('.workspace-main')).marginRight`)).toBe('0px');
       await click('.level-badge');
       await until(`Boolean(document.querySelector('.level-panel'))`);
       await waitForLayout(evaluate, '.level-panel');
-      expect(await evaluate(`!document.querySelector('.notifications-panel') && document.activeElement.matches('.level-panel h2')`)).toBe(true);
+      // 2026-11-26: the panel lies over the page; the page keeps its full width under it.
+      expect(await evaluate(`document.querySelector('.workspace-main').getBoundingClientRect().right === innerWidth`)).toBe(true);
+      await until(`!document.querySelector('.notifications-panel')`);
+      expect(await evaluate(`document.activeElement.matches('.level-panel h2')`)).toBe(true);
       for (const method of ['Escape', 'close']) {
         if (method === 'close') await click('.level-panel-head button');
         else await key('Escape');
-        expect(await evaluate(`!document.querySelector('.level-panel') && document.activeElement.matches('.level-badge')`)).toBe(true);
+        expect(await evaluate(`document.activeElement.matches('.level-badge')`)).toBe(true);
+        await until(`!document.querySelector('.level-panel')`);
         await click('.notifications-trigger');
         await until(`Boolean(document.querySelector('.notifications-panel'))`);
         if (method === 'close') await click('.notifications-close');
         else await key('Escape');
         await until(`!document.querySelector('.notifications-panel')`);
-        expect(await evaluate(`document.activeElement.matches('.notifications-trigger')`)).toBe(true);
+        await until(`document.activeElement.matches('.notifications-trigger')`);
         if (method === 'Escape') { await click('.level-badge'); await until(`Boolean(document.querySelector('.level-panel'))`); }
       }
     }
+  });
+
+  // 2026-11-26: the Level panel reaches the search column and, on a phone, spans the window. Search results and the
+  // action of the error under the page stay above it.
+  it.each([375, 1280])('keeps search and the error action above the open Level panel at %s px', async width => {
+    const reached = (selector: string) => evaluate(`(() => { const box = document.querySelector('${selector}').getBoundingClientRect();
+      return Boolean(document.elementFromPoint(Math.min(box.right, innerWidth) - 12, box.top + 12)?.closest('${selector}')); })()`);
+    await render('app', {}, width);
+    await click('.level-badge');
+    await until(`document.querySelector('.level-panel')?.dataset.state === 'open'`);
+    await search('kind:task');
+    await waitForLayout(evaluate, '.global-search-pop');
+    expect(await reached('.global-search-pop')).toBe(true);
+    if (width === 375) expect(await reached('.global-search-field')).toBe(true);
+    await render('app', {}, width);
+    await click('.level-badge');
+    await until(`document.querySelector('.level-panel')?.dataset.state === 'open'`);
+    await evaluate('window.shellTest.disconnect()');
+    await until(`Boolean(document.querySelector('.error-banner'))`);
+    await waitForLayout(evaluate, '.error-banner');
+    expect(await evaluate(`document.querySelector('.level-panel')?.dataset.state`)).toBe('open');
+    expect(await reached('.error-banner button')).toBe(true);
+  });
+
+  it.each([
+    ['deck', '.level-badge', '.level-panel', '.level-panel-head button'],
+    ['timeline', '.timeline-tool[aria-label="Calendar"]', '.planning-calendar-panel', '.planning-calendar-close'],
+  ])('keeps the last exit frame until the %s panel unmounts', async (view, trigger, panel, close) => {
+    await render('app', { view }, 1440);
+    await until(`Boolean(document.querySelector('${trigger}:not(:disabled)'))`);
+    await click(trigger);
+    await until(`Boolean(document.querySelector('${panel}[data-state="open"]'))`);
+    // Sample after the animation ends but before its native listener can request the unmount.
+    const outOfView = await evaluate(`new Promise(resolve => {
+      const el = document.querySelector('${panel}');
+      el.addEventListener('animationend', event => {
+        if (event.target !== el || el.dataset.state !== 'closed') return;
+        resolve(Number(getComputedStyle(el).opacity) === 0 || el.getBoundingClientRect().left >= innerWidth - 1);
+      }, true);
+      document.querySelector('${close}').click();
+    })`);
+    expect(outOfView).toBe(true);
+    await until(`!document.querySelector('${panel}')`);
   });
 
   it('A08 cancels hold-to-dismiss when keyboard focus leaves the button', async () => {
@@ -320,6 +380,31 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     } finally { await evaluate('window.fetch=window.originalFetch'); }
   });
 
+  it('offers confirmation for assistive activation without dismissing on the first click', async () => {
+    await evaluate(`localStorage.removeItem('deckmate-notifications-owned-collapsed:maya')`);
+    await render('app', { notifications: true }, 1280);
+    await click('.notifications-trigger');
+    await until(`Boolean(document.querySelector('.notification-hold'))`);
+    await evaluate(`window.dismissCalls=0;window.originalFetch=fetch;window.fetch=(input,init)=>{if(String(input).includes('/api/notifications/dismiss'))window.dismissCalls++;return window.originalFetch(input,init)};document.querySelector('.notification-hold').click()`);
+    try {
+      await until(`Boolean(document.querySelector('.notification-confirm'))`);
+      expect(await evaluate('window.dismissCalls')).toBe(0);
+      await click('.notification-confirm button');
+      await until('window.dismissCalls === 1');
+    } finally { await evaluate('window.fetch=window.originalFetch'); }
+  });
+
+  it('keeps Russian notification confirmation inside the phone panel', async () => {
+    await evaluate(`localStorage.setItem('deckmate-notifications-owned-collapsed:maya','0')`);
+    await render('app', { notifications: true, lang: 'ru' }, 375);
+    await click('.notifications-trigger');
+    await until(`Boolean(document.querySelector('.notification-hold'))`);
+    await evaluate(`document.querySelector('.notification-hold').click()`);
+    await until(`Boolean(document.querySelector('.notification-confirm'))`);
+    expect(await evaluate(`(() => { const body = document.querySelector('.notifications-body'); return body.scrollWidth <= body.clientWidth; })()`)).toBe(true);
+    expect(await evaluate(`Array.from(document.querySelectorAll('.notification-confirm button')).every(button => { const r = button.getBoundingClientRect(), panel = document.querySelector('.notifications-body').getBoundingClientRect(); return r.left >= panel.left && r.right <= panel.right; })`)).toBe(true);
+  });
+
   it.each(['members', 'csv'])('A09 returns %s to the main menu trigger after Escape and close', async panel => {
     await render('app', {}, 1280);
     for (const method of ['Escape', 'close']) {
@@ -331,7 +416,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       if (method === 'Escape') await key('Escape');
       else await click(selector + ' .dialog-head button');
       await until(`!document.querySelector('${selector}')`);
-      expect(await evaluate(`document.activeElement.matches('.mission-control-trigger')`)).toBe(true);
+      // 2026-12-07: the menu under the panel plays its exit; focus reaches the trigger when the menu has left.
+      await until(`document.activeElement.matches('.mission-control-trigger')`);
     }
   });
 
@@ -345,13 +431,10 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     }
   });
 
-  it.each([375, 1440])('focus F04 closes search from tabbable results, tags and controls at %s px', async width => {
+  it.each([375, 1440])('focus F04 closes search from tabbable filters and help at %s px', async width => {
     for (const theme of ['dark', 'light']) for (const [query, target] of [
-      ['Task 2', '.global-search-row[title$=": Task 2"]'],
-      ['gd:tasks', '.global-search-nav'],
-      ['#ar', '.global-search-tag-suggestion'],
       ['kind:task Task 2', '.global-search-pill'],
-      ['Unmatched search query', '.global-search-syntax button'],
+      ['Unmatched search query', '.global-search-help'],
     ]) {
       await render('app', { theme, searchMetadata: true }, width);
       await search(query);
@@ -364,6 +447,123 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       await key('Escape');
       await expectSearchClosed(width, query);
     }
+  });
+
+  it.each([375, 1440])('tabs through search controls without visiting options or restoring focus at %s px', async width => {
+    await render('app', { searchMetadata: true }, width);
+    await search('kind:task');
+    await waitForSearchResult('.global-search-row');
+    expect(await evaluate(`(() => {
+      const input = document.querySelector('.global-search input');
+      const popup = document.getElementById(input.getAttribute('aria-controls'));
+      return [popup.getAttribute('role'), popup.querySelectorAll('[role=option]').length,
+        popup.querySelectorAll('button,a,input,[tabindex]').length];
+    })()`)).toEqual(['listbox', 40, 0]);
+    const visited: string[] = [];
+    for (let step = 0; step < 6; step++) {
+      await key('Tab');
+      const inside = await evaluate(`document.activeElement.closest('.global-search') ? document.activeElement.className : null`);
+      if (inside === null) break;
+      visited.push(inside);
+    }
+    expect(visited.map(value => value.match(/global-search-(help|close|pill)/)?.[1]))
+      .toEqual(width === 375 ? ['help', 'close', 'pill'] : ['help', 'pill']);
+    expect(await evaluate(`!document.querySelector('.global-search-pop:not([data-state=closed])') && !document.activeElement.closest('.global-search') && document.activeElement !== document.body`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.global-search input').value`)).toBe('kind:task');
+  });
+
+  it('reopens a dismissed search with ArrowDown and activates the visible option', async () => {
+    await render('app', {}, 1440);
+    expect(await evaluate(`Boolean(window.originalDeck = document.querySelector('.deck-view'))`)).toBe(true);
+    await search('Task 2');
+    await waitForSearchResult('.global-search-row');
+    await key('Escape');
+    await expectSearchClosed(1440, 'Task 2');
+    expect(await evaluate(`document.querySelector('.global-search input').hasAttribute('aria-controls')`)).toBe(false);
+    await key('ArrowDown');
+    await waitForSearchResult('.global-search-row[title$=": Task 2"]');
+    await key('Enter');
+    await until(`new URLSearchParams(location.search).get('card') === 'card:shell-2'`);
+    await until(`Boolean(document.querySelector('.card-preview'))`);
+    expect(await evaluate(`window.originalDeck === document.querySelector('.deck-view') && window.originalDeck.isConnected`)).toBe(true);
+  });
+
+  it.each([375, 1440])('X4 returns shortcut search to its opener after Q or staged Escape at %s px', async width => {
+    await render('app', { searchMetadata: true }, width);
+    const atOpener = `document.activeElement.matches('.quick-capture-trigger')`;
+    const atInput = `document.activeElement.matches('.global-search input')`;
+    const value = `document.querySelector('.global-search input').value`;
+    const popupClosed = `!document.querySelector('.global-search-pop:not([data-state=closed])')`;
+    for (let step = 0; step < 25 && !(await evaluate(atOpener)); step++) await key('Tab');
+    expect(await evaluate(atOpener)).toBe(true);
+
+    await key('q');
+    await until(`${atInput} && ${value} === '@maya'`);
+    await key('q');
+    await until(`${atOpener} && ${popupClosed} && ${value} === ''`);
+
+    await key('/');
+    await until(atInput);
+    await send('Input.insertText', { text: 'kind:task Task 2' });
+    await waitForSearchResult('.global-search-row[title$=": Task 2"]');
+    await key('Escape');
+    await until(`${atInput} && ${popupClosed} && ${value} === 'kind:task Task 2'`);
+    await key('Escape');
+    await until(`${atInput} && ${popupClosed} && ${value} === 'Task 2'`);
+    await key('Escape');
+    await until(`${atOpener} && ${popupClosed} && ${value} === 'Task 2'`);
+  });
+
+  it.each(['en', 'ru'])('explains search syntax, unknown filters and settled results in %s', async lang => {
+    await render('app', { lang }, 1440);
+    await click('.global-search-help');
+    expect(await evaluate(`document.querySelector('.global-search-syntax').textContent`)).toContain('state:started');
+    expect(await evaluate(`document.querySelector('.global-search-syntax details').open`)).toBe(false);
+    await search('kind:task state:опечатка');
+    await until(`Boolean(document.querySelector('.global-search-invalid'))`);
+    const readStatus = `document.querySelector('.global-search [role=status]').textContent`;
+    await until(`${readStatus}.includes('state:опечатка')`);
+    expect(await evaluate(`document.querySelector('.global-search-invalid p').textContent`))
+      .toContain(lang === 'ru' ? 'Попробуйте started' : 'Try started');
+    expect(await evaluate(`document.querySelector('.global-search input[aria-invalid=true]').hasAttribute('aria-controls')`)).toBe(false);
+    await click('.global-search-invalid button');
+    await waitForSearchResult('.global-search-row');
+    expect(await evaluate(`document.querySelector('.global-search input').value`)).toBe('kind:task');
+    await until(`${readStatus} === ${JSON.stringify(lang === 'ru' ? 'Результатов поиска: 40.' : 'Search results: 40.')}`);
+    await search('Unmatched search query');
+    await until(`${readStatus} === ${JSON.stringify(lang === 'ru' ? 'Нет подходящих карточек.' : 'No matching cards.')}`);
+    expect(await evaluate(`Boolean(document.querySelector('.global-search-empty.ui-empty'))`)).toBe(true);
+  });
+
+  it('reveals clipped titles with arrows and a first touch, and opens on the second touch', async () => {
+    await inTouchMode(async () => {
+      await render('app', {}, 375);
+      await evaluate(`window.titleFetch = window.fetch; window.fetch = async (...args) => {
+        const response = await window.titleFetch(...args);
+        if (new URL(String(args[0]), location.href).pathname !== '/api/catalog') return response;
+        const data = await response.json();
+        data.cards[2].title = 'Проверка очень длинного названия карточки с одинаковым началом для демонстрации — освещение';
+        data.cards[3].title = 'Проверка очень длинного названия карточки с одинаковым началом для демонстрации — музыка';
+        data.cards[2].tags = ['one', 'two', 'three'];
+        return Response.json(data);
+      }`);
+      await render('app', { lang: 'ru', searchMetadata: true }, 375);
+      await search('Проверка очень длинного');
+      await waitForSearchResult('.global-search-row');
+      expect(await evaluate(`Boolean(document.querySelector('.global-search-row .page-number')) && !document.querySelector('[role=option] button')`)).toBe(true);
+      await key('ArrowDown');
+      expect(await evaluate(`document.querySelector('[data-reveal=keyboard] .global-search-title').textContent`)).toMatch(/музыка$/);
+      const tap = async () => {
+        const point = await evaluate(`(() => {const r = document.querySelector('[role=option]').getBoundingClientRect(); return {x: r.left + 40, y: r.top + 16};})()`);
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await tap();
+      await until(`document.querySelector('[data-reveal=touch] .global-search-title')?.textContent.endsWith('освещение')`);
+      expect(await evaluate(`new URLSearchParams(location.search).has('card')`)).toBe(false);
+      await tap();
+      await until(`new URLSearchParams(location.search).get('card') === 'card:shell-2'`);
+    });
   });
 
   it.each(['', 'Task 1'])('search opens the current query when Enter immediately follows input, after %j', async previous => {
@@ -380,7 +580,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Task 2');
       input.dispatchEvent(new Event('input', { bubbles: true }));
       const active = document.getElementById(input.getAttribute('aria-activedescendant'));
-      const title = active?.querySelector('.global-search-row').title ?? null;
+      const title = active?.title ?? null;
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
       return title;
     })()`);
@@ -392,7 +592,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
 
   it.each(['change', 'close', 'no matches'])('search cancels pending Enter on %s', async action => {
     await render('app', {}, 1280);
-    await evaluate(`(() => {
+    await callFunction(`(query, action) => {
       const input = document.querySelector('.global-search input');
       const type = value => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -400,11 +600,11 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       };
       const press = key => input.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
       input.focus();
-      type(${JSON.stringify(action === 'no matches' ? 'Unmatched search query' : 'Task 2')});
+      type(query);
       press('Enter');
-      if (${JSON.stringify(action)} === 'change') { type('Task 3'); type('Task 2'); }
-      if (${JSON.stringify(action)} === 'close') press('Escape');
-    })()`);
+      if (action === 'change') { type('Task 3'); type('Task 2'); }
+      if (action === 'close') press('Escape');
+    }`, action === 'no matches' ? 'Unmatched search query' : 'Task 2', action);
     if (action === 'change') await waitForSearchResult('.global-search-row[title$=": Task 2"]');
     else if (action === 'close') {
       await expectSearchClosed(1280, 'Task 2');
@@ -487,19 +687,31 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     }
   });
 
-  it('tag panel separates showing from selection, keeps counts stable and resets zero matches', async () => {
-    await render('app', { deck: true, searchMetadata: true, lang: 'ru' }, 1440);
+  const art = '.deck-tag-row.is-project';
+  const untagged = '.deck-tag-row[title="Показать карточки без тегов"]';
+  const anyTag = '.deck-tags-modes button:last-child';
+  async function openDeckTags(searchMetadata: true | 'disjoint-tags' = true) {
+    await render('app', { deck: true, searchMetadata, lang: 'ru' }, 1440);
     await click('.deck-action-rail [aria-label="Теги"]');
     await until(`Boolean(document.querySelector('.deck-tags-panel'))`);
+  }
+
+  it('tag panel separates showing from selection and can combine the only tag with untagged cards in Any', async () => {
+    await openDeckTags();
     expect(await evaluate(`document.querySelector('.deck-tags-purpose [aria-pressed="true"]').textContent`)).toBe('Показать');
-    await click('.deck-tag-row.is-project');
+    await click(art);
     await until(`document.querySelectorAll('.deck-table-row').length === 1`);
     expect(await evaluate(`document.querySelector('.deck-tags-summary').textContent`)).toContain('Показано 1 из 40');
     expect(await evaluate(`document.querySelector('.card-selection-toolbar') === null`)).toBe(true);
-    await click('.deck-tag-row:not(.is-project)');
-    await until(`document.querySelectorAll('.deck-table-row').length === 0`);
-    expect(await evaluate(`document.querySelector('.deck-tags-summary').textContent`)).toContain('Показано 0 из 40');
-    await click('.deck-tags-modes button:last-child');
+    await click(untagged);
+    await until(`document.querySelectorAll('.deck-table-row').length === 39`);
+    expect(await evaluate(`document.querySelector('${art}').getAttribute('aria-pressed')`)).toBe('false');
+    expect(await evaluate(`[...document.querySelectorAll('.deck-tag-count')].map(count => count.textContent)`)).toEqual(['39', '1']);
+    await click(art);
+    expect(await evaluate(`document.querySelector('${untagged}').getAttribute('aria-pressed')`)).toBe('false');
+    expect(await evaluate(`document.querySelector('${anyTag}').disabled`)).toBe(false);
+    await click(anyTag);
+    await click(untagged);
     await until(`document.querySelectorAll('.deck-table-row').length === 40`);
     expect(await evaluate(`[...document.querySelectorAll('.deck-tags-modes button')].map(button=>button.textContent)`)).toEqual(['Все', 'Любой']);
     await click('.deck-tags-purpose button:last-child');
@@ -509,19 +721,37 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await until(`document.querySelectorAll('.deck-table-row.is-multi-selected').length === 0`);
     expect(await evaluate(`document.querySelectorAll('.deck-table-row').length`)).toBe(40);
     await click('.deck-tags-purpose button:first-child');
-    await click('.deck-tag-row.is-project');
+    await click(art);
     await until(`document.querySelectorAll('.deck-table-row').length === 1`);
     await click('.deck-tags-purpose button:last-child');
     await until(`document.querySelectorAll('.deck-table-row.is-multi-selected').length === 1`);
     expect(await evaluate(`document.querySelectorAll('.deck-table-row').length`)).toBe(40);
     await click('.card-selection-clear');
     await until(`document.querySelector('.deck-tags-summary').textContent.includes('Выделено 0')`);
-    expect(await evaluate(`document.querySelector('.deck-tag-row.is-project').getAttribute('aria-pressed')`)).toBe('false');
+    expect(await evaluate(`document.querySelector('${art}').getAttribute('aria-pressed')`)).toBe('false');
     await click('.deck-action-rail [aria-label="Порядок"]');
     expect(await evaluate(`document.querySelector('.card-ordering-rows').textContent`)).toContain('По первому тегу');
     await click('.card-ordering [aria-label="По первому тегу: Теги проекта"]');
     await until(`Boolean(document.querySelector('.catalog-group-filter .tag-badge-glyph'))`);
     expect(await evaluate(`document.querySelector('.deck-table-tags .tag-badge-glyph').textContent`)).toBe('🎨');
+  });
+
+  it('tag panel keeps named tags when switching to All and resets a real zero-match intersection', async () => {
+    await openDeckTags('disjoint-tags');
+    await click(art);
+    await click(anyTag);
+    await click('.deck-tag-row[title="Показать карточки с тегом #audio"]');
+    await click(untagged);
+    await until(`document.querySelectorAll('.deck-table-row').length === 40`);
+    await click('.deck-tags-modes button:first-of-type');
+    await until(`document.querySelectorAll('.deck-table-row').length === 0`);
+    expect(await evaluate(`document.querySelector('${untagged}').getAttribute('aria-pressed')`)).toBe('false');
+    expect(await evaluate(`document.querySelectorAll('.deck-tag-row[aria-pressed="true"]').length`)).toBe(2);
+    expect(await evaluate(`[...document.querySelectorAll('.deck-tag-count')].map(count => count.textContent)`)).toEqual(['38', '1', '1']);
+    expect(await evaluate(`document.querySelector('.deck-tags-summary').textContent`)).toContain('Показано 0 из 40');
+    await click('.deck-tags-reset');
+    await until(`document.querySelectorAll('.deck-table-row').length === 40`);
+    expect(await evaluate(`document.querySelectorAll('.deck-tag-row[aria-pressed="true"]').length`)).toBe(0);
   });
 
   it('Hand card navigation preserves the viewed member and a browser return step', async () => {
@@ -547,14 +777,14 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await waitForLayout(evaluate, '.shortcuts-panel');
     expect(await evaluate(`(()=>{const panel=document.querySelector('.shortcuts-panel').getBoundingClientRect(),title=document.querySelector('.shortcuts-panel .dialog-title').getBoundingClientRect(),close=document.querySelector('.shortcuts-panel-close').getBoundingClientRect(),body=document.querySelector('.shortcuts-panel-body');return panel.top>=8 && panel.bottom<=innerHeight-8 && title.top>=panel.top && title.bottom<=panel.bottom && close.top>=panel.top && close.bottom<=panel.bottom && body.clientHeight>200 && body.scrollHeight>body.clientHeight})()`)).toBe(true);
     await key('Escape');
-    expect(await evaluate(`document.activeElement.matches('.shortcuts-help-trigger')`)).toBe(true);
+    await until(`document.activeElement.matches('.shortcuts-help-trigger')`);
   });
 
   it.each([false, true])('C01 keeps the phone header within two rows with deck=%s', async deck => {
     await inTouchMode(async () => {
       await render('app', { deck, lang: 'ru', notifications: true, editMode: 'sandbox' }, 375);
       expect(await evaluate(`document.querySelector('.global-topbar').getBoundingClientRect().height`)).toBeLessThanOrEqual(96);
-      expect(await evaluate(`(()=>{const items=[...document.querySelectorAll('.global-topbar button')].filter(e=>e.getBoundingClientRect().width);return items.every(e=>{const r=e.getBoundingClientRect();return r.width>=44 && r.height>=44 && r.right<=innerWidth && r.left>=0})})()`)).toBe(true);
+      expect(await evaluate(`(()=>{const items=[...document.querySelectorAll('.global-topbar button')].filter(e=>e.getBoundingClientRect().width);return items.every(e=>{const r=e.getBoundingClientRect();return r.width>=${touchTargetPx} && r.height>=${touchTargetPx} && r.right<=innerWidth && r.left>=0})})()`)).toBe(true);
       expect(await evaluate(`Boolean(document.querySelector('.notifications-panel'))`)).toBe(false);
     });
   });
@@ -567,9 +797,9 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         const layout = await evaluate(`(() => {
           const tools = [...document.querySelectorAll('.topbar-actions > button, .topbar-shortcuts, .global-search')]
             .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
-          return { targets: tools.every(r => r.width >= 44 && r.height >= 44),
+          return { targets: tools.every(r => r.width >= ${touchTargetPx} && r.height >= ${touchTargetPx}),
             separated: tools.every((r, i) => tools.slice(i + 1).every(s => r.right <= s.left || s.right <= r.left || r.bottom <= s.top || s.bottom <= r.top)),
-            tabs: [...document.querySelectorAll('.global-tabs button')].every(el => el.getBoundingClientRect().height >= 44) };
+            tabs: [...document.querySelectorAll('.global-tabs button')].every(el => el.getBoundingClientRect().height >= ${touchTargetPx}) };
         })()`);
         expect(layout).toEqual({ targets: true, separated: true, tabs: true });
         await search('gd:tasks');
@@ -579,7 +809,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
           const row = document.querySelector('.global-search-nav').getBoundingClientRect();
           const field = document.querySelector('.global-search-field').getBoundingClientRect();
           const pop = document.querySelector('.global-search-pop').getBoundingClientRect();
-          return row.height >= 44 && pop.top >= field.bottom;
+          return row.height >= ${touchTargetPx} && pop.top >= field.bottom;
         })()`)).toBe(true);
         await key('Escape');
       }
@@ -628,8 +858,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             controlRadius, glassRadius,
             fits: box.left >= 0 && box.right <= innerWidth, noOverflow: document.documentElement.scrollWidth <= innerWidth };
         })()`);
-        // 2026-11-10: the Foil Rule — the recessed field is a 2px --control-radius rectangle and the popover takes the
-        // 4px --glass-radius (was 4px/12px); radii are compared against the computed tokens.
+        // 2026-11-10: the Foil Rule — the recessed field is a --control-radius rectangle and the popover takes the
+        // --glass-radius (both 4px since 2026-12-07); radii are compared against the computed tokens.
         expect(state).toEqual({ fieldClass: true, panelClass: true, fieldRadius: `${state.controlRadius} ${state.controlRadius} 0px 0px`,
           panelRadius: state.glassRadius, controlRadius: state.controlRadius, glassRadius: state.glassRadius, fits: true, noOverflow: true });
         await key('Escape');
@@ -703,24 +933,38 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       expect(await evaluate(`document.querySelector('.server-status').getAttribute('aria-expanded')`)).toBe('true');
       expect(await evaluate(`Boolean(document.querySelector('.server-status-slot [role="status"]'))`)).toBe(true);
       await key('Escape');
-      expect(await evaluate(`document.activeElement.matches('.server-status')`)).toBe(true);
+      await until(`!document.querySelector('.server-status-card') && document.activeElement.matches('.server-status')`);
     }
   });
 
-  it.each(['en', 'ru'])('keeps every server state identifiable without color or motion and names its visible label (%s)', async lang => {
+  it('asks before stopping and focuses the safe action', async () => {
+    await render('app', {}, 375);
+    await click('.mission-control-trigger');
+    await click('.mission-control-menu .is-destructive');
+    await until(`Boolean(document.querySelector('.confirm-strip'))`);
+    expect(await evaluate(`document.activeElement.textContent`)).toBe('Keep running');
+    expect(await evaluate(`document.querySelector('.confirm-strip-question').textContent`)).toContain('every open tab');
+    await key('Escape');
+    expect(await evaluate(`Boolean(document.querySelector('.confirm-strip'))`)).toBe(false);
+    expect(await evaluate(`Boolean(document.querySelector('.mission-control'))`)).toBe(true);
+    await key('Escape');
+  });
+
+  // 2026-11-26: beside the tabs below 1180 px the chip is its dot alone, so no state moves the tabs; a lost connection
+  // hollows the dot at every width, and every state keeps its accessible name.
+  it.each(['en', 'ru'])('names every server state, labels it where the chip has room and marks a lost connection without color or motion (%s)', async lang => {
     const labels: Record<string, Record<string, [string, string]>> = {
       en: { live: ['Live', 'Live'], saving: ['Saving…', 'Saving changes…'], saved: ['Saved', 'Saved'],
-        reconnecting: ['Connecting…', 'Reconnecting…'], offline: ['Offline', 'Server stopped'] },
+        reconnecting: ['Connecting…', 'Reconnecting…'], offline: ['Offline', 'Updates unavailable'] },
       ru: { live: ['На связи', 'На связи'], saving: ['Сохраняю…', 'Сохраняю изменения…'], saved: ['Сохранено', 'Сохранено'],
-        reconnecting: ['Подключаюсь…', 'Переподключение…'], offline: ['Нет связи', 'Сервер остановлен'] },
+        reconnecting: ['Подключаюсь…', 'Переподключение…'], offline: ['Нет связи', 'Обновления недоступны'] },
     };
     async function checkState(state: string) {
       for (const width of [861, 900, 1280, 375]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
         if (width === 375) {
           await until(`!document.querySelector('.breadcrumb .server-status')`);
-          await click('.mission-control-trigger');
-          await until(`Boolean(document.querySelector('.mission-control .server-status'))`);
+          await until(`Boolean(document.querySelector('.phone-server-status .server-status'))`);
         } else await until(`Boolean(document.querySelector('.breadcrumb .server-status'))`);
         for (const theme of ['light', 'dark']) {
           await evaluate(`document.documentElement.classList.toggle('dark', ${theme === 'dark'})`);
@@ -745,11 +989,13 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             return { state: button.classList.contains('is-${state}'), name: button.getAttribute('aria-label'),
               live: document.querySelector('.server-status-slot [role="status"]').textContent,
               label: label.textContent, shown: text.width > 0 && getComputedStyle(label).opacity === '1',
+              hollow: getComputedStyle(button.querySelector('.server-status-dot')).backgroundColor === 'rgba(0, 0, 0, 0)',
               fits: box.left >= 0 && box.right <= innerWidth && (!text.width || text.left >= box.left && text.right <= box.right),
               tabsFit, overflow: document.documentElement.scrollWidth > innerWidth };
           })()`);
           expect(result).toEqual({ state: true, name, live: detail, label: chip,
-            shown: width === 1280 || width === 375 || state !== 'live', fits: true, tabsFit: true, overflow: false });
+            shown: width === 1280 || width === 375, hollow: state === 'reconnecting' || state === 'offline',
+            fits: true, tabsFit: true, overflow: false });
           if (width === 1280 && theme === 'dark') {
             const document = await send('DOM.getDocument');
             const button = await send('DOM.querySelector', { nodeId: document.root.nodeId, selector: '.server-status' });
@@ -763,7 +1009,6 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             writeFileSync(path.join(process.env.DECKMATE_A11Y_SHOTS, `status-${state}-${theme}-${width}.png`), Buffer.from(image.data, 'base64'));
           }
         }
-        if (width === 375) await click('.mission-control-head button');
       }
       await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false });
       await until(`Boolean(document.querySelector('.breadcrumb .server-status'))`);
@@ -831,7 +1076,13 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     }
   });
 
+  // The open deck takes focus again once nothing travels over it: the same control that the flight holds focus out of.
+  const toolbarControl = '.deck-open-toolbar :is(button, input):not(:disabled)';
+  const takesFocus = `(() => { const control = document.querySelector('.is-deck-open ${toolbarControl}'); control.focus(); return document.activeElement === control; })()`;
+
   it('gallery: the cover lands at the full shelf face before the toolbar and cards appear', async () => {
+    // The hold answers focus events, and a page that is not the focused one receives none.
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await render('app');
     await until(`Boolean(document.querySelector('.catalog-cover-item [data-deck-cover]'))`);
     await evaluate(`(() => {
@@ -846,15 +1097,22 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       document.querySelector('.catalog-cover-item [data-deck-cover]').click();
     })()`);
     try {
-      await until(`Boolean(document.querySelector('.deck-transition-layer'))`);
+      // 2026-11-26: the layer is staged at capture; the flight starts only after the landing box is measured.
+      // 2026-11-28: the reveals of the live page join it once the tiles behind the stage are whole; until then the
+      // stage covers the page uncut, so there is nothing to sample.
+      await until(`window.galleryAnimations.some(a => a.effect.target.matches('.deck-transition-ghost')) && window.galleryAnimations.some(a => a.effect.target.matches('.deck-view > *'))`);
       const mid = await evaluate(`(() => {
         const animations = window.galleryAnimations;
         const travel = animations.find(a => a.effect.target.matches('.deck-transition-ghost'));
         const duration = Number(travel.effect.getTiming().duration);
         animations.forEach(a => a.currentTime = duration / 2);
-        return { toolbar:getComputedStyle(document.querySelector('.deck-open-toolbar')).opacity, cards:getComputedStyle(document.querySelector('.catalog-workbench')).opacity, inert:document.querySelector('.is-deck-open').inert };
+        const page = document.querySelector('.is-deck-open');
+        page.querySelector('${toolbarControl}').focus();
+        return { toolbar:getComputedStyle(document.querySelector('.deck-open-toolbar')).opacity, cards:getComputedStyle(document.querySelector('.catalog-workbench')).opacity,
+          focusHeld: !page.contains(document.activeElement), stageOnTop: Boolean(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.deck-transition-layer')) };
       })()`);
-      expect(mid).toEqual({ toolbar: '0', cards: '0', inert: true });
+      // 2026-11-28: until the flight lands the stage takes the pointer and the page under it takes no focus.
+      expect(mid).toEqual({ toolbar: '0', cards: '0', focusHeld: true, stageOnTop: true });
       expect(await evaluate(`(() => {
         const travel = window.galleryAnimations.find(a => a.effect.target.matches('.deck-transition-ghost'));
         travel.currentTime = Number(travel.effect.getTiming().duration);
@@ -863,9 +1121,13 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         return Math.abs(ghost.bottom - face.bottom) < 1;
       })()`)).toBe(true);
       await evaluate(`window.galleryAnimations.forEach(a => a.finish())`);
-      await until(`!document.querySelector('.deck-transition-layer') && !document.querySelector('.is-deck-open').inert`);
+      await until(`!document.querySelector('.deck-transition-layer')`);
+      expect(await evaluate(takesFocus)).toBe(true);
       expect(await evaluate(`getComputedStyle(document.querySelector('.deck-open-toolbar')).opacity`)).toBe('1');
-    } finally { await evaluate(`window.restoreGalleryAnimate()`); }
+    } finally {
+      await evaluate(`window.restoreGalleryAnimate()`);
+      await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    }
   });
 
   it('gallery: touch has no sticky elevation and exposes the settings action', async () => {
@@ -906,7 +1168,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       await evaluate(`document.querySelector('.catalog-cover-item [data-deck-cover]').focus()`);
       expect(await evaluate(`getComputedStyle(document.querySelector('.catalog-cover-item [data-deck-cover]')).transform`)).toBe('none');
       await click('.catalog-cover-item [data-deck-cover]');
-      expect(await evaluate(`Boolean(document.querySelector('.is-deck-open')) && !document.querySelector('.deck-transition-layer') && !document.querySelector('.is-deck-open').inert`)).toBe(true);
+      expect(await evaluate(`Boolean(document.querySelector('.is-deck-open')) && !document.querySelector('.deck-transition-layer')`)).toBe(true);
+      expect(await evaluate(takesFocus)).toBe(true);
     } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
   });
 
@@ -957,9 +1220,9 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
           const baseline = process.env.DECKMATE_PROJECT_BASELINE;
           expect(layout).toEqual(JSON.parse(readFileSync(path.join(baseline, name + '.json'), 'utf8')));
           const before = readFileSync(path.join(baseline, name + '.png')).toString('base64');
-          const diff = await evaluate(`(async () => {
+          const diff = await callFunction(`async (before, after) => {
             const load = data => new Promise(resolve => { const image = new Image(); image.onload = () => resolve(image); image.src = 'data:image/png;base64,' + data; });
-            const images = await Promise.all([load(${JSON.stringify(before)}), load(${JSON.stringify(image.data)})]);
+            const images = await Promise.all([load(before), load(after)]);
             const canvas = document.createElement('canvas');
             canvas.width = document.querySelector('.mission-control').clientWidth; canvas.height = innerHeight;
             const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -970,7 +1233,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
               if (delta) changed++; maxDelta = Math.max(maxDelta, delta);
             }
             return { changed, maxDelta };
-          })()`);
+          }`, before, image.data);
           writeFileSync(path.join(output, name + '-diff.json'), JSON.stringify(diff));
           expect.soft(diff, name).toEqual({ changed: 0, maxDelta: 0 });
         }
@@ -1100,7 +1363,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       { method: 'add', args: [{ kind: 'recent', path: 'C:\\Work\\Field Notes' }] },
     ]);
     expect(await evaluate(`document.querySelector('.mission-control-workspace-empty') === null`)).toBe(true);
-    expect(await evaluate(`document.querySelector('.mission-control-workspace-menu') === null`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.mission-control-workspace-add').getAttribute('aria-expanded')`)).toBe('false');
+    await until(`document.querySelector('.mission-control-workspace-menu') === null`);
   });
 
   it('workspace: mutations render the authoritative shell list, including its order and flags', async () => {
@@ -1123,7 +1387,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await addMenu(); await menuItem('Choose folder…');
     expect(await evaluate(`document.querySelector('.mission-control-workspace-add').disabled && document.querySelector('.mission-control-recent-open').disabled`)).toBe(true);
     expect(await evaluate(`Boolean(document.querySelector('.mission-control-workspace-actions .spin'))`)).toBe(true);
-    expect(await evaluate(`document.querySelector('.mission-control-workspace-menu') === null`)).toBe(true);
+    await until(`document.querySelector('.mission-control-workspace-menu') === null`);
     await evaluate(`window.finishWorkspace({ ok: false, code: 'cancelled' })`);
     await until(`!document.querySelector('.mission-control-workspace-add').disabled`);
     expect(await evaluate(`document.activeElement === document.querySelector('.mission-control-workspace-add')`)).toBe(true);
@@ -1272,7 +1536,8 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await until(`Boolean(document.querySelector('.mission-control-workspace-recent'))`);
     expect(await evaluate(`document.querySelector('.mission-control-workspace-menu').textContent.includes('Field Notes')`)).toBe(false);
     await key('Escape');
-    expect(await evaluate(`Boolean(document.querySelector('.mission-control')) && !document.querySelector('.mission-control-workspace-menu')`)).toBe(true);
+    await until(`!document.querySelector('.mission-control-workspace-menu')`);
+    expect(await evaluate(`Boolean(document.querySelector('.mission-control'))`)).toBe(true);
     expect(await evaluate(`document.activeElement === document.querySelector('.mission-control-workspace-add')`)).toBe(true);
   });
 
@@ -1315,6 +1580,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await render('app', { lang });
     await click('.mission-control-trigger');
     await click('.mission-control-menu .is-destructive');
+    await click('.confirm-strip-confirm');
     await until(`Boolean(document.querySelector('.empty-state h1'))`);
     await expectPageStateDuring(evaluate, `document.querySelector('.empty-state h1') && !document.querySelector('.error-banner')`, 1800);
     expect(await evaluate(`document.querySelector('.empty-state h1').textContent`)).toBe(lang === 'en' ? 'Deckmate is stopped' : 'Deckmate остановлен');
@@ -1333,10 +1599,13 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await evaluate('window.shellTest.disconnect()');
     await until(`Boolean(document.querySelector('.error-banner'))`);
     expect(await evaluate(`document.querySelector('.error-banner').textContent`)).toContain('Could not connect to Deckmate');
+    // 2026-11-26: the error reports under the page, so the board above it does not move.
+    expect(await evaluate(`document.querySelector('.error-banner').getBoundingClientRect().top >= document.querySelector('.workspace-main').getBoundingClientRect().bottom`)).toBe(true);
     expect(await evaluate(`document.querySelector('.empty-state h1') === null`)).toBe(true);
     await render('app', { failShutdown: true });
     await click('.mission-control-trigger');
     await click('.mission-control-menu .is-destructive');
+    await click('.confirm-strip-confirm');
     await until(`Boolean(document.querySelector('.error-banner'))`);
     expect(await evaluate(`document.querySelector('.error-banner').textContent`)).toContain('Shutdown refused');
     expect(await evaluate(`document.querySelector('.empty-state h1') === null`)).toBe(true);
@@ -1375,7 +1644,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     expect(labels).toContain('Add to Track');
   });
 
-  it.each([1, 21, 1000])('prioritizes the full count %i at 375px and keeps overflow commands reachable', async count => {
+  it.each([1, 2, 5, 21, 1000])('prioritizes the full count %i at 375px and keeps overflow commands reachable', async count => {
     await render('bulk', { selectionCount: count, lang: 'ru' }, 375);
     await until(`document.querySelectorAll('.bulk-action-button').length === 0`);
     const fit = await evaluate(`(() => { const count = document.querySelector('.card-selection-count');
@@ -1390,23 +1659,125 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await evaluate(`document.querySelector('.bulk-actions [aria-label="Ещё действия"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
     await until(`Boolean(document.querySelector('.bulk-more-menu'))`);
     const labels = await evaluate(`[...document.querySelectorAll('.bulk-more-item')].map(node => node.textContent)`);
-    expect(labels).toContain('Выбрать все');
-    expect(labels).toContain('Скопировать ссылки');
+    expect(labels).toEqual(expect.arrayContaining(['Создать копии карточек', 'Экспорт CSV']));
+    expect((labels as string[]).slice(0, 2)).toEqual(['Выбрать все', 'Скопировать ссылки']);
     expect(labels).toContain('Исполнитель');
+    await click('.bulk-more-item[aria-label="Исполнитель"]');
+    await until(`Boolean(document.querySelector('.bulk-actions-dialog .dialog-caption'))`);
+    expect(await evaluate(`document.querySelector('.bulk-actions-dialog .dialog-caption').textContent`)).toBe(`Карточек выбрано: ${new Intl.NumberFormat('ru-RU').format(count)}`);
+  });
+
+  async function openBulkAction(label: string, more = 'More actions') {
+    const opener = `.bulk-action-button[aria-label="${label}"]`;
+    if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(opener)}))`)) await click(opener);
+    else {
+      await evaluate(`document.querySelector('.bulk-actions [aria-label="${more}"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+      await until(`Boolean(document.querySelector('.bulk-more-menu'))`);
+      await click(`.bulk-more-item[aria-label="${label}"]`);
+    }
+    await until(`Boolean(document.querySelector('.bulk-actions-dialog'))`);
+  }
+
+  const bulkSubmit = '.bulk-dialog-footer button[type="submit"]';
+  const bulkCancel = '.bulk-dialog-footer button[type="button"]';
+  const bulkClose = '.bulk-dialog-header button';
+
+  it.each([
+    ['Owner', 'Unassigned', { owner: 'Previous owner' }, { kind: 'properties', owner: null }],
+    ['Priority', 'None', { priority: 'high' }, { kind: 'properties', priority: null }],
+    ['Effort', 'Clear effort', { effort: 3 }, { kind: 'properties', effort: null }],
+    ['Due date', 'Clear due date', { dueDate: '2026-12-10' }, { kind: 'options', patch: { dueDate: null } }],
+    ['Run', 'Clear Run', { run: 'older-run' }, { kind: 'options', patch: { run: null } }],
+    ['Milestone', 'Clear Milestone', { milestone: 'older-milestone' }, { kind: 'options', patch: { milestone: null } }],
+    ['Hero Card', 'Remove parent', { parentId: 'card:old-parent' }, { kind: 'parent', parentId: null, parentSourceHash: null }],
+  ])('requires an explicit choice for mixed %s before sending a clear', async (title, clearLabel, fields, change) => {
+    await render('bulk', { selectionCount: 2, bulkFields: [fields] }, 1280);
+    await openBulkAction(title);
+    expect(await evaluate(`document.querySelector('${bulkSubmit}').disabled`)).toBe(true);
+    expect(await evaluate(`document.querySelectorAll('.bulk-pick-option[aria-pressed="true"]').length`)).toBe(0);
+    await evaluate(`document.querySelector('.bulk-actions-dialog form').requestSubmit()`);
+    expect(await evaluate('window.shellTest.bulkChanges')).toEqual([]);
+    await evaluate(`[...document.querySelectorAll('.bulk-dialog-body button')].find(button => button.querySelector(':scope > span:not([aria-hidden])')?.textContent === '${clearLabel}' || button.textContent === '${clearLabel}').click()`);
+    await until(`!document.querySelector('${bulkSubmit}').disabled`);
+    await click(bulkSubmit);
+    expect(await evaluate('window.shellTest.bulkChanges')).toEqual([change]);
   });
 
   it.each([true, false])('adds a Track through the shared bulk dialog and retains failed forms (%s)', async success => {
-    await render('bulk', { selectionCount: 2, bulkResult: success }, 1280);
-    await evaluate(`document.querySelector('.bulk-actions [aria-label="More actions"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
-    await until(`Boolean(document.querySelector('.bulk-more-menu'))`);
-    await evaluate(`[...document.querySelectorAll('.bulk-more-item')].find(node => node.textContent === 'Add to Track').click()`);
+    await render('bulk', { selectionCount: 2, bulkResult: success, holdBulk: true, bulkFields: [{ trackIds: ['release'] }] }, 1280);
+    await openBulkAction('Add to Track');
     await until(`Boolean(document.querySelector('.bulk-actions-dialog .bulk-pick-option'))`);
+    expect(await evaluate(`document.querySelector('${bulkSubmit}').disabled`)).toBe(true);
     await click('.bulk-pick-option');
-    await click('.bulk-dialog-footer button[type="submit"]');
-    await until('window.shellTest.bulkChanges.length === 1');
+    await click(bulkSubmit);
+    await until(`document.activeElement.matches('.bulk-save-status') && document.activeElement.textContent === 'Saving changes…'`);
+    expect(await evaluate(`['${bulkSubmit}', '${bulkCancel}', '${bulkClose}'].every(selector => document.querySelector(selector).disabled)`)).toBe(true);
+    await click(bulkClose);
+    await click(bulkCancel);
+    await key('Escape');
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 });
+    expect(await evaluate(`Boolean(document.querySelector('.bulk-actions-dialog'))`)).toBe(true);
     expect(await evaluate('window.shellTest.bulkChanges')).toEqual([{ kind: 'track', trackId: 'release', mode: 'add' }]);
-    expect(await evaluate(`Boolean(document.querySelector('.bulk-actions-dialog'))`)).toBe(!success);
-    if (!success) expect(await evaluate(`document.querySelector('.bulk-pick-option').getAttribute('aria-pressed')`)).toBe('true');
+    await evaluate('window.shellTest.finishBulk()');
+    if (success) await until(`!document.querySelector('.bulk-actions-dialog') && document.activeElement.matches('.bulk-actions [aria-label="More actions"]')`);
+    else {
+      await until(`document.activeElement.matches('.bulk-actions-dialog [role="alert"]')`);
+      expect(await evaluate(`document.querySelector('.bulk-pick-option').getAttribute('aria-pressed')`)).toBe('true');
+      expect(await evaluate(`document.querySelector('${bulkCancel}').disabled`)).toBe(false);
+      await key('Escape');
+      await until(`!document.querySelector('.bulk-actions-dialog')`);
+    }
+  });
+
+  it('explains when no Track can be added and leaves the dialog closable', async () => {
+    await render('bulk', { selectionCount: 2, bulkFields: [{ trackIds: ['release'] }, { trackIds: ['release'] }] });
+    await openBulkAction('Add to Track');
+    expect(await evaluate(`document.querySelector('.bulk-dialog-body').textContent`)).toContain('already on all project Tracks');
+    expect(await evaluate(`document.querySelector('${bulkSubmit}').disabled && document.querySelector('.bulk-pick-option').disabled`)).toBe(true);
+    await click(bulkCancel);
+    await until(`!document.querySelector('.bulk-actions-dialog')`);
+    expect(await evaluate('window.shellTest.bulkChanges')).toEqual([]);
+  });
+
+  it('only offers tags from the selection when removing, and never creates a tag in that mode', async () => {
+    await render('bulk', { selectionCount: 2, bulkFields: [{ tags: ['on-selection'] }] });
+    await openBulkAction('Tags');
+    const search = (value: string) => evaluate(`{ const input = document.querySelector('.bulk-actions-dialog input[type="search"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${value}'); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+    await search('new-tag');
+    await evaluate(`[...document.querySelectorAll('.bulk-dialog-body button')].find(button => button.textContent === 'Add “new-tag”').click()`);
+    await until(`!document.querySelector('${bulkSubmit}').disabled`);
+    await click('.bulk-actions-dialog input[value="remove"]');
+    expect(await evaluate(`document.querySelector('${bulkSubmit}').disabled`)).toBe(true);
+    await search('new-tag');
+    expect(await evaluate(`document.querySelector('.bulk-dialog-body').textContent`)).not.toContain('Add “new-tag”');
+    await search('');
+    await click('.bulk-actions-dialog [role="checkbox"][aria-label="on-selection"]');
+    await click(bulkSubmit);
+    expect(await evaluate('window.shellTest.bulkChanges')).toEqual([{ kind: 'tags', tags: ['on-selection'], mode: 'remove' }]);
+  });
+
+  it('exposes a blocked menu item and its reason to arrow keys without activating it', async () => {
+    await render('bulk', { selectionCount: 2, bulkFields: [{ kind: 'hero' }] });
+    await evaluate(`document.querySelector('.bulk-actions [aria-label="More actions"]').focus()`);
+    await key('Enter');
+    await until(`Boolean(document.querySelector('.bulk-more-menu'))`);
+    for (let i = 0; i < 10 && await evaluate(`document.activeElement.getAttribute('aria-label')`) !== 'Hero Card'; i++) await key('ArrowDown');
+    expect(await evaluate(`({ label: document.activeElement.getAttribute('aria-label'), disabled: document.activeElement.getAttribute('aria-disabled'),
+      reason: document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent })`))
+      .toEqual({ label: 'Hero Card', disabled: 'true', reason: 'Select Task or Doc Cards' });
+    await key('Enter');
+    expect(await evaluate(`Boolean(document.querySelector('.bulk-more-menu')) && !document.querySelector('.bulk-actions-dialog')`)).toBe(true);
+  });
+
+  it('localizes all export column labels in Russian without changing the default columns', async () => {
+    await render('bulk', { selectionCount: 2, lang: 'ru' });
+    await openBulkAction('Экспорт CSV', 'Ещё действия');
+    expect(await evaluate(`[...document.querySelectorAll('.bulk-checkboxes label')].map(label => label.textContent)`)).toEqual([
+      'Ссылка', 'ID', 'Название', 'Тип', 'Состояние', 'Колода', 'Исполнитель', 'Оценка', 'Приоритет', 'Теги', 'Run', 'Milestone',
+      'Срок', 'Hero', 'Треки', 'Hand', 'С закладкой', 'В архиве', 'В корзине', 'Путь к файлу', 'Markdown',
+    ]);
+    expect(await evaluate(`document.querySelectorAll('.bulk-checkboxes input:checked').length`)).toBe(12);
   });
 
   it.each([540, 560, 580])('keeps overflow commands available at the container breakpoint (%i px)', async width => {
@@ -1535,7 +1906,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         return { height: label.height, saveBottom: save.bottom, top: label.top, bottom: label.bottom, bandTop: band.top,
           track: [track.width, track.height], face: [face.width, face.height], editor: document.querySelector('.card-edit-text').getBoundingClientRect().height,
           fits: document.querySelector('.card-composer-again .deck-panel-switch-row').scrollWidth <= document.querySelector('.card-composer-again .deck-panel-switch-row').clientWidth }; })()`);
-      expect(target.height).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(target.top).toBeGreaterThanOrEqual(target.saveBottom);
       expect(target.bottom).toBeLessThanOrEqual(target.bandTop);
       expect(target.track).toEqual([44, 44]);
@@ -1546,7 +1917,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       expect(await touch.evaluate(`document.querySelector('.card-composer-again [role="switch"]').getAttribute('aria-checked')`)).toBe('true');
       await touch.evaluate(`document.querySelector('.card-composer .card-preview-action-rail button').click()`);
       await touch.until(`Boolean(document.querySelector('.card-composer-settings:not([hidden])'))`);
-      expect(await touch.evaluate(`[...document.querySelectorAll('.card-composer-settings .catalog-field :is(select, input)')].every(field => field.getBoundingClientRect().height >= 44)`)).toBe(true);
+      expect(await touch.evaluate(`[...document.querySelectorAll('.card-composer-settings .catalog-field :is(select, input)')].every(field => field.getBoundingClientRect().height >= ${touchTargetPx})`)).toBe(true);
       expect(touch.errors).toEqual([]);
     } finally { await touch.close(); }
   });
@@ -1615,22 +1986,22 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       await click(`.deck-action-rail button[aria-label="${lang === 'ru' ? 'Новая карточка' : 'New card'}"]`);
       await until(`Boolean(document.querySelector('.card-composer-again label'))`);
       await waitForLayout(evaluate, '.card-composer, .card-edit-footer, .card-composer-again');
-      expect(await evaluate(`(() => {
+      expect(await callFunction(`saveLabel => {
         const save = document.querySelector('.card-composer .card-edit-save');
         const footer = save.closest('.card-edit-footer').getBoundingClientRect();
         const button = save.getBoundingClientRect(), text = document.createRange();
         text.selectNodeContents(save); const ink = text.getBoundingClientRect();
-        return save.textContent.trim() === ${JSON.stringify(lang === 'ru' ? 'Сохранить' : 'Save')}
+        return save.textContent.trim() === saveLabel
           && button.left >= footer.left && button.right <= footer.right
           && ink.left >= button.left && ink.right <= button.right && ink.top >= button.top && ink.bottom <= button.bottom;
-      })()`)).toBe(true);
-      expect(await evaluate(`(() => {
+      }`, lang === 'ru' ? 'Сохранить' : 'Save')).toBe(true);
+      expect(await callFunction(`againLabel => {
         const label = document.querySelector('.card-composer-again label'), box = label.getBoundingClientRect();
         const range = document.createRange(); range.selectNodeContents(label);
         const style = getComputedStyle(label), left = box.left + parseFloat(style.paddingLeft), right = box.right - parseFloat(style.paddingRight);
-        return label.textContent.trim() === ${JSON.stringify(lang === 'ru' ? 'Создать ещё одну' : 'Create another')}
+        return label.textContent.trim() === againLabel
           && box.height >= 24 && [...range.getClientRects()].every(r => r.left >= left - 1 && r.right <= right + 1 && r.top >= box.top && r.bottom <= box.bottom);
-      })()`)).toBe(true);
+      }`, lang === 'ru' ? 'Создать ещё одну' : 'Create another')).toBe(true);
       const target = await evaluate(`(() => {
         const label = document.querySelector('.card-composer-again label'), r = label.getBoundingClientRect();
         const x = r.left + 5, y = r.top + 1;
@@ -1648,6 +2019,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await render('app', { deck: true, lang, notifications: true });
     await click('.notifications-trigger');
     await until(`document.querySelectorAll('.notification-pill').length === 3`);
+    await waitForLayout(evaluate, '.notifications-panel');
     expect(await evaluate(`[...document.querySelectorAll('.notification-pill')].every(e => e.getAttribute('aria-expanded') === 'false')`)).toBe(true);
     expect(await evaluate(`(() => {
       const panel = document.querySelector('.notifications-panel').getBoundingClientRect();
@@ -1717,11 +2089,11 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         return { top: box.top, height: box.height, searchTop: input.top };
       })()`);
       for (const query of ['neighbors', 'no matching deck', '']) {
-        await evaluate(`(() => {
+        await callFunction(`query => {
           const input = document.querySelector('.deck-choice-search');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
           input.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`);
+        }`, query);
         await delay(80);
         const after = await evaluate(`(() => {
           const box = document.querySelector('.deck-picker-popover').getBoundingClientRect();
@@ -1765,16 +2137,46 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await send('Animation.enable');
     await send('Animation.setPlaybackRate', { playbackRate: .1 });
     const filter = async (query: string) => {
-      await evaluate(`(() => {
+      await callFunction(`query => {
         const input = document.querySelector('.deck-toolbar-search input');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
         input.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
+      }`, query);
     };
     const copies = `document.querySelectorAll('[data-card-motion-root] [inert][aria-hidden="true"]').length`;
     try {
+      await evaluate(`window.paintedCards = [...document.querySelectorAll('[data-card-motion-root] [data-card-id]')].map(card => {
+        const box = card.getBoundingClientRect();
+        return { id: card.dataset.cardId, text: card.textContent, left: box.left, top: box.top, shown: box.bottom > 0 && box.top < innerHeight };
+      })`);
       await filter('Task 1');
       await until(`${copies} > 0`);
+      // 2026-12-07: scroll anchoring moves the workspace in the filter's own layout; its scroll event, a frame later,
+      // must not take the copies away as if the workspace had been scrolled.
+      await expectPageStateDuring(evaluate, `${copies} > 0`, 100);
+      // The same anchoring must not displace the motion: a copy stands, a slide starts and a card that stays put remains
+      // exactly where the card was painted before the filter.
+      const places = await evaluate(`(() => {
+        const off = (box, painted) => painted ? Math.max(Math.abs(box.left - painted.left), Math.abs(box.top - painted.top)) : 1e6;
+        const live = [...document.querySelectorAll('[data-card-motion-root] [data-card-id]')].map(card => {
+          const box = card.getBoundingClientRect();
+          return { card, box, painted: window.paintedCards.find(painted => painted.id === card.dataset.cardId), moving: card.hasAttribute('data-card-layout-moving') };
+        });
+        return {
+          copies: [...document.querySelectorAll('[data-card-motion-root] [inert][aria-hidden="true"]')].map(copy =>
+            off(copy.getBoundingClientRect(), window.paintedCards.find(painted => painted.text === copy.textContent))),
+          slides: live.filter(entry => entry.moving).map(({ card, box, painted }) => {
+            const now = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+            const first = new DOMMatrixReadOnly(card.getAnimations().map(animation => animation.effect.getKeyframes()[0]?.transform).find(Boolean));
+            return off({ left: box.left - now.m41 + first.m41, top: box.top - now.m42 + first.m42 }, painted);
+          }),
+          still: live.filter(entry => !entry.moving && entry.painted?.shown && entry.box.bottom > 0 && entry.box.top < innerHeight)
+            .map(entry => off(entry.box, entry.painted)),
+        };
+      })()`);
+      expect(places.copies.length).toBeGreaterThan(0);
+      expect(places.slides.length).toBeGreaterThan(0);
+      expect(Math.max(...places.copies, ...places.slides, ...places.still), JSON.stringify(places)).toBeLessThanOrEqual(1);
       await filter('');
       await until(`document.querySelectorAll('[data-card-motion-root] [data-card-id]').length === 40`);
       expect(await evaluate(copies)).toBe(0);
@@ -1896,7 +2298,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             dotCenter: dot.y + dot.height / 2 - (faceBox.y + faceBox.height / 2),
             separate: box.right <= logo.left || logo.right <= box.left || box.bottom <= logo.top || logo.bottom <= box.top };
         })()`);
-        expect(geometry.width).toBeGreaterThanOrEqual(44); expect(geometry.height).toBeGreaterThanOrEqual(44);
+        expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx); expect(geometry.height).toBeGreaterThanOrEqual(touchTargetPx);
         expect(geometry.faceHeight).toBe(22); expect(Math.abs(geometry.dotCenter)).toBeLessThan(.1);
         expect(geometry.separate).toBe(true);
         if (width === 1024) expect(geometry.faceWidth).toBeCloseTo(24, 1);
@@ -1959,6 +2361,55 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     } finally {
       await send('Emulation.setEmulatedMedia', { features: [] });
     }
+  });
+
+  // 2026-12-07: the results leave the way they came, holding what they showed, and take no clicks while they go.
+  it('plays the exit of search results with their last rows', async () => {
+    await render('app', {}, 1440);
+    await search('Task 2');
+    await waitForSearchResult('.global-search-row[title$=": Task 2"]');
+    await delay(400);
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    expect(await evaluate(`(() => { const pop = document.querySelector('.global-search-pop'); const style = pop && getComputedStyle(pop);
+      return pop && { state: pop.dataset.state, inert: pop.inert, animation: style.animationName, pointer: style.pointerEvents,
+        rows: pop.querySelectorAll('.global-search-row').length > 0 }; })()`))
+      .toEqual({ state: 'closed', inert: true, animation: 'overlay-retreat', pointer: 'none', rows: true });
+    await until(`!document.querySelector('.global-search-pop')`);
+  });
+
+  // 2026-12-07: a touch "?" keeps its 24px column, so the Russian placeholder stays whole in the 150px field.
+  it('keeps the search placeholder whole beside a touch-sized help target at 768 px', async () => {
+    await inTouchMode(async () => {
+      await render('app', { lang: 'ru' }, 768);
+      const field = await evaluate(`(() => { const input = document.querySelector('.global-search-field input');
+        const context = document.createElement('canvas').getContext('2d'); context.font = getComputedStyle(input).font;
+        const help = document.querySelector('.global-search-help').getBoundingClientRect();
+        return { fits: context.measureText(input.placeholder).width <= input.clientWidth, coarse: matchMedia('(pointer: coarse)').matches,
+          target: document.elementFromPoint(help.left - 8, help.top + help.height / 2) === document.querySelector('.global-search-help')
+            && document.elementFromPoint(help.right + 8, help.top + help.height / 2) === document.querySelector('.global-search-help'),
+          height: Math.round(help.height) }; })()`);
+      expect(field).toEqual({ fits: true, coarse: true, target: true, height: 44 });
+    });
+  });
+
+  // 2026-12-07: an exit names only its end; closed during its entrance, a panel jumped back to full opacity for a frame.
+  it('starts the exit of an interrupted panel where its entrance stands', async () => {
+    await render('app', { notifications: true }, 1440);
+    await click('.notifications-trigger');
+    await until(`document.querySelector('.notifications-panel')?.getAnimations().some(animation => animation.animationName === 'overlay-pop')`);
+    const held = await evaluate(`(() => { const panel = document.querySelector('.notifications-panel');
+      for (const animation of panel.getAnimations()) { animation.pause(); animation.currentTime = 90; }
+      window.exitFrames = []; const sample = () => { const layer = document.querySelector('.notifications-panel');
+        if (layer) window.exitFrames.push([layer.dataset.state, Number(getComputedStyle(layer).opacity)]);
+        if (layer || !window.exitFrames.length) requestAnimationFrame(sample); };
+      requestAnimationFrame(sample); return Number(getComputedStyle(panel).opacity); })()`);
+    expect(held).toBeGreaterThan(0.2);
+    expect(held).toBeLessThan(0.8);
+    await key('Escape');
+    await until(`!document.querySelector('.notifications-panel') && document.activeElement.matches('.notifications-trigger')`);
+    const closing = (await evaluate('window.exitFrames') as [string, number][]).filter(([state]) => state === 'closed').map(([, opacity]) => opacity);
+    expect(closing.length).toBeGreaterThan(0);
+    expect(Math.max(...closing)).toBeLessThanOrEqual(held + 0.02);
   });
 
   it('has no uncaught browser errors', () => { expect(browserErrors.flat()).toEqual([]); });

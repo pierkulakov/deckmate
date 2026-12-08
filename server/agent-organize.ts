@@ -175,8 +175,9 @@ function disciplineFor(catalog: CatalogView, about: string, hero: CatalogCard | 
   const exact = matchingDeck(catalog, area, ['task', 'mixed']);
   if (exact) return { deck: exact, area };
   if (hero) {
+    // 2026-11-16: a discipline home is a Task or Mixed deck, so a hero's Mixed work deck carries its next work too.
     const childDeck = catalog.cards.find(card => card.parentId === hero.id && card.kind === 'task'
-      && catalog.decks.some(deck => deck.id === card.deckId && deck.kind === 'task'));
+      && catalog.decks.some(deck => deck.id === card.deckId && ['task', 'mixed'].includes(deck.kind)));
     const deck = catalog.decks.find(candidate => candidate.id === childDeck?.deckId);
     if (deck) return { deck, area };
   }

@@ -32,12 +32,13 @@ const polish = stepCard('card:polish', 'Polish prop', 'not-started', 'polish');
 const integrate = stepCard('card:integrate', 'Integrate prop', 'not-started', 'integrate', ['card:build']);
 const run = [integrate, polish, design, review, build];
 const props = { title: 'Prop production', version: 1, cards: run, steps };
+const hero: CatalogCard = { ...design, id: 'card:hero', kind: 'hero', title: 'prop', state: null, parentId: null, journey: undefined };
 const done = run.map(card => ({ ...card, state: 'done' as const }));
 const waiting = [design, integrate];
 
 function renderTrack(cards: CatalogCard[] = run, overrides: Partial<Parameters<typeof JourneyTrack>[0]> = {}): string {
   return renderToStaticMarkup(<JourneyTrack {...props} cards={cards}
-    cardsById={new Map([...run, ...cards].map(card => [card.id, card]))} {...overrides} />);
+    cardsById={new Map([hero, ...run, ...cards].map(card => [card.id, card]))} {...overrides} />);
 }
 
 describe('Journey mini-cards', () => {
@@ -72,11 +73,13 @@ describe('Journey mini-cards', () => {
     expect(renderTrack()).toContain('1 из 5 принято');
   });
 
-  it('marks only the first available step and uses its template name in Next', () => {
+  it('marks only the first available step and uses its saved title in Next unless the expanded template matches', () => {
     const html = renderTrack();
     expect(html.match(/data-next="true"/gu)).toHaveLength(1);
     expect(html).toContain('data-state="working" data-next="true"');
-    expect(html).toContain('aria-label="Build prop">Build</button>');
+    expect(html).toContain('aria-label="Build prop">Build prop</button>');
+    const unchanged = { ...build, title: 'Build: prop' };
+    expect(renderTrack([unchanged])).toContain('aria-label="Build: prop">Build</button>');
     expect(html).toContain('· started</span>');
     expect(html).not.toContain('%PARENT_TITLE%');
     expect(renderTrack([polish])).not.toContain('journey-track-state');
@@ -109,8 +112,8 @@ describe('Journey mini-cards', () => {
 
   it('falls back to the card title for absent or empty template labels', () => {
     expect(renderTrack([build], { steps: [] })).toContain('aria-label="Build prop">Build prop</button>');
-    expect(renderTrack([build], { steps: [{ ...steps[1], title: ' — %PARENT_TITLE% : ' }] }))
-      .toContain('aria-label="Build prop">Build prop</button>');
+    expect(renderTrack([{ ...build, title: hero.title }], { steps: [{ ...steps[1], title: '%PARENT_TITLE%' }] }))
+      .toContain('aria-label="prop">prop</button>');
   });
 
   it.each([
@@ -136,15 +139,23 @@ describe('Journey mini-cards', () => {
   });
 
   it('builds the step models the row renders, with the run counters', () => {
-    const cardsById = new Map(run.map(card => [card.id, card]));
+    const cardsById = new Map([hero, ...run].map(card => [card.id, card]));
     const { models, nextIndex, accepted } = journeyTrackModels(run, steps, cardsById, 'en');
-    expect(models.map(model => model.title)).toEqual(['Design', 'Build', 'Review', 'Polish', 'Integrate']);
+    expect(models.map(model => model.title)).toEqual(['Design prop', 'Build prop', 'Review prop', 'Polish prop', 'Integrate prop']);
     expect(models.map(model => model.state)).toEqual(['accepted', 'working', 'review', 'planned', 'blocked']);
     expect(models.map(model => model.card.id)).toEqual([design.id, build.id, review.id, polish.id, integrate.id]);
     expect(nextIndex).toBe(1);
     expect(accepted).toBe(1);
     expect(models.find(model => model.next)?.card.id).toBe(build.id);
-    expect(models.find(model => model.state === 'blocked')?.stateLabel).toBe('Waiting: Build');
+    expect(models.find(model => model.state === 'blocked')?.stateLabel).toBe('Waiting: Build prop');
+  });
+
+  it('does not rewrite an existing run when its template changes', () => {
+    const changedSteps = steps.map(step => step.id === 'integrate'
+      ? { ...step, title: 'Ship: %PARENT_TITLE%', owner: 'Template owner', dependsOn: ['design'] } : step);
+    const cardsById = new Map([hero, ...run].map(card => [card.id, card]));
+    const { models } = journeyTrackModels(run, changedSteps, cardsById, 'en');
+    expect(models.at(-1)).toMatchObject({ title: 'Integrate prop', owner: null, dependencies: ['Build prop'], state: 'blocked' });
   });
 
   it('splits the server-written step link off a Sub Card body for display only', () => {
@@ -162,11 +173,11 @@ describe('Journey mini-cards', () => {
 
   it('renders the step note with its position, step name, journey title and step state', () => {
     const html = renderToStaticMarkup(<JourneyStepNote {...props} card={review}
-      cardsById={new Map(run.map(card => [card.id, card]))} />);
-    expect(html).toContain('Step 3 of 5 · <strong>Review</strong> · Prop production <span class="journey-step-note-version">v1</span>');
+      cardsById={new Map([hero, ...run].map(card => [card.id, card]))} />);
+    expect(html).toContain('Step 3 of 5 · <strong>Review prop</strong> · Prop production <span class="journey-step-note-version">v1</span>');
     expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('data-step-state="review"');
-    expect(html).toContain('title="Prop production v1 · Step 3 of 5 · Review · Review"');
+    expect(html).toContain('title="Prop production v1 · Step 3 of 5 · Review prop · Review"');
     const stray = { ...review, journey: undefined };
     expect(renderToStaticMarkup(<JourneyStepNote {...props} card={stray} cardsById={new Map()} />)).toBe('');
     setLang('ru');

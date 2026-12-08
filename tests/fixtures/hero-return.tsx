@@ -1,9 +1,11 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { Deck } from '../../client/components/Deck.tsx';
 import { setLang } from '../../client/i18n.ts';
 import { catalogStore } from '../../client/catalog-store.ts';
 import { shortReference } from '../../src/references.ts';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
+import type { CardHistoryPage } from '../../src/dependency-contracts.ts';
 import '../../client/styles.css';
 import '../../client/card-material.css';
 import '../../client/motion.css';
@@ -11,6 +13,8 @@ import '../../client/motion.css';
 const root = createRoot(document.getElementById('root')!);
 const requests: unknown[] = [];
 let instance = 0;
+let rejectDependencyOnce = false;
+let historyPage: CardHistoryPage | undefined;
 const base: CatalogCard = { id: 'card:hero', kind: 'hero', title: 'Test Hero', path: 'cards/hero.md', version: null,
   state: null, owner: null, markdown: '', sourceHash: 'hero-hash', range: null, deckId: 'mixed', trackIds: [], parentId: null };
 const child = (id: string, title: string, state: CatalogCard['state']): CatalogCard => ({ ...base, id: 'card:' + id,
@@ -35,7 +39,15 @@ const catalog: CatalogView = { rootIdentity: 'hero-return-test', documents: [], 
 window.fetch = async (input, init) => {
   const url = new URL(String(input), location.origin);
   if (url.pathname === '/api/catalog') {
-    if (init?.method === 'POST') requests.push(JSON.parse(String(init.body)));
+    if (init?.method === 'POST') {
+      const edit = JSON.parse(String(init.body));
+      requests.push(edit);
+      if (edit.action === 'set-card-dependencies') {
+        if (rejectDependencyOnce) { rejectDependencyOnce = false; return Response.json({ message: 'Catalog changed' }, { status: 409 }); }
+        const target = catalog.cards.find(card => card.id === edit.cardId);
+        if (target) target.dependsOn = edit.dependsOn;
+      }
+    }
     return Response.json(catalog);
   }
   if (url.pathname === '/api/card-content') {
@@ -43,13 +55,16 @@ window.fetch = async (input, init) => {
     return Response.json({ cardId: card.id, title: card.title, markdown: card.markdown, sourceHash: card.sourceHash });
   }
   if (url.pathname === '/api/notifications') return Response.json({ watching: [], watchHash: 'watch-hash' });
+  if (url.pathname === '/api/card-activity' && historyPage) return Response.json(historyPage);
   if (url.pathname === '/api/attachments') return Response.json({ hash: '', files: [], warnings: [] });
-  return Response.json({ files: [], warnings: [], events: [], nextCursor: null, created: null });
+  return Response.json({ files: [], warnings: [], events: [], nextCursor: null });
 };
 
 async function render(options: { card?: string; query?: string; lang?: 'en' | 'ru'; theme?: 'light' | 'dark'; width?: number; longContent?: boolean;
-  kind?: CatalogCard['kind']; tags?: string[]; withoutJourney?: boolean; review?: boolean; family?: boolean } = {}) {
+  kind?: CatalogCard['kind']; tags?: string[]; withoutJourney?: boolean; review?: boolean; family?: boolean; buildTitle?: string; rejectDependencyOnce?: boolean; historyPage?: CardHistoryPage } = {}) {
   requests.length = 0;
+  rejectDependencyOnce = options.rejectDependencyOnce === true;
+  historyPage = options.historyPage;
   children[2].state = options.review ? 'review' : 'not-started';
   hero.kind = options.kind ?? 'hero';
   hero.state = hero.kind === 'task' ? 'not-started' : null;
@@ -58,7 +73,7 @@ async function render(options: { card?: string; query?: string; lang?: 'en' | 'r
   catalog.cards = options.withoutJourney ? [hero] : [hero, ...children];
   if (options.family) catalog.cards = [hero,
     { ...children[0], journey: undefined, effort: 2 },
-    { ...children[1], journey: undefined, owner: 'Alex', effort: 5, priority: 'high', handMemberIds: ['alex'], handOrder: { alex: 90 }, dueDate: '2000-01-01' },
+    { ...children[1], title: options.buildTitle ?? children[1].title, journey: undefined, owner: 'Alex', effort: 5, priority: 'high', handMemberIds: ['alex'], handOrder: { alex: 90 }, dueDate: '2000-01-01' },
     { ...children[2], journey: undefined, state: 'review', effort: 3 },
     { ...child('planned', 'Plan Arena', 'not-started'), journey: undefined, effort: 1 },
     { ...child('blocked', 'Integrate Arena', 'not-started'), journey: undefined, dependsOn: [children[1].id] },
@@ -78,8 +93,8 @@ async function render(options: { card?: string; query?: string; lang?: 'en' | 'r
   history.replaceState(null, '', '?' + query);
   const snapshot = { projectName: 'Hero return', source: 'sandbox' as const, writable: true, editMode: 'direct' as const,
     token: 'fixture-token', iteration: { number: 1, goal: '', start: '' } };
-  root.render(<main className="workspace-main" style={{ height: '100vh', overflowY: 'auto' }}><Deck key={++instance} refreshKey={0}
-    snapshot={snapshot} /></main>);
+  flushSync(() => root.render(<main className="workspace-main" style={{ height: '100vh', overflowY: 'auto' }}><Deck key={++instance} refreshKey={0}
+    snapshot={snapshot} /></main>));
 }
 
 Object.assign(window, { heroReturnTest: { render, requests, async removeHero() {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addDays, dayDistance, isoWeek, monthStart } from '../client/planning-metrics.ts';
+import { addDays, dayDistance, donePercent, isoWeek, monthStart } from '../client/planning-metrics.ts';
 
 vi.mock('../client/i18n.ts', async () => {
   const shared = await import('../src/i18n.ts');
@@ -22,5 +22,12 @@ describe('planning calendar dates', () => {
     expect(isoWeek('0100-01-01')).toBe(53);
     expect(isoWeek('2021-01-01')).toBe(53);
     expect(isoWeek('2021-01-04')).toBe(1);
+  });
+});
+
+describe('done share', () => {
+  it('reads any work as at least 1% and anything unfinished as at most 99%', () => {
+    expect([[0, 214], [1, 214], [107, 214], [213, 214], [214, 214]].map(([done, total]) => donePercent(done, total))).toEqual([0, 1, 50, 99, 100]);
+    expect([[0, 0], [1, 3], [2, 3], [5, 3]].map(([done, total]) => donePercent(done, total))).toEqual([0, 33, 67, 100]);
   });
 });

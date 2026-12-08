@@ -109,6 +109,46 @@ export function verifyUpdaterSignature({ installer, signature, publicKey: encode
   return true;
 }
 
+// Keep a Changelog section names, English and Russian; every other ### heading names a topic.
+const STANDARD_SECTIONS = new Set([
+  'added', 'changed', 'deprecated', 'removed', 'fixed', 'security',
+  'добавлено', 'изменено', 'устарело', 'удалено', 'исправлено', 'безопасность',
+]);
+
+// 2026-12-07: desktop clients up to 0.8.2 summarise an update only from the bold lead-ins under
+// ### Added and ### Changed, while the changelog has grouped each release by topic (### Cards,
+// ### Interface, ...) since 0.7.0, so their update window showed a title and nothing else. The
+// manifest folds every run of topic sections under one `changedHeading` and keeps the items, bold
+// lead-ins included, and the standard sections as they are; the GitHub Release keeps the topics.
+export function foldTopicSections(notes, changedHeading) {
+  const output = [];
+  let inTopic = false;
+  let dropBlank = false;
+  let fence = false;
+  for (const line of notes.split('\n')) {
+    const text = line.replace(/\r$/u, '');
+    if (/^(```|~~~)/u.test(text)) fence = !fence;
+    const heading = fence ? null : /^### (.*)$/u.exec(text);
+    if (dropBlank && text === '') {
+      dropBlank = false;
+      continue;
+    }
+    dropBlank = false;
+    if (heading && STANDARD_SECTIONS.has(heading[1].replace(/#+$/u, '').trim().toLowerCase())) {
+      inTopic = false;
+    } else if (heading && inTopic) {
+      dropBlank = true;
+      continue;
+    } else if (heading) {
+      inTopic = true;
+      output.push(line.replace(text, `### ${changedHeading}`));
+      continue;
+    }
+    output.push(line);
+  }
+  return output.join('\n');
+}
+
 export function buildUpdaterManifest(options) {
   const { version, url, signature, changelog, changelogRu, now } = options;
   if (typeof version !== 'string' || version.length === 0) {
@@ -130,8 +170,8 @@ export function buildUpdaterManifest(options) {
   }
   const manifest = {
     version,
-    notes: extractReleaseNotes(changelog, version, 'CHANGELOG.md'),
-    notes_ru: extractReleaseNotes(changelogRu, version, 'CHANGELOG.ru.md'),
+    notes: foldTopicSections(extractReleaseNotes(changelog, version, 'CHANGELOG.md'), 'Changed'),
+    notes_ru: foldTopicSections(extractReleaseNotes(changelogRu, version, 'CHANGELOG.ru.md'), 'Изменено'),
   };
   manifest.pub_date = now.toISOString();
   manifest.platforms = {

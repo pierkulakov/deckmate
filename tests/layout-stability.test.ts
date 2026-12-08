@@ -47,10 +47,14 @@ describe.skipIf(!browserPath)('language layout stability (browser)', () => {
       const started = performance.now(), layoutShifts = [];
       // 2026-11-14: a centred label re-centres its own text when the words change; its box and neighbours are held by
       // the geometry samples below, so shifts made only of text nodes are not layout movement.
-      const textOnly = entry => entry.sources.length > 0 && entry.sources.every(source => source.node?.nodeType === Node.TEXT_NODE);
+      // 2026-11-29: a ReservedGroup holds its box like a reserved label does; the icon, arrow or count beside the words
+      // moves inside that box with them, and the box and its neighbours stay in the geometry samples.
+      const held = node => node?.nodeType === Node.TEXT_NODE || Boolean(node?.closest?.('.reserved-group-shown'));
+      const textOnly = entry => entry.sources.length > 0 && entry.sources.every(source => held(source.node));
       const collect = entries => entries.filter(entry => entry.startTime >= started && !textOnly(entry)).forEach(entry => layoutShifts.push({
         value: entry.value, recentInput: entry.hadRecentInput,
-        sources: entry.sources.map(source => ({ node: source.node?.className || source.node?.parentElement?.className || source.node?.nodeName,
+        sources: entry.sources.map(source => ({ node: source.node?.parentElement && source.node.nodeType === Node.TEXT_NODE
+          ? source.node.parentElement.className || source.node.parentElement.nodeName : source.node?.getAttribute?.('class') || source.node?.nodeName,
           before: source.previousRect.toJSON(), after: source.currentRect.toJSON() })),
       }));
       const observer = ${observeShifts} ? new PerformanceObserver(list => collect(list.getEntries())) : null;
@@ -143,6 +147,7 @@ describe.skipIf(!browserPath)('language layout stability (browser)', () => {
     { name: 'timeline', options: { view: 'timeline' }, ready: '.timeline-axis-panel', blocks: '.planning-view > .page-head, .timeline-axis-panel, .timeline-scroll, .timeline-nothing' },
     { name: 'vision', options: { view: 'vision' }, ready: '.excalidraw', blocks: '.vision-toolbar, .vision-body, .vision-canvas, .vision-links, .vision-panel' },
   ];
+  const chrome = 'html, .global-topbar, .global-tabs, .workspace-main, .global-search-help, .phone-server-status .server-status';
   it.each([375, 1440])('locale-shift is zero in Decks, Hand and Timeline at %s px', async width => {
     await size(width);
     expect(await evaluate(`PerformanceObserver.supportedEntryTypes.includes('layout-shift')`)).toBe(true);
@@ -157,7 +162,7 @@ describe.skipIf(!browserPath)('language layout stability (browser)', () => {
       if (width === 375 && (screen.name === 'cards' || screen.name === 'table')) {
         await evaluate(`document.querySelector('.deck-tools-toggle').click()`);
       }
-      const blocks = 'html, .global-topbar, .global-tabs, .workspace-main, ' + screen.blocks
+      const blocks = chrome + ', ' + screen.blocks
         + ', .deck-gallery-project, .deck-gallery-search, .catalog-browser-navigation, .catalog-browser-navigation button'
         + ', .deck-open-toolbar, .deck-toolbar-search, .deck-open-tools > button, .deck-neighbor-rail [data-deck-cover], .catalog-add-deck'
         + ', .planning-view > .page-head button, .hand-panel-header button, .hand-tabs button';
@@ -182,7 +187,7 @@ describe.skipIf(!browserPath)('language layout stability (browser)', () => {
   it.each([375, 1440])('locale-shift is zero in Vision at %s px', async width => {
     await size(width);
     expect(await evaluate(`PerformanceObserver.supportedEntryTypes.includes('layout-shift')`)).toBe(true);
-    const blocks = 'html, .global-topbar, .global-tabs, .workspace-main, .vision-toolbar, .vision-toolbar .page-head-main, .vision-toolbar .page-tools'
+    const blocks = chrome + ', .vision-toolbar, .vision-toolbar .page-head-main, .vision-toolbar .page-tools'
       + ', .vision-board-name, .vision-save-state, .vision-toolbar button, .vision-board-picker, .vision-viewport-tools, .vision-viewport-tools button'
       + ', .vision-body, .vision-canvas, .vision-links, .vision-linked-list, .vision-card-row, .vision-panel, .vision-panel .panel-count'
       + ', .vision-tools input, .vision-tools select, .vision-tools button';

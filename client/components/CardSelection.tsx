@@ -1,4 +1,4 @@
-import { defineText, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, englishPlural, locale, russianPlural, textNow, useLang, useText } from '../i18n.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, Copy, Layers, LoaderCircle, X } from 'lucide-react';
@@ -10,6 +10,7 @@ import type { BulkChange } from '../../src/bulk-contracts.ts';
 import { BulkActions } from './BulkActions.tsx';
 import { Button } from './ui/button.tsx';
 import { ALL_SHORTCUTS, BULK_SHORTCUTS, matchShortcut, resolveHoveredCardShortcut, shortcutTargetBlocked } from '../keyboard-shortcuts.ts';
+import { useSingleKeyShortcuts } from '../single-key-preference.ts';
 import { failureMessage } from '../failure-message.ts';
 import { copyText } from '../clipboard.ts';
 import { formatShortcut, shortcutAria, shortcutDisplay } from '../shortcut-format.ts';
@@ -19,7 +20,7 @@ const text = defineText({
   overLimit: "Limit: 1,000 cards per action. Select fewer cards.",
   copiedCount: (count: string) => `Links copied: ${count}`,
   copyFailed: "Could not copy links. Check clipboard access and try again.",
-  saveUnconfirmed: "Save not confirmed. Check the catalog message and current selection.",
+  saveUnconfirmed: "Save not confirmed. See the error message in Decks and check the current selection.",
   saveFailed: "Could not save changes. Your card selection was kept.",
   actions: "Selected card actions",
   clear: "Clear selection",
@@ -32,7 +33,7 @@ const text = defineText({
   compatibleDecks: "Decks compatible with all selected cards are shown.",
   noDeck: "No deck",
   copied: "Links copied",
-  moveCount: (count: number) => `Move ${new Intl.NumberFormat(locale("en")).format(count)} ${new Intl.PluralRules(locale("en")).select(count) === "one" ? "card" : "cards"} to Deck`,
+  moveCount: (count: number) => `Move ${new Intl.NumberFormat(locale("en")).format(count)} ${englishPlural(count, "card", "cards")} to Deck`,
   selected: "Selected",
   uiSelectAll: "Select all",
   uiMoveToDeck: "Move to Deck",
@@ -41,7 +42,7 @@ const text = defineText({
   overLimit: "Лимит — 1000 карточек за операцию. Уменьшите выделение.",
   copiedCount: (count: string) => `Скопировано ссылок: ${count}`,
   copyFailed: "Не удалось скопировать ссылки. Проверьте доступ к буферу обмена и повторите.",
-  saveUnconfirmed: "Сохранение не подтверждено. Проверьте сообщение каталога и актуальный выбор.",
+  saveUnconfirmed: "Сохранение не подтверждено. Прочитайте сообщение об ошибке в Decks и проверьте актуальный выбор.",
   saveFailed: "Не удалось сохранить изменения. Выбор карточек сохранён.",
   actions: "Действия с выбранными карточками",
   clear: "Снять выбор",
@@ -54,11 +55,7 @@ const text = defineText({
   compatibleDecks: "Показаны колоды, совместимые со всеми выбранными карточками.",
   noDeck: "Без колоды",
   copied: "Ссылки скопированы",
-  moveCount: (count: number) => {
-    const rule = new Intl.PluralRules(locale("ru")).select(count);
-    const noun = { one: 'карточку', few: 'карточки', many: 'карточек', zero: 'карточек', two: 'карточки', other: 'карточки' }[rule]!;
-    return `Переместить ${new Intl.NumberFormat(locale("ru")).format(count)} ${noun} в колоду`;
-  },
+  moveCount: (count: number) => `Переместить ${new Intl.NumberFormat(locale("ru")).format(count)} ${russianPlural(count, 'карточку', 'карточки', 'карточек')} в колоду`,
   selected: "Выбрано",
   uiSelectAll: "Выбрать все",
   uiMoveToDeck: "Переместить в колоду",
@@ -68,7 +65,6 @@ const text = defineText({
 
 const selectionShortcutIds = new Set(['close-stepwise', 'bulk-select-all', 'bulk-invert', 'hover-select', 'open-metrics', 'open-recent-activity']);
 const selectionShortcuts = ALL_SHORTCUTS.filter(shortcut => selectionShortcutIds.has(shortcut.id));
-const bulkMoveShortcut = BULK_SHORTCUTS.find(shortcut => shortcut.id === 'bulk-deck');
 
 interface SelectionState {
   scopeKey: string;
@@ -196,6 +192,7 @@ interface SelectionToolbarProps {
 
 export function SelectionToolbar({ selectedCards, source, catalog, totalShown, pending, writable, onClear, onSelectAll, onMove, onAddTrack, onAction }: SelectionToolbarProps) {
   const t = useText(text);
+  const bulkMoveShortcut = useSingleKeyShortcuts() ? BULK_SHORTCUTS.find(shortcut => shortcut.id === 'bulk-deck') : undefined;
   const lang = useLang();
   const amount = (value: number) => new Intl.NumberFormat(locale(lang)).format(value);
   const [openMenu, setOpenMenu] = useState<'move' | null>(null);
@@ -282,8 +279,8 @@ export function SelectionToolbar({ selectedCards, source, catalog, totalShown, p
         <BulkActions cards={selected} catalog={catalog} source={source} writable={canWrite} pending={busy || openMenu !== null}
           onAction={change => change.kind === 'track' && change.mode === 'add' ? Promise.resolve(onAddTrack(change.trackId)) : onAction(change)}
           onOpenDeck={canWrite ? () => { if (!mutationDisabled) setOpenMenu('move'); } : undefined}
-          overflowOrganization={<DropdownMenu.Item className="bulk-more-item" disabled={busy || selected.length >= totalShown} onSelect={onSelectAll}><Check size={16} /><span>{t.uiSelectAll}</span></DropdownMenu.Item>}
-          overflowExport={<DropdownMenu.Item className="bulk-more-item" disabled={busy} onSelect={() => void copyReferences()}><Copy size={16} /><span>{t.uiCopyRefs}</span></DropdownMenu.Item>} />
+          overflowSelection={<><DropdownMenu.Item className="bulk-more-item" disabled={busy || selected.length >= totalShown} onSelect={onSelectAll}><Check size={16} /><span>{t.uiSelectAll}</span></DropdownMenu.Item>
+            <DropdownMenu.Item className="bulk-more-item" disabled={busy} onSelect={() => void copyReferences()}><Copy size={16} /><span>{t.uiCopyRefs}</span></DropdownMenu.Item></>} />
         <Button type="button" variant="ghost" size="icon" className="card-selection-copy" disabled={busy} onClick={() => void copyReferences()} aria-label={copyState === 'copied' ? t.copied : t.uiCopyRefs} title={t.uiCopyRefs}>{copyState === 'copied' ? <Check size={17} /> : <Copy size={17} />}</Button>
       </div>
     </div>

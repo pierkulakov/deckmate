@@ -43,7 +43,8 @@ it.each(['en', 'ru'] as const)('%s: Hand uses the shared page and empty-state su
   expect(html).toContain('hand-panel-header page-head');
   expect(html).toContain('hand-panel glass-panel');
   expect(html).toContain('hand-tab-panel glass-panel');
-  expect(html).toContain('ui-empty-quiet');
+  // 2026-11-22: nested Hand sections use the compact one-line empty state.
+  expect(html).toContain('ui-empty-line');
   expect(html).toContain('role="tablist"');
   expect(html).toContain('hand-tab control-tab');
   expect(html).toContain('control-tabs');
@@ -54,6 +55,17 @@ it.each(['due', 'runs', 'milestone'])('falls back when the linked %s tab is unav
   const html = renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
   expect(html).toMatch(/id="hand-tab-bookmarks"[^>]*aria-selected="true"/u);
   expect(html).not.toContain(`id="hand-tab-${tab}"`);
+});
+
+it('without a linked tab, opens the first planning tab that holds cards, else Bookmarks', () => {
+  setLang('en');
+  const render = () => renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
+  expect(render()).toMatch(/id="hand-tab-bookmarks"[^>]*aria-selected="true"/u);
+  catalog = { ...defaultCatalog, cards: [card({ id: 'due', dueDate: localIsoDate() })] };
+  expect(render()).toMatch(/id="hand-tab-due"[^>]*aria-selected="true"/u);
+  catalog = { ...defaultCatalog, pinnedMilestoneId: 'milestone', milestones: [{ id: 'milestone', title: 'Milestone', date: '2099-12-31', color: '#abcdef' }],
+    cards: [card({ id: 'planned', milestone: 'milestone' })] };
+  expect(render()).toMatch(/id="hand-tab-milestone"[^>]*aria-selected="true"/u);
 });
 
 it('no members, writable: the team scene with the empty-art pixel scene and the Members action', () => {
@@ -78,7 +90,7 @@ it('no members, read-only: no action, and the message only states that Hands wil
 it.each(['en', 'ru'] as const)('%s: an empty read-only Hand does not offer a write action', lang => {
   setLang(lang);
   const html = renderToStaticMarkup(<Hand snapshot={{ ...snapshot, writable: false }} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
-  expect(html).toContain(lang === 'en' ? 'No cards in this Hand yet.' : 'В этой Hand пока нет карточек.');
+  expect(html).toContain(lang === 'en' ? 'No cards in this Hand yet.' : 'В этом Hand пока нет карточек.');
   expect(html).not.toContain('Choose cards in Decks');
   expect(html).not.toContain('Выбрать карточки в Decks');
 });
@@ -88,8 +100,8 @@ it('a Run without the member’s cards shows the quiet empty state', () => {
   // 2026-11-10: the section is rendered directly because the Hand tab starts on Bookmarks and a static render cannot switch tabs.
   const run: RunRecord = { id: 'run-1', number: 1, start: '2020-01-01', end: '2099-12-31', goal: '' };
   const html = renderToStaticMarkup(<HandRunsSection title="Your Runs" owned={[]} withoutCards={[run]} decksById={new Map()} onOpenTimeline={() => undefined} onOpenCard={() => undefined} />);
-  expect(html).toContain('You have no cards in this Run.');
-  expect(html).toContain('ui-empty-quiet');
+  expect(html).toContain('No cards assigned to this member in this Run.');
+  expect(html).toContain('ui-empty-line');
 });
 
 function card(overrides: Partial<CatalogCard>): CatalogCard {
@@ -179,15 +191,22 @@ it('the Done pile is an expandable control and reports only this week’s dated 
 });
 
 it('the Done pile tooltip reports the previous week rather than the next week', () => {
-  setLang('en');
-  catalog = { ...defaultCatalog, cards: [
-    card({ id: 'previous', state: 'done', doneAt: isoWeekStart(1), effort: 5 }),
-    card({ id: 'future', state: 'done', doneAt: isoWeekStart(-1), effort: 12 }),
-  ] };
-  const html = renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
-  expect(html).toContain('Last week: 1 · 5');
-  expect(html).toContain('Last week: 1 · Effort 5');
-  expect(html).not.toContain('Last week: 1 · 12');
+  // 2026-11-28: the fixtures and the pile both derive their weeks from the running clock; pin it so the run day cannot shift them.
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-11-28T12:00:00'));
+    setLang('en');
+    catalog = { ...defaultCatalog, cards: [
+      card({ id: 'previous', state: 'done', doneAt: isoWeekStart(1), effort: 5 }),
+      card({ id: 'future', state: 'done', doneAt: isoWeekStart(-1), effort: 12 }),
+    ] };
+    const html = renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
+    expect(html).toContain('Last week: 1 · 5');
+    expect(html).toContain('Last week: 1 · Effort 5');
+    expect(html).not.toContain('Last week: 1 · 12');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('Run workload counts active Task effort, unknown estimates and remaining workdays', () => {
@@ -213,7 +232,7 @@ it.each(['en', 'ru'] as const)('%s: another member’s Hand is named, the acting
   const foreign = renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
   expect(foreign).toContain('Hand: Bolt');
   expect(foreign).not.toContain(lang === 'en' ? 'Your Hand' : 'Ваш Hand');
-  expect(foreign).toContain(lang === 'en' ? 'aria-label="Due cards, 1 card"' : 'aria-label="Карточки по срокам, 1 карточка"');
+  expect(foreign).toContain(lang === 'en' ? 'aria-label="Due cards: Bolt, 1 card"' : 'aria-label="Карточки по срокам: Bolt, 1 карточка"');
   expect(foreign).toContain(lang === 'en' ? 'aria-label="Runs, 0 cards"' : 'aria-label="Run, 0 карточек"');
   expect(foreign).not.toContain(lang === 'en' ? 'Your due cards' : 'Ваши карточки по срокам');
   expect(foreign).not.toContain(lang === 'en' ? 'Your Runs' : 'Ваши Run');
@@ -222,6 +241,19 @@ it.each(['en', 'ru'] as const)('%s: another member’s Hand is named, the acting
   expect(own).toContain(lang === 'en' ? 'Your Hand' : 'Ваш Hand');
   expect(own).toContain(lang === 'en' ? 'Your due cards' : 'Ваши карточки по срокам');
   expect(own).toContain(lang === 'en' ? 'Your Runs' : 'Ваши Run');
+});
+
+it.each(['en', 'ru'] as const)('%s: personal planning scopes its picker and names both membership actions', lang => {
+  setLang(lang);
+  const run: RunRecord = { id: 'run', number: 1, start: '2020-01-01', end: '2099-12-31', goal: '' };
+  catalog = { ...defaultCatalog, runs: [run], cards: [card({ title: 'First', run: run.id, handMemberIds: ['maya'] }), card({ id: 'next', title: 'Next', run: run.id })] };
+  vi.stubGlobal('location', new URL('http://localhost/?hands=all&handTab=runs'));
+  const html = renderToStaticMarkup(<Hand snapshot={snapshot} refreshKey={0} onOpenCard={() => undefined} onOpenMembers={() => undefined} />);
+  const panel = html.slice(html.indexOf('role="tabpanel"'));
+  expect(html.slice(0, html.indexOf('role="tabpanel"'))).not.toContain('hand-member-picker');
+  expect(panel).toContain(lang === 'en' ? 'Planning for' : 'Планирование для участника');
+  expect(panel).toContain(lang === 'en' ? 'aria-label="Remove from Hand: First"' : 'aria-label="Убрать из Hand: First"');
+  expect(panel).toContain(lang === 'en' ? 'aria-label="Add to Hand: Next"' : 'aria-label="В Hand: Next"');
 });
 
 it.each(['en', 'ru'] as const)('%s: Hero totals include all active Task children in queue, due, Run and Milestone rows', lang => {

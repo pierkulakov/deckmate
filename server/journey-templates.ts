@@ -10,6 +10,7 @@ import type {
   CatalogEdit, CatalogJourneyStep, CatalogJourneyTemplate, CatalogJourneyTemplateRole,
   CatalogJourneyTemplateStep, CatalogJourneyZone, CatalogView, JourneyTemplateSource,
 } from '../src/catalog-contracts.ts';
+import { localIsoDate } from '../src/catalog-hand.ts';
 import type { FormatLanguage } from '../src/format-vocabulary.ts';
 import { parseTemplateLocales } from '../src/template-locales.ts';
 import { templateText } from '../src/template-text.ts';
@@ -192,7 +193,7 @@ async function readTemplate(id: string, root: string, directory: string, source:
     const stepId = stepReferencePattern.exec(reference)![1];
     const file = await readTemplateFile(root, path.posix.join(directory, reference));
     if (file.metadata.id !== stepId) throw new Error(serverText(messages).stepIdMismatch(reference));
-    if (!validText(file.metadata.title, 300) || typeof file.markdown !== 'string' || file.markdown.length > 200000) {
+    if (!validText(file.metadata.title, 300) || file.markdown.length > 200000) {
       throw new Error(serverText(messages).invalidTemplateStep(reference));
     }
     if (!validText(file.metadata.roleId, 60) || !roles.some(role => role.id === file.metadata.roleId)) {
@@ -296,7 +297,8 @@ export async function saveJourneyTemplate(root: string, catalog: CatalogView, ed
     }
     const index: Record<string, unknown> = { deckmate: 'journey-template', schema: 1, id: templateId, title,
       description: edit.description.trim(), category: edit.category.trim(), tags, author: formatText[catalog.formatLanguage].templateAuthor,
-      updated: new Date().toISOString().slice(0, 10),
+      // 2026-11-16: the update date is the local calendar day, like lesson and doneAt dates written to project files.
+      updated: localIsoDate(),
       roles, steps: current.journey.steps.map(step => `steps/${step.id}.md`) };
     if (zones.length > 0) index.zones = zones;
     const body = `# ${title}\n\n${edit.description.trim()}\n\n`

@@ -150,10 +150,12 @@ async function launchBrowser(options: HeadlessBrowserOptions, viewport?: Viewpor
   const windowArgs = viewport ? [`--window-size=${viewport.width},${viewport.height}`] : [];
   // 2026-11-12: desktop pointer/motion defaults must be independent of the host; touch and reduced-motion tests override them.
   const desktopArgs = ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', '--force-prefers-no-reduced-motion'];
+  // 2026-11-14: Edge's compatibility relaunch replaces the tracked PID and leaves the real browser orphaned.
+  const edgeArgs = path.basename(browserPath).toLowerCase() === 'msedge.exe' ? ['--edge-skip-compat-layer-relaunch'] : [];
   let child: ChildProcess;
   try {
     child = spawn(browserPath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-      ...windowArgs, ...desktopArgs, ...(options.extraArgs ?? []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
+      ...windowArgs, ...desktopArgs, ...edgeArgs, ...(options.extraArgs ?? []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
     // 2026-11-13: Chromium's scoped_dir/msedge scratch files must share the profile's cleanup lifetime.
     { stdio: 'ignore', detached: process.platform !== 'win32', windowsHide: true,
       env: { ...process.env, TEMP: profile, TMP: profile, TMPDIR: profile } });

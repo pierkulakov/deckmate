@@ -2,7 +2,7 @@ import { defineConfig, type ProxyOptions } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { rewriteProxyOrigin } from './tools/dev-proxy.ts';
 import { thirdPartyNoticesPlugin } from './tools/third-party-notices.ts';
-import { earlyThemePlugin } from './tools/classic-scripts.ts';
+import { asyncEntryPlugin, earlyThemePlugin, openingBootPlugin } from './tools/classic-scripts.ts';
 import packageInfo from './package.json' with { type: 'json' };
 import { radixLayerAlias } from './tools/radix-resolve.ts';
 
@@ -27,7 +27,7 @@ export default defineConfig({
   root: 'client',
   resolve: { alias: radixLayerAlias },
   define: { __DECKMATE_VERSION__: JSON.stringify(packageInfo.version) },
-  plugins: [tailwindcss(), thirdPartyNoticesPlugin(), earlyThemePlugin()],
+  plugins: [tailwindcss(), thirdPartyNoticesPlugin(), earlyThemePlugin(), openingBootPlugin(), asyncEntryPlugin()],
   build: {
     outDir: '../dist/client', emptyOutDir: true,
     // 2026-11-05: packaged init copies these covers into the demo; data URLs cannot serve as source files.

@@ -28,7 +28,7 @@
   <a href="https://github.com/pierkulakov/deckmate/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-9258e5?style=flat&amp;labelColor=27242f" alt="License: AGPL-3.0-only" /></a>
 </p>
 
-<p align="center"><sub>0.8.2 · Early release · macOS planned · Project file format (schema 1) may change before 1.0.</sub></p>
+<p align="center"><sub>1.0.0 · Windows · macOS planned · Project file format: schema 1.</sub></p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> · <a href="#use-it-with-your-project">Your project</a> · <a href="#how-it-works">Concepts</a> · <a href="#decks-inbox-and-sub-cards">Decks and Inbox</a> · <a href="#working-with-ai-agents">Agents</a> · <a href="#faq">FAQ</a>
@@ -80,7 +80,7 @@ Set up Deckmate (https://github.com/pierkulakov/deckmate) in this folder.
 Do not commit, delete or move any file without asking me.
 ```
 
-The board opens at `http://127.0.0.1:4317/`. The sample is a small fictional game studio: five decks, two Heroes with Sub Cards, people and agents, a Journey, a Run and a Vision board. The browser interface defaults to English; switch to Russian in the app menu. Stop the server with `Ctrl+C`.
+The board opens at `http://127.0.0.1:4317/`. The sample is a small fictional game studio: five decks, two Heroes with Sub Cards, people and agents, a Journey, a Run and a Vision board. The browser interface defaults to English; switch to Russian in the main menu (the Deckmate mark). Stop the server with `Ctrl+C`.
 
 ## Start screen
 
@@ -88,7 +88,7 @@ The board opens at `http://127.0.0.1:4317/`. The sample is a small fictional gam
 
 Without a project, choose **Open folder…** to select a folder, or **Create project…** to put the sample in an empty or new folder. Recent projects show their last-opened time and can be removed from the list; language (EN/RU) and theme controls are also available. Desktop initially follows the system locale for English or Russian.
 
-Pin up to 30 projects to **Workspace** from the start screen or the board's project menu. Reorder or remove them without deleting their folders; switch with a click or `Ctrl+1`–`Ctrl+9` for the first nine. Projects are not pinned merely by opening them.
+Pin up to 30 projects to **Workspace** from the start screen or the board's main menu (the Deckmate mark). Reorder or remove them without deleting their folders; switch with a click or `Ctrl+1`–`Ctrl+9` for the first nine. Projects are not pinned merely by opening them.
 
 The last local project opens on the next launch if its folder is available; network folders are not reopened automatically. Use **File → Switch project…** (`Ctrl+Shift+P`) to return to the start screen, or `Ctrl+O` to open another folder. Desktop runs the local server on `127.0.0.1`, on port 4317 — the same address the CLI uses, so an agent or script finds the open project's board at `http://127.0.0.1:4317/`. If that port is busy, Desktop reuses its last port or chooses a free one. Project data remains in the project folder.
 
@@ -234,7 +234,7 @@ Make the path readable without revealing the whole forest.
 
 States are `not-started`, `discussing`, `in-iteration`, `started`, `review` and `done`; `wont-do` marks work decided against. Decks, members and tracks live in `tasks/deckmate.md`; Runs and Milestones in `tasks/deckmate-runs.md` and `tasks/deckmate-milestones.md`; Journeys in `tasks/journeys/`; Vision boards in `boards/`. The file format also has Russian words (`план`, `в работе`, `принято`…): a project writes in the language recorded in its manifest, and Deckmate reads both.
 
-Add people and agents in the logo menu → **Members…**; `<member>` below is a name or ID from there. The `project` command gives an agent compact JSON or Markdown without a running server, so it reads only what the task needs (add `--json` to `brief` for JSON):
+Add people and agents in the main menu (the Deckmate mark) → **Members…**; `<member>` below is a name or ID from there. The `project` command gives an agent compact JSON or Markdown without a running server, so it reads only what the task needs (add `--json` to `brief` for JSON):
 
 ```sh
 npx deckmate project next <member>        # the next executable Task in a member's Hand
@@ -260,7 +260,7 @@ Installation also adds or updates the board rules in the project's `AGENTS.md` b
 
 **Do I need Python?** Only projects with their own `Tools/board.py` need Python.
 
-**Can a team use it?** Yes, through git: everyone runs Deckmate on their own checkout, and edits merge like any other file. Conflicting saves are rejected rather than overwritten.
+**Can a team use it?** Yes, through git: everyone runs Deckmate on their own checkout, and edits merge like any other file. Conflicting saves are rejected rather than overwritten. See [Team through git](skills/deckmate/references/git.md) for file-by-file merge rules, worktrees, card-linked branches, issue import and the CI board check.
 
 **What about Docker?** Clone the repository and build the image in its folder with `docker build -t deckmate .`. Then view a project from its folder: `docker run --rm -p 127.0.0.1:4318:4318 -e DECKMATE_READ_ONLY=1 -v "$PWD:/data:ro" deckmate`. Or run the published image directly: `docker run --rm -p 127.0.0.1:4318:4318 -e DECKMATE_READ_ONLY=1 -v "$PWD:/data:ro" ghcr.io/pierkulakov/deckmate:latest` (releases publish `:<version>` and `:latest`). In PowerShell write `${PWD}` instead of `$PWD`. Keep the host port equal to the container port (or `DECKMATE_PORT`): the server accepts only `Host` values `127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>`, so a different mapping returns 403 for every request. Open `http://127.0.0.1:4318/`. The image is Node 26 on bookworm-slim without Python or Git, so projects using the legacy `Tools/board.py` renderer cannot be opened for editing in the container and Git-backed card history is unavailable there; native Deckmate projects and the documented read-only example work.
 

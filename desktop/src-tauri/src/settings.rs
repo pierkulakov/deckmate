@@ -12,7 +12,7 @@ use std::{
 };
 
 const MAX_RECENT: usize = 10;
-const MAX_WORKSPACE: usize = 30;
+pub const MAX_WORKSPACE: usize = 30;
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -360,6 +360,10 @@ impl Settings {
         let temporary = directory.join("desktop.json.tmp");
         let result = (|| {
             let text = serde_json::to_string_pretty(self)? + "\n";
+            // 2026-11-16: pretty-printing unknown fields can grow a readable file beyond the load limit.
+            if text.len() as u64 > MAX_SETTINGS_BYTES {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
             fs::write(&temporary, text)?;
             fs::rename(&temporary, directory.join("desktop.json"))
         })();
@@ -829,6 +833,21 @@ mod tests {
         assert_eq!(fs::read_to_string(copies[0].path()).unwrap(), "{broken");
         drop(log);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn expanded_settings_cannot_replace_a_file_with_an_unreadable_size() {
+        let sandbox = crate::app::tests::Sandbox::new();
+        let path = sandbox.0.join("desktop.json");
+        let original = json!({"future": vec![0; MAX_SETTINGS_BYTES as usize / 4]}).to_string();
+        fs::write(&path, &original).unwrap();
+        let settings = Settings::load(&sandbox.0, "en", &Log::open(&sandbox.0));
+        assert_eq!(
+            settings.save(&sandbox.0).unwrap_err().kind(),
+            io::ErrorKind::FileTooLarge
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(!sandbox.0.join("desktop.json.tmp").exists());
     }
 
     #[test]

@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as filesystem from 'node:fs/promises';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyAttachmentEdit, attachmentKey, decodeAttachment, maximumAttachmentBytes, readCardAttachments } from '../server/attachments.ts';
 import { assertCatalogCoverFile, decodeCatalogCover, storeCatalogCover } from '../server/catalog-covers.ts';
 import { createManagedBytes, readManagedMarkdown } from '../server/native-cards.ts';
-import { checkDirectories, checkGuardedFile, guardedDirectory, removeGuardedFile, renameChecked, type DirectoryGuard } from '../server/guarded-files.ts';
+import { checkDirectories, checkGuardedFile, guardedDirectory, removeGuardedFile, renameChecked, withinRoot, type DirectoryGuard } from '../server/guarded-files.ts';
+import { containedFile, resolvedContainedFile } from '../server/config.ts';
+import { resolveDataPath } from '../server/data-paths.ts';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof filesystem>();
@@ -116,16 +118,16 @@ async function failWrite(failClose: boolean) {
   return close;
 }
 
-// 2026-11-10: these deliberately different failure policies must not change during extraction.
+// 2026-11-16: temporary Markdown cleanup must survive secondary close failures; asset policies stay separate.
 it.each(['attachment', 'cover', 'native'] as const)('pins %s secondary close failure and cleanup', async writer => {
   const root = await fixture();
   const close = await failWrite(true);
-  const expected = writer === 'attachment' ? writeFailure : closeFailure;
+  const expected = writer === 'cover' ? closeFailure : writeFailure;
   await expect(write(root, writer)).rejects.toBe(expected);
   expect(close).toHaveBeenCalledTimes(writer === 'attachment' ? 1 : 2);
   const files = await readdir(directory(root, writer));
-  expect(files).toHaveLength(writer === 'attachment' ? 0 : 1);
-  expect(filesystem.unlink).toHaveBeenCalledTimes(writer === 'attachment' ? 1 : 0);
+  expect(files).toHaveLength(writer === 'cover' ? 1 : 0);
+  expect(filesystem.unlink).toHaveBeenCalledTimes(writer === 'cover' ? 0 : 1);
 });
 
 it.each(['attachment', 'cover', 'native'] as const)('pins %s cleanup failure aggregation', async writer => {
@@ -137,6 +139,17 @@ it.each(['attachment', 'cover', 'native'] as const)('pins %s cleanup failure agg
   expect(failure.errors).toEqual([writeFailure, cleanupFailure]);
   expect(close).toHaveBeenCalledTimes(writer === 'native' ? 2 : 1);
   expect(await readdir(directory(root, writer))).toHaveLength(1);
+});
+
+it('keeps the native write and cleanup errors even when both close attempts fail', async () => {
+  const root = await fixture();
+  const close = await failWrite(true);
+  vi.mocked(filesystem.unlink).mockRejectedValue(cleanupFailure);
+  const failure = await write(root, 'native').catch(error => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.errors).toEqual([writeFailure, cleanupFailure]);
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(filesystem.unlink).toHaveBeenCalledOnce();
 });
 
 it.each(['attachment', 'cover', 'native'] as const)('removes only its new %s file after a write failure', async writer => {
@@ -164,8 +177,53 @@ it.each(['attachment', 'cover', 'native'] as const)('pins %s failure on the firs
   await expect(write(root, writer)).rejects.toBe(closeFailure);
   expect(close).toHaveBeenCalledTimes(writer === 'native' ? 1 : 2);
   const files = await readdir(directory(root, writer));
-  expect(files).toHaveLength(writer === 'native' ? 1 : 0);
-  if (writer === 'native') expect(await readFile(path.join(directory(root, writer), files[0]))).toEqual(png);
+  expect(files).toHaveLength(0);
+});
+
+it.each(['attachment', 'cover', 'native'] as const)('flushes every new %s file to disk before closing or publishing it', async writer => {
+  const root = await fixture();
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  const events: string[] = [];
+  vi.mocked(filesystem.open).mockImplementation(async (filename, flags, mode) => {
+    const handle = await actual.open(filename, flags, mode);
+    if (flags !== 'wx') return handle;
+    const name = path.basename(String(filename));
+    for (const method of ['writeFile', 'sync', 'close'] as const) {
+      const original = (handle[method] as (...args: unknown[]) => Promise<void>).bind(handle);
+      handle[method] = (async (...args: unknown[]) => { events.push(`${method} ${name}`); return original(...args); }) as never;
+    }
+    return handle;
+  });
+  vi.mocked(filesystem.rename).mockImplementation(async (from, to) => {
+    events.push(`rename ${path.basename(String(from))}`);
+    return actual.rename(from, to);
+  });
+  await write(root, writer);
+  const written = events.filter(event => event.startsWith('writeFile ')).map(event => event.slice('writeFile '.length));
+  expect(written.length).toBeGreaterThan(0);
+  for (const name of written) {
+    const own = events.filter(event => event.endsWith(' ' + name));
+    expect(own.slice(0, 3)).toEqual([`writeFile ${name}`, `sync ${name}`, `close ${name}`]);
+    expect(own.filter(event => event.startsWith('rename ')).every(event => own.indexOf(event) > own.indexOf(`sync ${name}`))).toBe(true);
+  }
+  // The attachment registry replaces its previous copy by rename.
+  if (writer === 'attachment') expect(events.some(event => event.startsWith('rename '))).toBe(true);
+});
+
+it('aggregates a native final-close failure with cleanup failure after a successful write', async () => {
+  const root = await fixture();
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  vi.mocked(filesystem.open).mockImplementation(async (...args) => {
+    const handle = await actual.open(...args);
+    const close = handle.close.bind(handle);
+    handle.close = async () => { await close(); throw closeFailure; };
+    return handle;
+  });
+  vi.mocked(filesystem.unlink).mockRejectedValue(cleanupFailure);
+  const failure = await write(root, 'native').catch(error => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.errors).toEqual([closeFailure, cleanupFailure]);
+  expect(await readdir(directory(root, 'native'))).toHaveLength(1);
 });
 
 const assetCases = [
@@ -383,4 +441,82 @@ it('retains native read guards, rechecks them and rebuilds them after ancestor r
   await writeFile(filename, second);
   expect((await readManagedMarkdown(root, 'tasks/deckmate.md'))!.bytes).toEqual(second);
   expect(await readFile(path.join(root, 'kept-tasks/deckmate.md'))).toEqual(first);
+});
+
+it('states containment by name without reading the disk', () => {
+  const root = path.resolve(tmpdir(), 'deckmate-guarded-names', 'project');
+  expect(withinRoot(root, root)).toBe(root);
+  expect(withinRoot(root, path.join(root, 'tasks', 'deckmate.md'))).toBe(path.join(root, 'tasks', 'deckmate.md'));
+  expect(withinRoot(root, path.join(root, '..project', 'a.md'))).toBe(path.join(root, '..project', 'a.md'));
+  expect(withinRoot(root, path.join(root, 'tasks', '..', '..'))).toBeNull();
+  expect(withinRoot(root, path.join(root, '..', 'project-other', 'a.md'))).toBeNull();
+  expect(withinRoot(root, path.parse(root).root)).toBeNull();
+});
+
+it('refuses a directory part that climbs out before visiting or creating anything outside', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(path.join(root, 'a'), { recursive: true });
+  const options = { create: true, missing: 'null' as const, rootReference: 'absolute' as const, messages: guardMessages };
+  expect((await guardedDirectory(root, '.', options))!.directory).toBe(root);
+  expect((await guardedDirectory(root, '', options))!.directory).toBe(root);
+  vi.mocked(filesystem.lstat).mockClear();
+  vi.mocked(filesystem.mkdir).mockClear();
+  // A separator inside one part climbs on Windows; elsewhere the same text splits into '..' parts.
+  for (const relative of ['../outside', ['a', '..', '..', 'outside'].join(path.sep)]) {
+    await expect(guardedDirectory(root, relative, options)).rejects.toThrow('directory link');
+  }
+  const visited = vi.mocked(filesystem.lstat).mock.calls.map(([name]) => String(name));
+  expect(visited.filter(name => withinRoot(root, name) === null)).toEqual([]);
+  expect(vi.mocked(filesystem.mkdir)).not.toHaveBeenCalled();
+  expect(await readdir(parent)).toEqual(['project']);
+});
+
+it('refuses a guarded file outside the root by name with the caller error', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  const outside = path.join(parent, 'outside.txt');
+  await writeFile(outside, 'Outside');
+  const checked = (await guardedDirectory(root, '.', { create: false, missing: 'null', rootReference: 'absolute', messages: guardMessages }))!;
+  vi.mocked(filesystem.lstat).mockClear();
+  await expect(checkGuardedFile(checked, outside, { invalidFile: () => 'invalid file' })).rejects.toThrow('invalid file');
+  expect(vi.mocked(filesystem.lstat)).not.toHaveBeenCalledWith(outside, expect.anything());
+});
+
+it('answers OUTSIDE_PROJECT for a climbing name whether or not the file outside exists', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  await writeFile(path.join(parent, 'present.md'), 'Outside');
+  await expect(containedFile(root, '../missing.md')).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+  await expect(containedFile(root, '../present.md')).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+});
+
+it('accepts a file named absolutely through a link to the project by where it resolves', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  await writeFile(path.join(root, 'report.md'), 'Report');
+  await writeFile(path.join(parent, 'outside.md'), 'Outside');
+  const link = path.join(parent, 'link');
+  await symlink(root, link, 'junction');
+  const canonical = await realpath(path.join(root, 'report.md'));
+  expect(await resolvedContainedFile(link, path.join(link, 'report.md'))).toBe(canonical);
+  expect(await resolvedContainedFile(link, 'report.md')).toBe(canonical);
+  expect(await containedFile(link, 'report.md')).toBe(canonical);
+  await expect(resolvedContainedFile(link, path.join(parent, 'outside.md'))).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+});
+
+it('selects a data path without looking outside its root', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  const outside = path.join(parent, 'outside.md');
+  await writeFile(outside, 'Outside');
+  vi.mocked(filesystem.lstat).mockClear();
+  const relative = 'tasks/freetion-activity/../../../outside.md';
+  expect(await resolveDataPath(root, relative)).toBe('tasks/deckmate-activity/../../../outside.md');
+  const visited = vi.mocked(filesystem.lstat).mock.calls.map(([name]) => String(name));
+  expect(visited.filter(name => withinRoot(root, name) === null)).toEqual([]);
 });

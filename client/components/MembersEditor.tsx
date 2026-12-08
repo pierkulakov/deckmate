@@ -2,8 +2,9 @@
 // The configure-members action replaces the whole list in the catalog YAML with one request.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { LoaderCircle, Trash2, UserPlus, X } from 'lucide-react';
+import { LoaderCircle, Trash2, UserPlus } from 'lucide-react';
 import type { CatalogMember, CatalogView } from '../../src/catalog-contracts.ts';
+import { memberIdPattern } from '../../src/members.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { useCatalog } from '../useCatalog.ts';
 import { catalogStore, withCatalogFormHash } from '../catalog-store.ts';
@@ -11,18 +12,20 @@ import { EmptyState } from './EmptyState.tsx';
 import { ErrorState } from './ErrorState.tsx';
 import { LoadingState } from './LoadingState.tsx';
 import { CardOwnerAvatar } from './CardQuickSettings.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
 import { moveFocus } from '../focus.ts';
 import '../surface.css';
 import '../members-editor.css';
-import { defineText, locale, textNow, useLang, useText } from '../i18n.ts';
+import { defineText, formatNumber, textNow, useLang, useText } from '../i18n.ts';
 import { emitSignal } from '../onboarding/signals.ts';
 import { prepareEntrance } from '../prepared-motion.ts';
 import { useSelectEscapeGuard } from '../select-escape.ts';
 
 const text = defineText({
   registryLimit: 'The registry is limited to one hundred members.',
-  invalidId: (id: string) => `ID “${id || 'empty'}” must use Latin letters, digits and hyphens, up to 80 characters, starting with a letter or digit.`,
+  invalidId: (id: string) => `ID “${id || 'empty'}” must use lowercase Latin letters, digits and hyphens, up to 80 characters, starting with a letter or digit.`,
+  idHelp: 'Lowercase Latin letters, digits and hyphens; start with a letter or digit, up to 80 characters (e.g. robot).', requiredName: 'Required', missingNewName: 'Enter a name for the new member.',
   duplicateId: (id: string) => `ID “${id}” is duplicated.`, missingName: (id: string) => `Member ${id} has no name.`,
   longName: (label: string) => `Name “${label}” exceeds 80 characters.`, aliasesLimit: (label: string) => `${label} has more than thirty aliases.`,
   longAlias: (alias: string) => `Alias “${alias}” exceeds 80 characters.`, duplicateName: (value: string) => `Name “${value}” matches two members — keep it for one.`,
@@ -42,7 +45,8 @@ const text = defineText({
   cancel: 'Cancel', closeDraft: 'Close', discard: 'Discard changes', save: 'Save',
 }, {
   registryLimit: 'Реестр ограничен ста участниками.',
-  invalidId: (id: string) => `ID «${id || 'пусто'}» — латиница, цифры и дефис, до 80 знаков, с буквы или цифры.`,
+  invalidId: (id: string) => `ID «${id || 'пусто'}» — строчные латинские буквы, цифры и дефис, до 80 знаков, с буквы или цифры.`,
+  idHelp: 'Строчные латинские буквы, цифры и дефис; начните с буквы или цифры, до 80 знаков (например, robot).', requiredName: 'Обязательно', missingNewName: 'Введите имя нового участника.',
   duplicateId: (id: string) => `ID «${id}» повторяется.`, missingName: (id: string) => `У участника ${id} нет имени.`,
   longName: (label: string) => `Имя «${label}» длиннее 80 знаков.`, aliasesLimit: (label: string) => `У ${label} больше тридцати псевдонимов.`,
   longAlias: (alias: string) => `Псевдоним «${alias}» длиннее 80 знаков.`, duplicateName: (value: string) => `Имя «${value}» подходит двум участникам — оставьте одно.`,
@@ -62,7 +66,6 @@ const text = defineText({
   cancel: 'Отмена', closeDraft: 'Закрыть', discard: 'Отменить изменения', save: 'Сохранить',
 });
 
-const idPattern = /^[a-z0-9][a-z0-9-]{0,79}$/u;
 // Technical IDs use Latin letters; transliterate Russian names to keep IDs readable.
 const translit: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i',
   й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts',
@@ -114,11 +117,11 @@ function validate(draft: readonly MemberDraft[]): MemberIssue[] {
   const names = new Map<string, string>();
   for (const row of draft) {
     const add = (field: MemberField, message: string) => errors.push({ key: row.key, field, message });
-    if (!idPattern.test(row.id)) add('id', t.invalidId(row.id));
+    if (!memberIdPattern.test(row.id)) add('id', t.invalidId(row.id));
     if (ids.has(row.id)) add('id', t.duplicateId(row.id));
     ids.add(row.id);
     const label = row.label.trim();
-    if (!label) add('name', t.missingName(row.id));
+    if (!label) add('name', row.isNew ? t.missingNewName : t.missingName(row.id));
     if (label.length > 80) add('name', t.longName(label));
     const aliases = parseAliases(row.aliases);
     if (aliases.length > 30) add('aliases', t.aliasesLimit(label || row.id));
@@ -164,10 +167,12 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
   const [conflicted, setConflicted] = useState(false);
   const [outcome, setOutcome] = useState<{ error: string | null; warning: string | null } | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [touchedNames, setTouchedNames] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(false);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const addedMember = useRef<string | null>(null);
+  const removedFocus = useRef<string | null>(null);
   const canWrite = snapshot.source === 'sandbox' && snapshot.writable;
   const busy = catalog.pending || saving || reading;
   const changed = dirty && baseline !== null && catalog.catalog !== null
@@ -203,12 +208,19 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
     const field = document.getElementById(`${idPrefix}-${addedMember.current}-name`);
     if (field) { addedMember.current = null; moveFocus(field); }
   }, [draft, idPrefix]);
+  useLayoutEffect(() => {
+    if (!removedFocus.current) return;
+    const target = removedFocus.current;
+    removedFocus.current = null;
+    moveFocus(target === 'add' ? body.current?.querySelector('.members-editor-add') : document.getElementById(target));
+  }, [draft]);
   // 2026-11-05: the editor stays mounted (App.tsx); the open prop turning true is the person opening the registry.
   useEffect(() => { if (open) emitSignal({ type: 'panel-opened', panel: 'members' }); }, [open]);
 
   const errors = validate(draft);
+  const visibleErrors = errors.filter(issue => !(issue.field === 'name' && draft.some(row => row.key === issue.key && row.isNew && !row.label.trim() && !touchedNames.has(row.key))));
   const errorsByField = new Map<string, MemberIssue[]>();
-  if (dirty) for (const issue of errors) {
+  if (dirty) for (const issue of visibleErrors) {
     if (!issue.key || !issue.field) continue;
     const key = `${issue.key}:${issue.field}`;
     errorsByField.set(key, [...(errorsByField.get(key) ?? []), issue]);
@@ -243,6 +255,9 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
   }
 
   function removeRow(key: string) {
+    const index = draft.findIndex(row => row.key === key);
+    const next = draft[index + 1] ?? draft[index - 1];
+    removedFocus.current = next ? `${idPrefix}-${next.key}-remove` : 'add';
     setDraft(rows => rows.filter(row => row.key !== key));
     setDirty(true);
   }
@@ -260,6 +275,7 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
       // 2026-11-10: capture this operation's outcome before a later refresh or another consumer changes the store.
       const result = store.getSnapshot();
       setOutcome({ error: result.error, warning: result.warning });
+      if (result.error || result.warning) body.current?.scrollTo({ top: 0 });
       if (saved && !result.warning && !result.error) { setDirty(false); onOpenChange(false); }
     } finally { inFlight.current = false; setSaving(false); }
   }
@@ -299,13 +315,9 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
     <Dialog.Overlay ref={prepareEntrance} className="dialog-overlay" />
     {/* 2026-11-10: the frame, head, body and foot come from the shared dialog grammar in surface.css. */}
     <Dialog.Content ref={prepareEntrance} className="members-editor dialog-panel" aria-busy={busy} onCloseAutoFocus={onCloseAutoFocus}>
-      <header className="members-editor-header dialog-head">
-        <div className="members-editor-heading">
-          <Dialog.Title className="dialog-title">{t.heading}</Dialog.Title>
-          <Dialog.Description className="members-editor-description">{t.description}</Dialog.Description>
-        </div>
-        <Dialog.Close asChild><Button variant="ghost" size="icon" className="members-editor-close" disabled={busy} aria-label={t.close}><X size={17} /></Button></Dialog.Close>
-      </header>
+      <DialogHeader title={t.heading} description={t.description}>
+        <Dialog.Close asChild><DialogCloseButton className="dialog-close members-editor-close" disabled={busy} aria-label={t.close} /></Dialog.Close>
+      </DialogHeader>
       <div ref={body} className="members-editor-body dialog-body" tabIndex={-1}>
         <ErrorState variant="inline" message={readError || (!outcome && !conflict ? catalog.error : null)} pending={busy}
           onRetry={readError ? reread : catalog.refresh} />
@@ -324,17 +336,19 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
         {draft.length > 0 && <ul className="members-editor-list">
           {draft.map(row => <li key={row.key} className="members-editor-row">
             <CardOwnerAvatar owner={row.label.trim() || null} members={previewMembers} />
-            <label className="members-editor-field members-editor-name"><span>{t.name}</span>
+            <label className="members-editor-field members-editor-name"><span>{t.name}{row.isNew ? ` · ${t.requiredName}` : ''}</span>
               <input id={fieldId(row.key, 'name')} className="control-field" value={row.label} maxLength={80} placeholder={t.namePlaceholder} disabled={!canWrite || busy}
                 aria-label={t.memberName(row.id)} aria-invalid={issuesFor(row.key, 'name').length > 0}
                 aria-describedby={issuesFor(row.key, 'name').length ? `${fieldId(row.key, 'name')}-errors` : undefined}
-                onChange={event => updateLabel(row.key, event.target.value)} />
+                onChange={event => updateLabel(row.key, event.target.value)} onBlur={() => setTouchedNames(previous => new Set(previous).add(row.key))} />
+              {row.label.length > 20 && <span className="members-editor-full-name" aria-hidden="true">{row.label}</span>}
               <FieldIssues id={`${fieldId(row.key, 'name')}-errors`} issues={issuesFor(row.key, 'name')} /></label>
             {row.isNew
               ? <label className="members-editor-field members-editor-id"><span>ID</span>
                 <input id={fieldId(row.key, 'id')} className="control-field" value={row.id} maxLength={80} disabled={!canWrite || busy} aria-label={t.newId}
-                  aria-invalid={issuesFor(row.key, 'id').length > 0} aria-describedby={issuesFor(row.key, 'id').length ? `${fieldId(row.key, 'id')}-errors` : undefined}
+                  aria-invalid={issuesFor(row.key, 'id').length > 0} aria-describedby={`${fieldId(row.key, 'id')}-help${issuesFor(row.key, 'id').length ? ` ${fieldId(row.key, 'id')}-errors` : ''}`}
                   onChange={event => updateRow(row.key, { id: event.target.value, idEdited: true })} />
+                <span id={`${fieldId(row.key, 'id')}-help`}>{t.idHelp}</span>
                 <FieldIssues id={`${fieldId(row.key, 'id')}-errors`} issues={issuesFor(row.key, 'id')} /></label>
               : <span id={fieldId(row.key, 'id')} tabIndex={-1} className="members-editor-id-static" title={t.immutableId}><span>ID</span> {row.id}</span>}
             <label className="members-editor-field members-editor-kind"><span>{t.kind}</span>
@@ -349,7 +363,7 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
                 aria-describedby={issuesFor(row.key, 'aliases').length ? `${fieldId(row.key, 'aliases')}-errors` : undefined}
                 onChange={event => updateRow(row.key, { aliases: event.target.value })} />
               <FieldIssues id={`${fieldId(row.key, 'aliases')}-errors`} issues={issuesFor(row.key, 'aliases')} /></label>
-            <Button variant="ghost" size="icon" className="members-editor-remove"
+            <Button id={`${idPrefix}-${row.key}-remove`} variant="ghost" size="icon" className="members-editor-remove"
               aria-label={t.remove(row.label.trim() || row.id)} disabled={!canWrite || busy}
               onClick={() => removeRow(row.key)}><Trash2 size={15} /></Button>
           </li>)}
@@ -357,17 +371,17 @@ export function MembersEditor({ snapshot, refreshKey, open, onOpenChange, onClos
         {canWrite && <Button variant="outline" size="sm" className="members-editor-add" disabled={busy || !baseline || draft.length >= 100} onClick={addMember}>
           <UserPlus size={15} />{t.add}
         </Button>}
-        {dirty && errors.length > 0 && <div className="members-editor-errors" role="alert">
+        {dirty && visibleErrors.length > 0 && <div className="members-editor-errors" role="alert">
           <p>{t.checkRegistry}</p>
-          <ul>{errors.slice(0, 6).map((error, index) => <li key={index}>{error.key && error.field
+          <ul>{visibleErrors.slice(0, 6).map((error, index) => <li key={index}>{error.key && error.field
             ? <button type="button" onClick={() => moveFocus(document.getElementById(fieldId(error.key!, error.field!)))}>{error.message}</button>
             : error.message}</li>)}</ul>
-          {errors.length > 6 && <p>{t.moreErrors(new Intl.NumberFormat(locale(lang)).format(errors.length - 6))}</p>}
+          {visibleErrors.length > 6 && <p>{t.moreErrors(formatNumber(visibleErrors.length - 6, 0, lang))}</p>}
         </div>}
       </div>
       <footer className="members-editor-footer dialog-foot">
         {/* The counter is the gallery's number grammar: Geist Mono tabular digits beside a muted caption. */}
-        <span className="members-editor-hint"><span className="page-number">{new Intl.NumberFormat(locale(lang)).format(draft.length)} / 100</span>{dirty ? t.unsaved : ''}</span>
+        <span className="members-editor-hint"><span className="page-number">{baseline ? `${formatNumber(draft.length, 0, lang)} / 100` : ''}</span>{dirty ? t.unsaved : ''}</span>
         {dirty && <Button variant="ghost" size="sm" className="members-editor-discard" disabled={busy || !catalog.catalog} onClick={discard}>{t.discard}</Button>}
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>{dirty ? t.closeDraft : t.cancel}</Button>
         <Button size="sm" disabled={!canWrite || !baseline || !dirty || errors.length > 0} aria-disabled={busy || needsReview} onClick={() => void save()}>

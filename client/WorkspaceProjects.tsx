@@ -6,6 +6,7 @@ import { desktopBoard, type DesktopFailure, type DesktopRecentProject, type Desk
 import { defineText, useText } from './i18n.ts';
 import { compactPath, OpenStartScreen, ProjectTile, useProjectNavigation } from './RecentProjects.tsx';
 import { ProjectList } from './ProjectList.tsx';
+import { EmptyState } from './components/EmptyState.tsx';
 import { ProjectListFeedback } from './ProjectListFeedback.tsx';
 import { projectPathKey } from './project-path.ts';
 
@@ -23,12 +24,12 @@ const text = defineText({
   workspace: 'Рабочее пространство', add: 'Добавить проект',
   addCurrent: 'Добавить текущий проект', chooseFolder: 'Выбрать папку…', fromRecent: 'Из недавних',
   empty: 'Закрепите проекты, с которыми работаете, — переключаться между ними можно в один клик.',
-  loading: 'Загружаем проекты…', saving: 'Сохраняем пространство…',
+  loading: 'Загружаем проекты…', saving: 'Сохраняем рабочее пространство…',
   loadFailed: 'Не удалось загрузить рабочее пространство. Попробуйте ещё раз.', recentFailed: 'Не удалось загрузить недавние проекты.',
   noRecent: 'Других недавних проектов для добавления нет.', retry: 'Повторить',
   changeFailed: 'Не удалось обновить рабочее пространство. Попробуйте ещё раз.',
-  limit: 'В пространстве может быть до 30 проектов. Уберите один, чтобы добавить другой.',
-  added: 'Проект добавлен в рабочее пространство.', removed: 'Проект убран из пространства.',
+  limit: 'В рабочем пространстве может быть до 30 проектов. Уберите один, чтобы добавить другой.',
+  added: 'Проект добавлен в рабочее пространство.', removed: 'Проект убран из рабочего пространства.',
 });
 
 export function WorkspaceProjects({ open, disabled }: { open: boolean; disabled: boolean }) {
@@ -122,7 +123,7 @@ function Workspace({ board, open, disabled }: { board: DesktopBoardBridge; open:
     <h3 id={headingId}>{t.workspace}</h3>
     {projects === null && !loadFailure && <p className="mission-control-workspace-message" role="status"><LoaderCircle size={14} className="spin" aria-hidden="true" />{t.loading}</p>}
     <ProjectListFeedback failure={loadFailure} fallback={{ en: text.en.loadFailed, ru: text.ru.loadFailed }} onRetry={() => setRevision(value => value + 1)} />
-    {projects?.length === 0 && <p className="mission-control-workspace-empty">{t.empty}</p>}
+    {projects?.length === 0 && <EmptyState compact className="mission-control-workspace-empty" message={t.empty} />}
     {projects && <ProjectList projects={entries} disabled={busy} pending={pending} switching={navigation.switching} shortcuts="native"
       onOpen={path => void openProject(path)} onRemove={path => change(() => board.removeFromWorkspace(path), t.removed)}
       onMove={(path, index) => change(() => board.moveInWorkspace(path, index))} onRefresh={refreshAvailability}

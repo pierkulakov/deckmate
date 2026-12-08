@@ -23,6 +23,26 @@ function checklistProgress(card: CatalogCard): ChecklistProgress {
   return progress;
 }
 
+/** Checklist progress by card ID; reading is the whole interface, so no caller can count or list unparsed cards. */
+export interface ChecklistReader { get(id: string): ChecklistProgress | undefined }
+
+/**
+ * 2026-11-27: checklist progress is parsed when a tile first asks for a card. Only bodies with checkbox syntax are
+ * parsed, but parsing them for every catalog the gallery received was the largest part of the board's first render.
+ */
+class ChecklistLookup implements ChecklistReader {
+  private readonly cards: ReadonlyMap<string, CatalogCard>;
+  private readonly parsed = new Map<string, ChecklistProgress>();
+  constructor(cards: ReadonlyMap<string, CatalogCard>) {
+    this.cards = cards;
+  }
+  get(id: string): ChecklistProgress | undefined {
+    const card = this.parsed.has(id) ? undefined : this.cards.get(id);
+    if (card) this.parsed.set(id, checklistProgress(card));
+    return this.parsed.get(id);
+  }
+}
+
 export function orderSubCards(cards: readonly CatalogCard[], savedOrder: readonly string[] = []): CatalogCard[] {
   const ranks = new Map<string, number>();
   for (const id of savedOrder) if (!ranks.has(id)) ranks.set(id, ranks.size);
@@ -43,7 +63,7 @@ export function buildCatalogLookups(cards: readonly CatalogCard[], subCardOrder?
   const trackTasks = new Map<string, Map<string, CatalogCard>>();
   const normalizedSearch = new Map<string, string>();
   const kindCounts: Record<CardKind, number> = { task: 0, hero: 0, doc: 0 };
-  const checklistByCard = new Map<string, ChecklistProgress>();
+  const checklistByCard: ChecklistReader = new ChecklistLookup(cardById);
   const outgoingByCard = new Map<string, string[]>();
   const milestoneProgress = new Map<string, { total: number; accepted: number }>();
   const states = new Set<string>();
@@ -64,7 +84,6 @@ export function buildCatalogLookups(cards: readonly CatalogCard[], subCardOrder?
     }
     normalizedSearch.set(card.id, [card.title, card.path, card.version, card.owner, card.markdown].join(' ').toLocaleLowerCase('ru'));
     kindCounts[card.kind] += 1;
-    checklistByCard.set(card.id, checklistProgress(card));
     if (!cardsByDeck.has(card.deckId)) cardsByDeck.set(card.deckId, []);
     cardsByDeck.get(card.deckId)!.push(card);
     deckCounts.set(card.deckId, (deckCounts.get(card.deckId) ?? 0) + 1);

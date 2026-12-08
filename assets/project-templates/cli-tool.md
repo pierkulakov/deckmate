@@ -94,7 +94,7 @@ samples:
     markdown: "ANSI colors are stripped when the console reports legacy mode, and paths print with backslashes. The fallback keeps script output parsing stable."
   - deck: issues
     title: Flags after -- are parsed as flags
-    markdown: "Arguments following a -- separator should be treated literally, but the parser keeps reading them as flags. Reproduction: build -- --verbose prints the verbose log."
+    markdown: "Steps: Run build -- --verbose.\nExpected: Arguments after -- are passed literally.\nActual: The parser treats --verbose as a flag and prints verbose logs.\nEnvironment: Command-line invocation.\nVersion: Not recorded."
 ---
 
 For command-line and developer tools: commands, compatibility notes and docs in the spec; engineering and quality in production. Issues run the Bug Fix Journey from reproduction to a regression test. Every command card records its flags and exit codes so scripts can rely on them.

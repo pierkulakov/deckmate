@@ -1,3 +1,6 @@
+/* 2026-11-18: give the closed label breathing room even without base-select, leaving zone insets in charge. */
+:where(select.control-field) { padding-inline: var(--space-2); }
+
 /* 2026-11-10: base-select keeps native interaction while letting the picker follow the app's theme. */
 @supports (appearance: base-select) {
   select:not([multiple]):is(:not([size]), [size="0"], [size="1"]),
@@ -7,7 +10,7 @@
     align-items: center;
     cursor: pointer;
   }
-  select:not([multiple]):is(:not([size]), [size="0"], [size="1"]):disabled { cursor: default; }
+  select:not([multiple]):is(:not([size]), [size="0"], [size="1"]):is(:disabled, [aria-disabled="true"]) { cursor: default; }
 
   select:not([multiple]):is(:not([size]), [size="0"], [size="1"])::picker(select) {
     appearance: base-select;
@@ -29,7 +32,11 @@
     scrollbar-width: thin;
     scrollbar-color: var(--line) transparent;
     animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick);
+    /* 2026-11-26: closing, the picker goes back toward its field like the app's menus; the top layer keeps it until then. */
+    transition: opacity var(--motion-feedback) var(--ease-out), translate var(--motion-feedback) var(--ease-out),
+      display var(--motion-feedback) allow-discrete, overlay var(--motion-feedback) allow-discrete;
   }
+  select:not([multiple]):is(:not([size]), [size="0"], [size="1"]):not(:open)::picker(select) { opacity: 0; translate: 0 -20px; pointer-events: none; }
 
   select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option {
     min-height: 32px;
@@ -42,9 +49,15 @@
     /* 2026-11-10: picker rows are choices; base-select drops the native pointer cursor. */
     cursor: pointer;
   }
-  /* 2026-11-10: inside the picker the highlighted row is the focus indicator; the global ring around a row inside a
-     framed list looked like a second frame. */
-  select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:is(:focus, :focus-visible):not(:disabled) { outline: none; background: var(--hover); }
+  /* 2026-11-18: the navigation cursor needs its own contrasting edge; the checkmark belongs to the selected value. */
+  select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:focus:not(:disabled) {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    background: var(--hover);
+  }
+  @media (forced-colors: active) {
+    select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:focus:not(:disabled) { outline-color: Highlight; }
+  }
   @media (hover: hover) {
     select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:hover:not(:disabled) { background: var(--hover); }
   }

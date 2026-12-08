@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Layers, LoaderCircle, Minus, Plus, RefreshCw, Route, X } from 'lucide-react';
-import type { ProjectTemplate, ProjectTemplateCategory, ProjectTemplatePlan, ProjectTemplatePlanItem } from '../../src/catalog-contracts.ts';
+import { Check, Layers, LoaderCircle, Minus, Plus, RefreshCw, Route } from 'lucide-react';
+import type { CatalogView, ProjectTemplate, ProjectTemplateCategory, ProjectTemplatePlan, ProjectTemplatePlanItem } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { markdownParser } from '../../src/markdown-model.ts';
-import { defineText, formatNumber, useLang, useText } from '../i18n.ts';
+import { defineText, formatNumber, useLang, useText, type Lang } from '../i18n.ts';
+import { ReservedGroup } from '../ReservedText.tsx';
 import { useCatalog } from '../useCatalog.ts';
 import { catalogStore } from '../catalog-store.ts';
 import { readStoredValue } from '../storage.ts';
@@ -16,7 +17,9 @@ import { EmptyState } from './EmptyState.tsx';
 import { ErrorState } from './ErrorState.tsx';
 import { LoadingState } from './LoadingState.tsx';
 import { Markdown } from './Markdown.tsx';
+import { DialogCloseButton, DialogHeader } from './ui/dialog-header.tsx';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import '../project-templates.css';
 
 const text = defineText({
@@ -45,9 +48,9 @@ const text = defineText({
   tag: 'Tag',
   sample: 'Example card',
   samples: 'Add example cards',
-  samplesHint: 'Hero cards with Journey steps to explore the workflow.',
+  samplesHint: 'Example Hero cards to explore the workflow.',
   additive: 'Existing spaces, decks and tags are kept.',
-  readOnly: 'This project is read only. Open an editable project to apply a template.',
+  readOnly: 'This project is read-only. Open an editable project to apply a template.',
   stale: 'The project changed. Refresh the plan before applying.',
   refreshPlan: 'Refresh plan',
   cancel: 'Cancel',
@@ -56,6 +59,7 @@ const text = defineText({
   noChanges: 'This structure is already in your project.',
   details: 'Template details (original language)',
   changeTemplate: 'Change template',
+  viewPlan: 'View plan',
   showMessage: 'Show message',
   // 2026-11-10: card counters are label + Geist Mono value pairs (client/surface.css .page-number), like the pulse.
   decksLabel: 'decks',
@@ -86,7 +90,7 @@ const text = defineText({
   tag: 'Тег',
   sample: 'Пример карточки',
   samples: 'Добавить примеры карточек',
-  samplesHint: 'Hero-карточки с шагами Journey для знакомства с процессом.',
+  samplesHint: 'Примеры Hero Cards для знакомства с процессом.',
   additive: 'Существующие пространства, колоды и теги сохраняются.',
   readOnly: 'Проект открыт только для чтения. Для применения шаблона откройте проект с доступом к записи.',
   stale: 'Проект изменился. Обновите план перед применением.',
@@ -97,6 +101,7 @@ const text = defineText({
   noChanges: 'Эта структура уже есть в вашем проекте.',
   details: 'Подробнее о шаблоне (язык оригинала)',
   changeTemplate: 'Сменить шаблон',
+  viewPlan: 'Посмотреть план',
   showMessage: 'Показать сообщение',
   decksLabel: 'Колоды',
   journeysLabel: 'Journey',
@@ -125,20 +130,27 @@ export function projectTemplateShelf(catalog: { cards: ReadonlyArray<{ id: strin
   return header && /^genre:[ \t]*(?!null[ \t]*$)[a-z0-9][a-z0-9-]*[ \t]*$/mu.test(header[1]) ? 'games' : null;
 }
 
+/** 2026-12-07: where an applied template landed — its first new space, else the space of its first new deck; null when
+ *  it added neither (tags or example cards only). The board brings that space into view after the picker closes. */
+export function landedSpaceId(before: Pick<CatalogView, 'spaces' | 'decks'>, after: Pick<CatalogView, 'spaces' | 'decks'> | null): string | null {
+  if (!after) return null;
+  const knownSpaces = new Set(before.spaces.map(space => space.id));
+  const newSpace = after.spaces.find(space => !knownSpaces.has(space.id));
+  if (newSpace) return newSpace.id;
+  const knownDecks = new Set(before.decks.map(deck => deck.id));
+  return after.decks.find(deck => !knownDecks.has(deck.id))?.spaceId ?? null;
+}
+
 async function loadJson<Value>(url: string, signal: AbortSignal, fallback: string): Promise<Value> {
-  let response: Response;
-  let result: unknown;
   try {
-    response = await fetch(url, { signal, cache: 'no-store' });
-    result = await response.json();
-  } catch (failure) {
-    throw new Error(failureMessage(failure, fallback));
-  }
-  if (!response.ok) {
-    const message = result && typeof result === 'object' && 'message' in result ? String(result.message) : fallback;
-    throw new Error(message);
-  }
-  return result as Value;
+    const response = await fetch(url, { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error(fallback);
+    return await response.json() as Value;
+  } catch { throw new Error(fallback); }
+}
+
+function applyLabel(applying: boolean) {
+  return (language: Lang) => applying ? <><LoaderCircle size={14} className="spin" />{text[language].applying}</> : text[language].apply;
 }
 
 function PlanGroup({ status, items }: { status: ProjectTemplatePlanItem['status']; items: ProjectTemplatePlanItem[] }) {
@@ -158,12 +170,14 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   snapshot: WorkspaceSnapshot;
   refreshKey: number;
   onClose: () => void;
-  onApplied: () => void;
+  /** Called with the space the template landed in (landedSpaceId), so the board can bring it into view. */
+  onApplied: (spaceId: string | null) => void;
   onCloseAutoFocus?: (event: Event) => void;
   /** 2026-11-05: App's own source switch and texts, so the window stays open on the test copy and the wording lives once. */
   testCopy: { notice: string; action: string; open: () => void };
 }) {
   const t = useText(text);
+  const layer = useHeldLayer();
   const lang = useLang();
   // 2026-11-10: the shared cached formatter keeps the home screen's number formatting in the card counters.
   const amount = (value: number) => formatNumber(value, 2, lang);
@@ -188,6 +202,7 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   const [planRevision, setPlanRevision] = useState(0);
   const [applying, setApplying] = useState(false);
   const [applyMessage, setApplyMessage] = useState('');
+  const [viewingPlan, setViewingPlan] = useState(false);
   const projectShelf = useMemo(() => projectTemplateShelf(catalog.catalog), [catalog.catalog]);
   const shelf = pickedShelf ?? projectShelf ?? rememberedShelf ?? 'games';
   const shelfTemplates = useMemo(() => templates.filter(template => template.category === shelf), [templates, shelf]);
@@ -199,7 +214,8 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   const canWrite = snapshot.writable && snapshot.source === 'sandbox';
   const originalReadOnly = snapshot.editMode === 'sandbox' && snapshot.source === 'live';
   const currentPlan = plan?.templateId === selected?.id ? plan : null;
-  const stale = Boolean(currentPlan && catalog.catalog && currentPlan.manifestHash !== catalog.catalog.manifestHash);
+  // 2026-12-07: the apply's own write updates the catalog before its request settles; that is not someone else's change.
+  const stale = !applying && Boolean(currentPlan && catalog.catalog && currentPlan.manifestHash !== catalog.catalog.manifestHash);
   const items = currentPlan?.items.filter(item => samples || item.kind !== 'sample') ?? [];
   const changes = items.filter(item => item.status === 'create' || item.status === 'resume').length;
 
@@ -233,17 +249,21 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   function chooseShelf(category: ProjectTemplateCategory) {
     if (category === shelf) return;
     setPickedShelf(category);
+    setViewingPlan(false);
     try { localStorage.setItem(shelfStorageKey, category); } catch { /* Without localStorage the tab lasts until the picker closes. */ }
   }
 
   function revealPane(which: 'browser' | 'plan') {
     if (!window.matchMedia('(max-width: 640px)').matches) return;
+    setViewingPlan(which === 'plan');
     requestAnimationFrame(() => {
       const scroller = body.current;
       const pane = which === 'browser' ? browser.current : planPane.current;
       if (!scroller || !pane) return;
-      scroller.scrollTo({ top: scroller.scrollTop + pane.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: 'instant' });
-      moveFocus(pane.querySelector<HTMLElement>(which === 'browser' ? '.project-template-option[aria-pressed="true"]' : 'h3'), { preventScroll: true });
+      const target = pane.querySelector<HTMLElement>(which === 'browser' ? '.project-template-option[aria-pressed="true"]' : 'h3');
+      if (!target) return;
+      scroller.scrollTo({ top: scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: 'instant' });
+      moveFocus(target, { preventScroll: true });
     });
   }
 
@@ -256,7 +276,9 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   }
 
   async function apply() {
-    if (!currentPlan || !selected || !catalog.catalog || busy || planning || stale || !canWrite || changes === 0) return;
+    if (!currentPlan || !selected || !catalog.catalog || busy || planning || stale || !canWrite || changes === 0 ||
+      (window.matchMedia('(max-width: 640px)').matches && !viewingPlan)) return;
+    const before = catalog.catalog;
     setApplying(true);
     setApplyMessage('');
     try {
@@ -266,7 +288,7 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
       const result = catalogStore(snapshot.source).getSnapshot();
       const message = saved ? result.warning : result.error;
       setApplyMessage(message ?? '');
-      if (saved && !message) onApplied();
+      if (saved && !message) onApplied(landedSpaceId(before, result.catalog));
       else {
         setPlan(null);
         setPlanRevision(value => value + 1);
@@ -275,20 +297,16 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
   }
 
 
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}><Dialog.Portal>
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open && !busy) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="dialog-overlay" />
-    <Dialog.Content className="project-template-picker dialog-panel" aria-busy={busy}
+    <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="project-template-picker dialog-panel" aria-busy={busy}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={onCloseAutoFocus ?? (event => {
         event.preventDefault();
         const target = opener.current;
         moveFocus(target?.isConnected && target !== document.body ? target : document.querySelector<HTMLElement>('.mission-control-trigger'), { preventScroll: true });
       })}>
-      <header className="project-template-header dialog-head">
-        <div className="project-template-heading">
-          <Dialog.Title className="dialog-title">{t.title}</Dialog.Title>
-          <Dialog.Description>{t.description}</Dialog.Description>
-        </div>
+      <DialogHeader className="project-template-header" headingClassName="project-template-heading" title={t.title} description={t.description}>
         <div className="project-template-tools">
           <div className="project-template-shelves control-segmented" role="tablist" aria-label={t.shelves} onKeyDown={navigateTabs}>
             {templateShelves.map(category => <button type="button" role="tab" key={category}
@@ -296,9 +314,9 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
               aria-selected={shelf === category} className="project-template-shelf" disabled={busy}
               onClick={() => chooseShelf(category)}>{t[category]}</button>)}
           </div>
-          <Dialog.Close asChild><Button variant="ghost" size="icon" disabled={busy} aria-label={t.close}><X size={17} /></Button></Dialog.Close>
+          <Dialog.Close asChild><DialogCloseButton disabled={busy} aria-label={t.close} /></Dialog.Close>
         </div>
-      </header>
+      </DialogHeader>
       <div ref={body} className="project-template-body" role="tabpanel" id={`${shelfTabsId}-panel`} aria-labelledby={`${shelfTabsId}-${shelf}`} tabIndex={0}>
         <div className="project-template-pane">
           <section ref={browser} className="project-template-browser glass-panel" aria-label={t.choose} aria-busy={loading}>
@@ -345,7 +363,7 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
           </aside>
         </div>
       </div>
-      <footer className="project-template-footer">
+      <footer className={`project-template-footer${viewingPlan ? ' is-viewing-plan' : ''}`}>
         {!canWrite && <div className="project-template-stale">
           <p className="project-template-note">{originalReadOnly ? testCopy.notice : t.readOnly}</p>
           {originalReadOnly && <Button variant="outline" size="sm" onClick={testCopy.open}>{testCopy.action}</Button>}
@@ -356,12 +374,14 @@ export function ProjectTemplates({ snapshot, refreshKey, onClose, onApplied, tes
           <label className="project-template-samples"><input type="checkbox" checked={samples} disabled={busy || !selected?.samples.length} onChange={event => setSamples(event.target.checked)} />
             <span><strong>{t.samples}</strong><small>{t.samplesHint}</small></span></label>
           <div className="project-template-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t.cancel}</Button>
-            <Button variant="ghost" size="sm" className="action-mint" disabled={!canWrite || busy || loading || planning || !currentPlan || !catalog.catalog || Boolean(planError) || Boolean(loadError) || stale || changes === 0} onClick={() => void apply()}>
-              {applying && <LoaderCircle size={14} className="spin" />}{applying ? t.applying : t.apply}
+            {selected && <Button variant="ghost" size="sm" className="action-mint project-template-view-plan" disabled={busy || loading} onClick={() => revealPane('plan')}>{t.viewPlan}</Button>}
+            <Button variant="ghost" size="sm" className="action-mint project-template-apply" disabled={!canWrite || busy || loading || planning || !currentPlan || !catalog.catalog || Boolean(planError) || Boolean(loadError) || stale || changes === 0} onClick={() => void apply()}>
+              {/* 2026-12-07: one box holds Apply and Applying… in both languages, so the spinner never pushes Cancel aside. */}
+              <ReservedGroup align="center" alternatives={[applyLabel(!applying)]}>{applyLabel(applying)}</ReservedGroup>
             </Button></div>
         </div>
         <p className="project-template-note project-template-outcome" role={currentPlan && !planning && changes === 0 ? 'status' : undefined}>{currentPlan && !planning && changes === 0 ? t.noChanges : null}</p>
       </footer>
-    </Dialog.Content>
+    </Dialog.Content></HeldWhileClosing>
   </Dialog.Portal></Dialog.Root>;
 }

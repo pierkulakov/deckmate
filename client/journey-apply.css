@@ -66,9 +66,11 @@
 .journey-apply-picker .journey-picker-heading h3.dialog-title { font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: normal; }
 .journey-picker-group-title.panel-head::after { content: none; }
 .journey-picker-details.glass-panel { min-width: 0; padding: var(--space-4); border: 0; }
+.journey-picker-back { display: none; }
 .journey-picker-details h4.panel-title { font-size: 15px; font-weight: 600; line-height: 24px; }
 .journey-picker-footer.dialog-foot { padding-inline: 0; padding-bottom: 0; }
 .journey-picker-footer .action-mint { width: auto; padding: 0 12px; }
 .journey-picker-empty.ui-empty h2 { margin: 0; font-size: 17px; }
 .journey-picker-empty.ui-empty p { margin: 0; }
+@media (max-width: 640px) { .journey-picker-back { display: inline-flex; } }
 @media (max-width: 420px) { .journey-picker-controls { flex-wrap: wrap; } .journey-picker-controls > .catalog-field { width: 100%; } }

@@ -6,8 +6,19 @@ vi.stubGlobal('document', { documentElement: { lang: '' }, cookie: '' });
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 vi.stubGlobal('window', { dispatchEvent: () => true, addEventListener: () => undefined, removeEventListener: () => undefined });
 
+class FocusTarget {
+  constructor(private selector: string, private ancestor = '') {}
+  closest(selectors: string) { return selectors.split(', ').some(part => part === this.selector || part === this.ancestor) ? this : null; }
+}
+vi.stubGlobal('Element', FocusTarget);
+
 const { setLang } = await import('../client/i18n.ts');
-const { ALL_SHORTCUTS, OPEN_CARD_SHORTCUTS, matchShortcut, resolveCardShortcutAction, shortcutGroupsFor } = await import('../client/keyboard-shortcuts.ts');
+const { ALL_SHORTCUTS, BULK_SHORTCUTS, OPEN_CARD_SHORTCUTS, matchDeckShortcut, matchShortcut, resolveCardShortcutAction, resolveHoveredCardShortcut, shortcutGroupsFor } = await import('../client/keyboard-shortcuts.ts');
+const { setSingleKeyShortcutsEnabled, singleKeyShortcutsEnabled } = await import('../client/single-key-preference.ts');
+
+function key(code: string, key: string, focus = '', extra: Partial<KeyboardEvent> = {}): KeyboardEvent {
+  return { code, key, target: new FocusTarget(focus), altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...extra } as KeyboardEvent;
+}
 
 beforeEach(() => setLang('en'));
 afterAll(() => vi.unstubAllGlobals());
@@ -17,13 +28,13 @@ describe('shortcut labels and matching', () => {
     expect(ALL_SHORTCUTS.find(item => item.id === 'bulk-select-all')?.combo).toEqual({ key: 'KeyA', modifiers: ['primary'] });
   });
   it('registers open-card H independently of hover and bulk, including the Russian layout', () => {
-    const event = { code: 'KeyH', key: 'р', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false } as KeyboardEvent;
+    const event = key('KeyH', 'р', '.card-preview:not(.card-composer)');
     expect(matchShortcut(event, OPEN_CARD_SHORTCUTS)?.id).toBe('open-card-hand');
     expect(ALL_SHORTCUTS.filter(item => item.code === 'KeyH').map(item => item.group)).toEqual(['mini-card', 'bulk', 'open-card']);
     expect(shortcutGroupsFor(['card'], false).flatMap(group => group.items).some(item => item.id === 'open-card-hand')).toBe(false);
   });
   it('resolves labels after a language switch while preserving registry identity and matching', () => {
-    const event = { code: 'KeyW', key: 'ц', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false } as KeyboardEvent;
+    const event = key('KeyW', 'ц', '.card-preview:not(.card-composer)');
     const shortcut = matchShortcut(event, OPEN_CARD_SHORTCUTS);
     expect(shortcut?.id).toBe('open-card-done');
     expect(shortcut?.label).toBe('Mark done or reopen; in Review, focus Accept review');
@@ -45,6 +56,104 @@ describe('shortcut labels and matching', () => {
       expect(writable.some(item => item.id === 'new-card')).toBe(true);
       expect(writable.some(item => item.id === 'open-card-done')).toBe(false);
     }
+  });
+
+  it('takes contextual character shortcuts only from the corresponding focused component', () => {
+    const panel = '.card-preview:not(.card-composer)';
+    expect(matchShortcut(key('KeyE', 'у'), OPEN_CARD_SHORTCUTS)).toBeNull();
+    expect(matchShortcut(key('KeyE', 'у', '.catalog-results'), OPEN_CARD_SHORTCUTS)).toBeNull();
+    expect(matchShortcut(key('KeyE', 'у', panel), OPEN_CARD_SHORTCUTS)?.id).toBe('open-card-effort');
+    expect(matchShortcut(key('KeyJ', 'о', panel))?.id).toBe('next-card');
+    expect(matchShortcut(key('KeyN', 'т'))).toBeNull();
+    expect(matchShortcut(key('KeyN', 'т', '.deck-action-rail'))?.id).toBe('new-card');
+    expect(matchShortcut(key('KeyI', 'ш', '.card-selection-toolbar'))?.id).toBe('bulk-invert');
+    expect(matchShortcut(key('KeyQ', 'й'))?.id).toBe('search-my-cards');
+  });
+
+  it('runs bulk character keys with focus inside a Timeline planning tile', () => {
+    // 2026-11-22: planning tiles live in .planning-cards, outside .catalog-results, so bulk keys must include it.
+    expect(matchShortcut(key('KeyI', 'ш', '.planning-cards'), BULK_SHORTCUTS)?.id).toBe('bulk-invert');
+    expect(matchShortcut(key('KeyO', 'щ', '.planning-cards'), BULK_SHORTCUTS)?.id).toBe('bulk-owner');
+    expect(matchShortcut(key('KeyI', 'ш', '.hand-panel'), BULK_SHORTCUTS)).toBeNull();
+  });
+
+  it('routes only the two family commands through the open phone card and yields to text input, nested layers and single-key preference', () => {
+    const preview = '.card-preview:not(.card-composer)';
+    const visible = (phone: boolean) => ({ matches: (s: string) => phone && s === '.card-focus-mode', querySelector: () => phone ? {} : null, getClientRects: () => [1] });
+    const layers = [visible(true)];
+    const previous = document;
+    vi.stubGlobal('document', { ...previous, querySelectorAll: () => layers });
+    const ids = (target: FocusTarget) => [key('KeyS', 'ы'), key('KeyC', 'С', '', { shiftKey: true })].map(event =>
+      matchDeckShortcut({ ...event, target } as unknown as KeyboardEvent)?.id ?? null);
+    try {
+      expect(ids(new FocusTarget(preview))).toEqual(['toggle-subcards', 'new-sub-card']);
+      expect(matchDeckShortcut(key('KeyV', 'М', preview, { shiftKey: true }))).toBeNull();
+      expect(ids(new FocusTarget('.catalog-results'))).toEqual([null, null]);
+      for (const field of ['input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])', '[role="textbox"]']) {
+        expect(ids(new FocusTarget(field, preview))).toEqual([null, null]);
+      }
+      layers.push(visible(false));
+      expect(ids(new FocusTarget(preview))).toEqual([null, null]);
+      layers.pop();
+      setSingleKeyShortcutsEnabled(false);
+      expect(ids(new FocusTarget(preview))).toEqual([null, 'new-sub-card']);
+    } finally { setSingleKeyShortcutsEnabled(true); vi.stubGlobal('document', previous); }
+  });
+
+  it('disables character shortcuts and their help rows without affecting modifiers or navigation keys', () => {
+    expect(singleKeyShortcutsEnabled()).toBe(true);
+    const cases = [
+      key('KeyQ', 'й'), key('Slash', '/'), key('Slash', '?', '', { shiftKey: true }),
+      key('KeyN', 'т', '.catalog-results'), key('Comma', ',', '.card-preview:not(.card-composer)'),
+      key('Digit2', '2', '.deck-table-row[data-card-id]'),
+    ];
+    const hidden = cases.map(event => matchShortcut(event)?.id);
+    expect(hidden).toEqual(['search-my-cards', 'focus-search', 'shortcuts-overview', 'new-card', 'open-card-run', 'hover-effort-number']);
+    try {
+      setSingleKeyShortcutsEnabled(false);
+      for (const event of cases) expect(matchShortcut(event)).toBeNull();
+      expect(matchShortcut(key('Digit2', '@', '', { shiftKey: true }))?.id).toBe('view-deck');
+      for (const modifier of ['ctrlKey', 'metaKey']) {
+        expect(matchShortcut(key('KeyA', 'ф', '', { [modifier]: true }))?.id).toBe('bulk-select-all');
+      }
+      expect(matchShortcut(key('Escape', 'Escape'))?.id).toBe('close-stepwise');
+      expect(matchShortcut(key('ArrowLeft', 'ArrowLeft'))?.id).toBe('move-grid-focus');
+      expect(matchShortcut(key('KeyT', 'Е', '', { shiftKey: true }))?.id).toBe('open-tags-panel');
+      expect(shortcutGroupsFor(['cards'], false).flatMap(group => group.items.map(item => item.id))).toContain('open-tags-panel');
+      const visible = shortcutGroupsFor(['app', 'cards', 'deck', 'card'], true).flatMap(group => group.items.map(item => item.id));
+      for (const id of hidden) expect(visible).not.toContain(id);
+      expect(visible).toContain('view-deck');
+    } finally { setSingleKeyShortcutsEnabled(true); }
+    expect(matchShortcut(cases[0])?.id).toBe('search-my-cards');
+  });
+
+  it('resolves Space and Backspace on the focused mini card first, keeping the hovered card as the fallback', () => {
+    const miniCard = (id: string, pointerOver: boolean) => {
+      const element = Object.create(FocusTarget.prototype) as FocusTarget & Record<string, unknown>;
+      element.dataset = { cardId: id };
+      element.closest = (selectors: string) => selectors.split(', ')
+        .some(part => part === '.deck-card-space[data-card-id]' || part === '.deck-table-row[data-card-id]') ? element : null;
+      element.getClientRects = () => [{}];
+      element.matches = (selector: string) => selector === ':hover' && pointerOver;
+      element.querySelector = () => null;
+      element.querySelectorAll = () => [];
+      return element;
+    };
+    const cardKey = (code: string, keyValue: string, target: unknown): KeyboardEvent =>
+      ({ code, key: keyValue, target, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }) as KeyboardEvent;
+    const cardA = miniCard('card:a', false);
+    const cardB = miniCard('card:b', true);
+    const miniCardSelector = '.deck-card-space[data-card-id], .deck-table-row[data-card-id]';
+    const root = { contains: () => true, querySelectorAll: (selector: string) => selector === miniCardSelector ? [cardB] : [] } as unknown as ParentNode;
+    const previous = document;
+    vi.stubGlobal('document', { ...previous, querySelectorAll: () => [], contains: () => true });
+    try {
+      // Focus on card:a, pointer over card:b: both keys must act on the focused card (2026-11-22).
+      expect(resolveHoveredCardShortcut(cardKey('Space', ' ', cardA), root)).toMatchObject({ kind: 'action', cardId: 'card:a', action: 'work' });
+      expect(resolveHoveredCardShortcut(cardKey('Backspace', 'Backspace', cardA), root)).toMatchObject({ kind: 'action', cardId: 'card:a', action: 'delete' });
+      // No mini card focused: the pointer over card:b remains the fallback target.
+      expect(resolveHoveredCardShortcut(cardKey('Space', ' ', new FocusTarget('')), root)).toMatchObject({ kind: 'action', cardId: 'card:b', action: 'work' });
+    } finally { vi.stubGlobal('document', previous); }
   });
 });
 

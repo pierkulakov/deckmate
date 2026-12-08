@@ -19,7 +19,10 @@
 :root.dark { --calendar-month: var(--canvas); --calendar-week-number-fade: .72; }
 .planning-calendar-panel { position: fixed; z-index: 90; top: 52px; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(660px, 100vw); overflow: hidden; background: var(--calendar-panel); box-shadow: var(--shadow); animation: planning-calendar-in var(--motion-material, 220ms) var(--ease-out, ease-out); }
 @keyframes planning-calendar-in { from { transform: translateX(100%); } }
-@media (prefers-reduced-motion: reduce) { .planning-calendar-panel { animation: none; } }
+/* 2026-11-26: the panel slides back out before it unmounts (usePanelExit). */
+.planning-calendar-panel[data-state="closed"] { animation: planning-calendar-out var(--motion-exit) var(--ease-exit) forwards; }
+@keyframes planning-calendar-out { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .planning-calendar-panel, .planning-calendar-panel[data-state="closed"] { animation: none; } }
 .planning-calendar-panel-header { flex: 0 0 auto; gap: 8px; }
 .planning-calendar-panel-header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .planning-calendar-setup { min-height: 24px; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; font-size: 12px; line-height: 16px; cursor: pointer; }
@@ -32,6 +35,10 @@
 .planning-calendar-year h3 { display: flex; align-items: flex-end; height: 64px; margin: 0; padding: var(--space-3) var(--space-4); color: var(--calendar-header-ink); font: 600 22px/28px 'Geist Mono', monospace; }
 .planning-calendar-months { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; padding-bottom: 1px; }
 .planning-calendar-month { display: flex; justify-content: center; padding: 16px 0; background: var(--calendar-month); box-shadow: 0 0 0 1px var(--calendar-ring); }
+/* 2026-12-07: a month outside the year list's view skips style, layout and paint: closing the panel restyled the 8000
+   elements of three years at once. It keeps its own height meanwhile: 32 px of name and gap, then a row of cells for the
+   weekdays and one for each week. */
+.planning-calendar-month { content-visibility: auto; contain-intrinsic-block-size: auto calc(32px + (var(--calendar-weeks) + 1) * 35px); }
 .planning-calendar-month.is-past { background: var(--calendar-month-past); box-shadow: 0 0 0 1px var(--calendar-ring-past); }
 .planning-calendar-month.is-current { position: relative; z-index: 1; box-shadow: 0 0 0 1px var(--calendar-ring-current); }
 .planning-calendar-month-body { display: flex; flex-direction: column; gap: 14px; width: 245px; }
@@ -51,9 +58,12 @@
 .planning-calendar-month td.is-today { color: var(--calendar-today); font-weight: 700; }
 .planning-calendar-day { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: inherit; }
 button.planning-calendar-day { cursor: pointer; }
-.planning-calendar-add { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--calendar-add); color: var(--calendar-add-ink); opacity: 0; transition: opacity var(--control-hover-duration) ease-out; }
-@media (hover: hover) { button.planning-calendar-day:hover:not(:disabled) .planning-calendar-add { opacity: 1; } }
-button.planning-calendar-day:focus-visible .planning-calendar-add { opacity: 1; }
+.planning-calendar-add { position: absolute; inset-block-start: calc(var(--space-1) / 2); inset-inline-end: calc(var(--space-1) / 2); visibility: hidden; }
+@media (hover: hover) {
+  .planning-calendar-day:has(.planning-calendar-add):hover:not(:disabled) { background: var(--calendar-add); color: var(--calendar-add-ink); }
+  .planning-calendar-day:hover:not(:disabled) .planning-calendar-add { visibility: visible; }
+}
+:root[data-tab-focus] .planning-calendar-day:focus-visible .planning-calendar-add { visibility: visible; }
 button.planning-calendar-day:disabled { cursor: wait; }
 /* Milestone dates are tiles in the Milestone's color with a 16/700 number: light, or dark --hero-ink on light colors. */
 .planning-calendar-milestone { position: relative; display: block; width: 35px; height: 35px; padding: 0; border: 0; border-radius: var(--control-radius); color: var(--calendar-tile-ink); font: 600 16px/1.1 'Geist Mono', monospace; cursor: pointer; }
@@ -65,7 +75,7 @@ button.planning-calendar-day:disabled { cursor: wait; }
 .planning-calendar-milestone:active:not(:disabled) { translate: 0 1px; }
 .planning-calendar-cluster-count { position: absolute; right: -3px; top: -5px; min-width: 16px; padding: 1px 3px; border-radius: var(--control-radius); background: var(--canvas); color: var(--ink); font: 12px/16px 'Geist Mono', monospace; }
 .planning-calendar-milestone:disabled { cursor: wait; }
-.planning-calendar-milestone.is-movable { cursor: grab; touch-action: none; }
+.planning-calendar-milestone.is-movable { cursor: grab; }
 /* A carried Milestone: the tile stays as a faint mark at its old day, a solid copy follows the pointer above everything,
    the day under the pointer gets the focus outline, and the whole page shows the grabbing hand without selecting text. */
 .planning-calendar-milestone.is-drag-source { opacity: .35; }
@@ -75,7 +85,10 @@ button.planning-calendar-day:disabled { cursor: wait; }
 /* While a tile is carried, the day under the pointer shows only the drop outline: no add tile, no hover card of another Milestone. */
 :root.is-carrying-milestone .planning-calendar-add, :root.is-carrying-milestone .planning-milestone-card { visibility: hidden; }
 /* Hover card of a Milestone date: title and past tag, due date with workdays, progress, cards, then the click/drag hint. */
-.planning-milestone-card { z-index: 130; display: flex; flex-direction: column; gap: 12px; width: 340px; max-width: calc(100vw - 24px); padding: 12px 0 0; border-radius: 4px; background: var(--planning-popover); color: var(--ink); box-shadow: var(--deck-settings-shadow, var(--shadow)); font-size: 12px; }
+/* 2026-11-26: the hover card comes out of its date like the other hover cards and goes back the same way. */
+.planning-milestone-card { z-index: 130; display: flex; flex-direction: column; gap: 12px; width: 340px; max-width: calc(100vw - 24px); padding: 12px 0 0; border-radius: 4px; background: var(--planning-popover); color: var(--ink); box-shadow: var(--deck-settings-shadow, var(--shadow)); font-size: 12px; animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.planning-milestone-card[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .planning-milestone-card { animation: none; } }
 .planning-milestone-card > section { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
 .planning-milestone-card header { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .planning-milestone-card header strong { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
@@ -100,6 +113,7 @@ button.planning-calendar-day:disabled { cursor: wait; }
   .planning-calendar-month-body { width: calc(7 * var(--control-target-touch, 44px)); }
   .planning-calendar-month table { width: calc(7 * var(--control-target-touch, 44px) + 19px); }
   .planning-calendar-month td, .planning-calendar-milestone { width: var(--control-target-touch, 44px); height: var(--control-target-touch, 44px); }
+  .planning-calendar-month { contain-intrinsic-block-size: auto calc(32px + (var(--calendar-weeks) + 1) * var(--control-target-touch, 44px)); }
   .planning-calendar-setup, .planning-calendar-close { min-height: var(--control-target-touch, 44px); height: auto; }
   .planning-calendar-close { width: var(--control-target-touch, 44px); }
   .planning-calendar-panel-header { grid-template-columns: minmax(0, 1fr) var(--control-target-touch, 44px); }

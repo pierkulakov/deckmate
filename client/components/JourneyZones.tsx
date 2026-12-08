@@ -7,11 +7,19 @@ import { JourneyMiniCard, JourneyWaves, journeyStepLabel } from './JourneyMiniCa
 import { JourneyStepMetricsBadge } from './JourneyMetrics.tsx';
 import { Button } from './ui/button.tsx';
 import { defineText, useText } from '../i18n.ts';
+import { formatShortcut } from '../shortcut-format.ts';
 
 const text = defineText({
   addStep: 'Add step',
   selectStep: (title: string) => `Select step ${title}`,
   moveStep: (title: string) => `Move step ${title}`,
+  sortableStep: 'sortable step',
+  dragInstructions: (space: string, arrows: string, escape: string) => `Press ${space} to pick up the step. Use the ${arrows.toLowerCase()} to choose its position. Press ${space} to drop or ${escape} to cancel.`,
+  lifted: (name: string) => `Picked up “${name}”.`,
+  position: (name: string, zone: string, place: number) => `“${name}”: position ${place} in “${zone}”.`,
+  dropped: (name: string, zone: string, place: number) => `Placed “${name}” at position ${place} in “${zone}”.`,
+  outside: 'Outside the step zones.',
+  cancelled: 'Move cancelled. The step order is unchanged.',
   zoneTitle: 'Zone title',
   renameZone: (title: string) => `Rename zone ${title}`,
   moveZoneUp: (title: string) => `Move zone ${title} up`,
@@ -21,6 +29,13 @@ const text = defineText({
   addStep: 'Добавить шаг',
   selectStep: (title: string) => `Выбрать шаг ${title}`,
   moveStep: (title: string) => `Переместить шаг ${title}`,
+  sortableStep: 'перемещаемый шаг',
+  dragInstructions: (space: string, arrows: string, escape: string) => `Нажмите ${space.toLowerCase()}, чтобы поднять шаг. ${arrows} меняют позицию. ${space} завершает перенос, ${escape} отменяет.`,
+  lifted: (name: string) => `Поднят шаг «${name}».`,
+  position: (name: string, zone: string, place: number) => `«${name}»: позиция ${place} в зоне «${zone}».`,
+  dropped: (name: string, zone: string, place: number) => `Шаг «${name}» на позиции ${place} в зоне «${zone}».`,
+  outside: 'За пределами зон шагов.',
+  cancelled: 'Перенос отменён. Порядок шагов не изменился.',
   zoneTitle: 'Название зоны',
   renameZone: (title: string) => `Переименовать зону ${title}`,
   moveZoneUp: (title: string) => `Зону ${title} вверх`,
@@ -39,8 +54,8 @@ interface StepSelection {
 function SortableStep({ step, decks, disabled, dragged, selection, metrics, onOpen }: {
   step: CatalogJourneyStep; decks: CatalogDeck[]; disabled: boolean; dragged: RefObject<boolean>; selection: StepSelection | null; metrics?: JourneyStepMetrics; onOpen: (id: string) => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: step.id, disabled, data: { zoneId: step.zoneId, kind: 'step' } });
   const t = useText(text);
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: step.id, disabled, attributes: { roleDescription: t.sortableStep }, data: { zoneId: step.zoneId, kind: 'step' } });
   const chosen = selection?.chosenIds.has(step.id) ?? false;
   return <div ref={setNodeRef} className={'journey-sortable-step' + (isDragging ? ' is-dragging' : '')} style={{ transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined, transition }} onPointerDown={event => { if (event.pointerType === 'mouse') listeners?.onPointerDown?.(event); }}>
     <JourneyMiniCard title={step.title} effort={step.effort} priority={step.priority} deckTitle={decks.find(deck => deck.id === step.deckId)?.title ?? ''} selected={selection && selection.chosenIds.size > 0 ? chosen : undefined} badge={<JourneyStepMetricsBadge metrics={metrics} />} onClick={event => {
@@ -86,6 +101,7 @@ export function JourneyZones({ zones, steps, decks, disabled, selectedIds, onSel
   metrics?: ReadonlyMap<string, JourneyStepMetrics>;
   onZonesChange: (zones: CatalogJourneyZone[]) => void; onStepsChange: (steps: CatalogJourneyStep[]) => void; onOpen: (id: string) => void; onAdd: (zoneId: string) => void;
 }) {
+  const t = useText(text);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   // The click that ends a pointer drag lands on the dragged card; it must not open the step sheet.
   const dragged = useRef(false);
@@ -127,12 +143,13 @@ export function JourneyZones({ zones, steps, decks, disabled, selectedIds, onSel
   }
   const selection = onSelectionChange ? { chosenIds: new Set(selectedIds ?? []), toggleStep, clickStep } : null;
 
-  function finishDrag({ active, over }: DragEndEvent) {
-    window.setTimeout(() => { dragged.current = false; }, 0);
-    if (disabled || !over || active.id === over.id) return;
+  function dropResult({ active, over }: Pick<DragEndEvent, 'active' | 'over'>) {
+    if (!over || disabled) return null;
     const moving = steps.find(step => step.id === active.id);
-    const zoneId = over.data.current?.zoneId as string | undefined;
-    if (!moving || !zoneId || !zones.some(zone => zone.id === zoneId)) return;
+    const zone = zones.find(candidate => candidate.id === over.data.current?.zoneId);
+    if (!moving || !zone) return null;
+    const zoneId = zone.id;
+    if (active.id === over.id) return { steps, moving, zone };
     const next = steps.filter(step => step.id !== active.id);
     let insertion = next.findIndex(step => step.id === over.id);
     if (insertion < 0) {
@@ -140,7 +157,19 @@ export function JourneyZones({ zones, steps, decks, disabled, selectedIds, onSel
       insertion = lastIndex < 0 ? next.length : lastIndex + 1;
     } else if (moving.zoneId === zoneId && steps.indexOf(moving) < steps.findIndex(step => step.id === over.id)) insertion += 1;
     next.splice(insertion, 0, { ...moving, zoneId });
-    onStepsChange(next);
+    return { steps: next, moving, zone };
+  }
+  function announcePosition(event: Pick<DragEndEvent, 'active' | 'over'>, dropped: boolean) {
+    const result = dropResult(event);
+    if (!result) return dropped ? t.cancelled : t.outside;
+    const place = result.steps.filter(step => step.zoneId === result.zone.id).findIndex(step => step.id === result.moving.id) + 1;
+    const message = dropped ? t.dropped : t.position;
+    return message(journeyStepLabel(result.moving.title), result.zone.title, place);
+  }
+  function finishDrag(event: DragEndEvent) {
+    window.setTimeout(() => { dragged.current = false; }, 0);
+    const result = dropResult(event);
+    if (result && result.steps !== steps) onStepsChange(result.steps);
   }
   function moveZone(index: number, direction: number) {
     const next = [...zones];
@@ -148,7 +177,13 @@ export function JourneyZones({ zones, steps, decks, disabled, selectedIds, onSel
     next.splice(index + direction, 0, moving!);
     onZonesChange(next);
   }
-  return <DndContext sensors={sensors} collisionDetection={arguments_ => { const hits = pointerWithin(arguments_); return hits.length ? hits : closestCenter(arguments_); }} onDragStart={() => { dragged.current = true; }} onDragCancel={() => { window.setTimeout(() => { dragged.current = false; }, 0); }} onDragEnd={finishDrag}>
+  return <DndContext sensors={sensors} collisionDetection={arguments_ => { const hits = pointerWithin(arguments_); return hits.length ? hits : closestCenter(arguments_); }} onDragStart={() => { dragged.current = true; }} onDragCancel={() => { window.setTimeout(() => { dragged.current = false; }, 0); }} onDragEnd={finishDrag}
+    accessibility={{ screenReaderInstructions: { draggable: t.dragInstructions(formatShortcut({ key: 'Space' }).name, formatShortcut({ key: 'ArrowKeys' }).name, formatShortcut({ key: 'Escape' }).name) }, announcements: {
+      onDragStart: ({ active }) => t.lifted(journeyStepLabel(steps.find(step => step.id === active.id)?.title ?? '')),
+      onDragOver: event => announcePosition(event, false),
+      onDragEnd: event => announcePosition(event, true),
+      onDragCancel: () => t.cancelled,
+    } }}>
     {zones.map((zone, index) => <StepZone key={zone.id} zone={zone} steps={steps.filter(step => step.zoneId === zone.id)} decks={decks} disabled={disabled} first={index === 0} last={index === zones.length - 1} dragged={dragged} selection={selection} metrics={metrics}
       onRename={title => onZonesChange(zones.map(candidate => candidate.id === zone.id ? { ...candidate, title } : candidate))} onMove={direction => moveZone(index, direction)} onRemove={() => onZonesChange(zones.filter(candidate => candidate.id !== zone.id))}
       onOpen={onOpen} onAdd={() => onAdd(zone.id)} canAdd={steps.length < 30} />)}

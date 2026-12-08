@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import type { CatalogView } from '../../src/catalog-contracts.ts';
 import type { CatalogAction } from '../../client/useCatalog.ts';
 import { ApplyJourneyPanel } from '../../client/components/JourneyPanel.tsx';
@@ -16,7 +17,7 @@ const fixture = {
   render(catalog: CatalogView, mode = 'apply', lang: Lang = 'ru') {
     fixture.actions = []; fixture.imports = []; fixture.reads = 0; fixture.fresh = catalog; fixture.failure = null;
     setLang(lang);
-    root.render(<View key={++revision} initial={catalog} mode={mode} />);
+    flushSync(() => root.render(<View key={++revision} initial={catalog} mode={mode} />));
   },
 };
 let revision = 0;

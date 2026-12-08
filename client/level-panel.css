@@ -1,27 +1,20 @@
-/* The level badge, the Level panel and the page narrowing while the panel is open (2026-11-05).
+/* The level badge and the Level panel (2026-11-05).
    Colors come only from theme tokens; the success color is the card-state token --card-highlight,
    darkened with ink in the light theme so done quests keep AA text contrast in both themes. */
-:root { --level-panel-width: 344px; --level-done: color-mix(in srgb, var(--card-highlight) 60%, var(--ink)); }
+:root { --level-done: color-mix(in srgb, var(--card-highlight) 60%, var(--ink)); }
 :root.dark { --level-done: var(--card-highlight); }
 
-/* While the panel is docked the page under the top bar narrows by its width instead of hiding under it; the top bar
-   keeps its full width, so the badge stays where it was clicked. LevelPanel marks the root with data-level-panel while it is
-   open (2026-11-09): a :has() on the app shell restyled the whole page on every DOM change under it. */
-:root[data-level-panel] .workspace > :not(.topbar) { margin-right: var(--level-panel-width); }
-@media (min-width: 900px) {
-  :root[data-level-panel] .deck-gallery .deck-gallery-header,
-  :root[data-level-panel] .deck-gallery .catalog-heading-actions,
-  :root[data-level-panel] :is(.deck-gallery, .card-scope-view) .catalog-browser-navigation { flex-wrap: wrap; }
-  :root[data-level-panel] :is(.deck-gallery, .card-scope-view) .catalog-browser-navigation { row-gap: 8px; }
-}
-
-.level-panel { position: fixed; top: var(--topbar-height, 52px); right: 0; bottom: 0; z-index: 65; display: flex; flex-direction: column; width: var(--level-panel-width); background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); animation: level-panel-in var(--motion-material) var(--ease-out); }
+/* 2026-11-26: the panel lies over the page at every width. Docked, it narrowed the page by its own width, and on
+   windows up to about 1420 px the project row then took a second line, so everything under it jumped as the panel
+   opened and closed. It starts under the top bar, so the badge stays where it was clicked. LevelBadge keeps the closed
+   panel mounted, inert, until its exit ends. */
+.level-panel { position: fixed; top: var(--topbar-height, 52px); right: 0; bottom: 0; z-index: 65; display: flex; flex-direction: column; width: min(344px, calc(100vw - 24px)); background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); animation: level-panel-in var(--motion-material) var(--ease-out); }
+.level-panel[data-state="closed"] { animation: level-panel-out var(--motion-exit) var(--ease-exit) forwards; }
 @keyframes level-panel-in { from { opacity: 0; transform: translateX(20px); } }
-
-/* In windows narrower than 900 px the panel lies over the page instead of squeezing it. */
-@media (max-width: 899px) {
-  :root[data-level-panel] .workspace > :not(.topbar) { margin-right: 0; }
-  .level-panel { width: min(var(--level-panel-width), calc(100vw - 24px)); box-shadow: var(--shadow); }
+@keyframes level-panel-out { to { opacity: 0; transform: translateX(20px); } }
+/* 2026-11-22: on a phone the panel takes the full width; a 24 px page strip beside it only collected clipped text. */
+@media (max-width: 600px) {
+  .level-panel { width: 100vw; border-left: 0; }
 }
 
 .level-panel-head { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; padding: 14px 12px 10px 16px; border-bottom: 1px solid var(--line); }
@@ -35,14 +28,15 @@
 /* «All quests done» is words, not a counter: the text face, in the success color. */
 .level-panel-xp.is-done { color: var(--level-done); font: 600 13px var(--font-sans); }
 .level-panel-xpbar { height: 6px; margin: 0 16px 4px; border-radius: 3px; background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.level-panel-xpbar i { display: block; height: 100%; border-radius: 3px; background: var(--mint-edge, var(--card-highlight)); transition: width var(--motion-material) var(--ease-out); }
+/* 2026-11-26: the fill spans the track and slides in from the left; the track clips it, so its rounded end stays round. */
+.level-panel-xpbar i { display: block; height: 100%; border-radius: 3px; background: var(--mint-edge, var(--card-highlight)); transition: transform var(--motion-material) var(--ease-out); }
 .level-panel-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 10px 10px 24px 12px; overflow-y: auto; }
 
-.level-chapter-head { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 7px 9px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; }
+.level-chapter-head { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; }
 .level-chapter-head:hover:not(:disabled) { background: var(--hover); }
 .level-chapter-head > svg { flex: 0 0 auto; color: var(--muted); }
 .level-chapter-check { color: var(--level-done); }
-.level-chapter-bar { flex: 0 0 44px; width: 44px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
+.level-chapter-bar { flex: 0 0 32px; width: 32px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
 .level-chapter-bar i { display: block; height: 100%; border-radius: 2px; background: var(--mint-edge, var(--card-highlight)); }
 .level-chapter-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .level-chapter-progress { flex: 0 0 auto; color: var(--muted); font: 11px 'Geist Mono', monospace; }
@@ -51,14 +45,14 @@
 .level-chapter.is-done .level-chapter-title { color: var(--muted); }
 .level-chapter-quests { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px; padding-left: 15px; }
 
-.level-chapter.is-locked { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 7px 9px; border-radius: var(--control-radius); color: var(--muted); font-size: 13px; font-weight: 500; }
+.level-chapter.is-locked { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: var(--space-2) var(--space-3); border-radius: var(--control-radius); color: var(--muted); font-size: 13px; font-weight: 500; }
 .level-chapter.is-locked > svg { flex: 0 0 auto; }
 .level-chapter.is-locked > svg:last-child { margin-left: auto; }
 
 .level-divider { margin: 10px 9px 6px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
 
-.level-quest.is-done { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: var(--control-radius); color: var(--muted); font-size: 13px; }
-.level-quest.is-done > svg { flex: 0 0 auto; color: var(--level-done); }
+.level-quest.is-done { border-radius: var(--control-radius); color: var(--muted); }
+.level-quest.is-done .level-quest-row > svg { color: var(--level-done); rotate: none; }
 .level-quest.is-open { border-radius: var(--control-radius); color: var(--ink); }
 .level-quest.is-open:has(.level-quest-row[aria-expanded='true']) { background: var(--surface); }
 .level-quest-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: var(--control-radius); background: transparent; color: inherit; font-size: 13px; font-weight: 500; text-align: left; }
@@ -68,6 +62,7 @@
 .level-quest-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .level-quest-hint { display: flex; flex-direction: column; align-items: start; gap: 9px; padding: 1px 9px 9px 30px; color: inherit; font-size: 13px; line-height: 1.55; }
 .level-quest-hint p { margin: 0; }
+.level-quest-hint [role='status']:empty { display: none; }
 .level-quest-hint p, .level-quest-hint code { overflow-wrap: anywhere; }
 .level-quest-hint code { padding: 1px 4px; border-radius: var(--control-radius); background: var(--ground); color: var(--ink); font-family: 'Geist Mono', monospace; font-size: var(--text-help-size); }
 @media (pointer: coarse) {
@@ -84,25 +79,30 @@
     2026-11-12: the card keeps its 24px face inside the larger touch target. */
 .level-badge { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: 4px; background: transparent; padding: 0; }
 @media (pointer: coarse) { .level-badge { min-width: var(--control-target-touch); min-height: var(--control-target-touch); } }
-.level-badge-card { display: grid; place-items: center; width: 24px; height: 28px; border: 1px solid var(--mark-back); border-radius: 3px; background: var(--mark-front); color: var(--count-face); font: 500 11px 'Geist Mono', monospace; line-height: 1; transition: filter var(--control-hover-duration) ease-out; }
+.level-badge-card { display: grid; place-items: center; width: 24px; height: 28px; border: 1px solid var(--mark-back); border-radius: 3px; background: var(--mark-front); color: var(--count-face); font: 500 11px 'Geist Mono', monospace; line-height: 1; transition: border-color var(--control-hover-duration) var(--ease-out); }
 :root.dark .level-badge-card { border-color: var(--mark-front); background: var(--mark-back); }
-/* 2026-11-06: hover and the open panel lighten the card as the planning markers do; a focus-colored edge was lost in the dark
-   theme, where the card's own edge already has nearly that color. Plain buttons press 1px like the shared .ui-button. */
-.level-badge:hover .level-badge-card, .level-badge[aria-expanded='true'] .level-badge-card { filter: brightness(1.12); }
+/* 2026-11-18: keep the number's contrast while distinguishing hover and the open panel. */
+.level-badge:hover .level-badge-card, .level-badge[aria-expanded='true'] .level-badge-card { border-color: var(--mark); }
 .level-badge:active:not(:disabled), .level-chapter-head:active:not(:disabled), .level-quest-row:active:not(:disabled) { translate: 0 1px; }
 .level-badge-bar { width: 24px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
-.level-badge-bar i { display: block; height: 100%; background: var(--mint-edge, var(--card-highlight)); }
+/* 2026-11-29: a gain fills the bar over the badge pop instead of snapping in the frame the XP arrives. */
+.level-badge-bar i { display: block; height: 100%; background: var(--mint-edge, var(--card-highlight)); transition: width var(--motion-material) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .level-badge-bar i { transition: none; } }
 .level-badge-card.is-pop { animation: level-pop var(--motion-material) var(--ease-out); }
 @keyframes level-pop { 40% { transform: scale(1.14); } }
 
-/* The XP gain lives its 1.4 s beside the badge: above it the 52 px top bar offers less room than the toast itself. */
-.level-badge-toast { position: absolute; right: calc(100% + 8px); top: 50%; translate: 0 -50%; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--level-done); font: 500 11px 'Geist Mono', monospace; white-space: nowrap; pointer-events: none; animation: level-toast 1400ms ease-out forwards; }
-@keyframes level-toast { 0% { opacity: 0; translate: 0 calc(-50% + 2px); } 10% { opacity: 1; translate: 0 -50%; } 72% { opacity: 1; } 100% { opacity: 0; translate: 0 calc(-50% - 2px); } }
+/* 2026-11-26: the XP gain lives its 1.4 s under the badge, just below the top bar: beside the badge it lay over the
+   neighbouring top-bar controls. It hangs from the badge's right edge, which is the last thing before the window's
+   edge, rises towards the badge and fades there. The badge is centred in the 52 px chrome row, so the offset is the
+   rest of the header below the badge's top edge plus a 6 px gap; a header with a tab row of its own is cleared too.
+   The layer sits above the page and the Level panel. */
+.level-badge-toast { position: absolute; z-index: 66; right: 0; top: calc(var(--topbar-height, 52px) - (52px - 100%) / 2 + 6px); padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--level-done); font: 500 11px 'Geist Mono', monospace; white-space: nowrap; pointer-events: none; animation: level-toast 1400ms ease-out forwards; }
+@keyframes level-toast { 0% { opacity: 0; translate: 0 3px; } 10% { opacity: 1; translate: 0 0; } 72% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: 0 -3px; } }
 @keyframes level-toast-still { 0% { opacity: 0; } 10% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
 /* Reduced motion keeps the appear-and-fade (opacity only) at full length: the global duration clamp would erase it. */
 @media (prefers-reduced-motion: reduce) {
   .level-badge-toast { animation-name: level-toast-still; animation-duration: 1400ms !important; }
   .level-badge-card.is-pop { animation: none; }
-  .level-panel { animation: none; }
+  .level-panel, .level-panel[data-state="closed"] { animation: none; }
   .show-me-ring { animation: none; }
 }

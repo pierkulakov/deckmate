@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { CatalogCard, CatalogMember } from '../../src/catalog-contracts.ts';
 import type { SubCardVisualState } from '../sub-card-state.ts';
 import { defineText, useText } from '../i18n.ts';
-import { CardOwnerAvatar, memberForOwner } from './CardOwnerAvatar.tsx';
+import { OwnerLabel, memberForOwner } from './CardOwnerAvatar.tsx';
 
 export const journeyTrackText = defineText({
   progress: 'Journey progress',
@@ -99,8 +99,7 @@ export function JourneyTrackMenu({ children, title, version, description, member
               <span className="journey-track-menu-step-text">
                 <span className="journey-track-menu-step-name">{index + 1}. {step.title}</span>
                 <span className="journey-track-menu-step-meta">
-                  <CardOwnerAvatar owner={step.owner} members={members} />
-                  <span>{owner}</span>{after && <span> · {after}</span>}
+                  <OwnerLabel owner={step.owner} members={members} label={owner} />{after && <span> · {after}</span>}
                 </span>
               </span>
               <span className="journey-track-menu-step-state" data-state={step.state}>{step.stateLabel}</span>

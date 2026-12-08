@@ -43,7 +43,7 @@ it('rejects an option the command ignores, naming the command and its options', 
     /--owner is not available for show\. Options for show: --fields, --lines, --data, --source, --read-only\./u);
   expect(stderr).toContain('Run deckmate project show --help for an example.');
   await expectRejected(['brief', 'c-1a2b3c4d5e', '--lines', '1-2'], /--lines is not available for brief\. Options for brief: --budget, --json/u);
-  await expectRejected(['map', '--text', 'шаги'], /--text is not available for map\. Options for map: --data, --source, --read-only/u);
+  await expectRejected(['map', '--text', 'шаги'], /--text is not available for map\. Options for map: --strict, --data, --source, --read-only/u);
 });
 
 it('rejects misplaced options for module commands, not only built-in ones', async () => {
@@ -71,6 +71,26 @@ it('still accepts the options a command declares, wherever they stand', async ()
   const hand = await runProject(['hand', '--limit', '3', '--data', directory]);
   expect(hand.stderr).toBe('');
   expect(JSON.parse(hand.stdout).hands).toEqual([]);
+});
+
+// 2026-11-22: create --tracks and report --rev must clear option validation and reach the command itself.
+it('accepts create --tracks and report --rev, failing later in the command instead', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'deckmate-cli-options-'));
+  directories.push(directory);
+  const created = await runProject(['create', 'Title', '--tracks', 'sound', '--member', 'glm', '--data', directory]).then(
+    result => { throw new Error(`expected a rejection, got success: ${result.stdout.slice(0, 200)}`); },
+    error => error,
+  );
+  expect(created.code).toBe(1);
+  expect(created.stderr).not.toContain('--tracks is not available');
+  expect(created.stderr).toMatch(/^create: /mu);
+  const reported = await runProject(['report', 'c-1a2b3c4d5e', '--file', 'report.md', '--rev', 'deaddeaddead', '--member', 'glm', '--data', directory]).then(
+    result => { throw new Error(`expected a rejection, got success: ${result.stdout.slice(0, 200)}`); },
+    error => error,
+  );
+  expect(reported.code).toBe(1);
+  expect(reported.stderr).not.toContain('--rev is not available');
+  expect(reported.stderr).toMatch(/^report: /mu);
 });
 
 it('passes option validation before command work, so a valid option reaches the command itself', async () => {

@@ -29,7 +29,7 @@ it('counts only active cards and unapplied decisions in the board pool', () => {
   expect(html).toContain('Так.');
   expect(html).toContain('Вопрос: Как?');
   expect(html).not.toContain('Внести в:');
-  expect(html).toContain('Ответ: Майя');
+  expect(html).toContain('Автор ответа: Майя');
   expect(html).toContain('2026-11-12');
   expect(html).toContain('Агент автоматически не запускается');
   expect(renderToStaticMarkup(<DecisionPool catalog={catalog([card('d')])} onOpen={() => {}} />)).toContain('ответы, которые ещё нужно внести');

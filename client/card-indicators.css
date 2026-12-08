@@ -25,15 +25,27 @@
 .card-gate-tracks > span { position: relative; flex: 1; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); }
 .card-gate-tracks i { position: absolute; inset: 0 auto 0 0; display: block; background: var(--accepted-metal); }
 .card-gate-indicator.is-blocked .card-gate-tracks > span:first-child { background: var(--danger); }
-/* 2026-11-05: the face hit area stays behind its sibling property buttons, preserving click and drag on empty space. */
-.deck-card-face { position: relative; z-index: 2; display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 8px 7px 5px; }
+/* 2026-11-05: the face hit area stays behind its sibling property buttons, preserving click and drag on empty space.
+   2026-11-26: the top inset is deeper than the side one, so a title clears the tile's corner rather than pressing into it. */
+.deck-card-face { position: relative; z-index: 2; display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 12px 7px 5px; }
 .deck-card .deck-card-face > button.deck-card-open { position: static; padding: 0; }
 .deck-card-face > .deck-card-open::after { content: ''; position: absolute; inset: 0; }
+/* 2026-12-07: on a precise pointer the band's bare metal opens the card like the face: the band lets clicks through, its
+   property buttons, owner medallion and tooltips keep their own, and the opener's hit area runs down to the tile's inner
+   bottom edge (an affiliation strip of 18px sits above the face of a Sub Card). A drag started on the band still lifts the
+   whole tile through that opener. Touch keeps its disjoint property lanes. */
+@media (hover: hover) and (pointer: fine) {
+  .deck-card-band { pointer-events: none; }
+  .deck-card-band :where(button, .deck-card-owner-medallion, [title]) { pointer-events: auto; }
+  .deck-card-face > .deck-card-open::after { bottom: calc(100% + 2px - var(--tile-height)); }
+  .deck-card:has(> .card-family-trigger) .deck-card-face > .deck-card-open::after { bottom: calc(100% + 2px + 18px - var(--tile-height)); }
+}
 .deck-card:has(> .card-family-trigger) .deck-card-face { padding-top: 7px; }
 .deck-card-face-meta { display: flex; flex-direction: column; flex: 0 0 auto; gap: 3px; min-width: 0; margin-top: auto; padding-top: 3px; color: var(--card-muted); }
 .deck-card-face-meta:empty { display: none; }
 /* 2026-11-11: a separate Hand row leaves the centered medallion clear without squeezing the status line. */
 .deck-card-hand-row { display: flex; align-items: center; gap: 5px; min-height: 14px; }
+.deck-card:has(> .deck-card-band > .deck-card-owner-medallion) .deck-card-hand-row { padding-bottom: var(--space-2); }
 .hand-slot .deck-card-hand-row > .card-hand-indicator { display: none; }
 .card-face-status { display: flex; align-items: baseline; gap: 3px; min-width: 0; font-size: 10px; line-height: 14px; font-weight: 400; }
 .card-face-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

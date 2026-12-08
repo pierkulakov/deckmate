@@ -746,45 +746,150 @@ it.each(['bytes', 'mtime'])('rechecks incomplete owner %s after acquiring the re
     ? expect.stringContaining('successor') : '');
 });
 
-it.each(['EPERM', 'EACCES', 'EBUSY'])('retries %s from exclusive publication and owner reads instead of failing', async code => {
+it.each(['EPERM', 'EACCES', 'EBUSY'])('bounds Windows %s publication retries without reading an owner and preserves the cause', async code => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
   const { filename } = await lockOwner(process.pid);
   const delay = controlRetryClock();
-  let attempts = 0;
-  let released = false;
-  let readFailed = false;
+  const failure = Object.assign(new Error('Cannot publish lock'), { code });
+  let ownerReads = 0;
   vi.mocked(filesystem.open).mockImplementation(async (...args) => {
-    if (String(args[0]) === filename && !readFailed) {
-      readFailed = true;
-      throw Object.assign(new Error('Busy'), { code });
-    }
+    if (String(args[0]) === filename) ownerReads += 1;
     return actual.open(...args);
   });
   vi.mocked(filesystem.link).mockImplementation(async (...args) => {
-    if (String(args[1]) === filename && attempts++ < 2) throw Object.assign(new Error('Busy'), { code });
-    if (!released) { released = true; await rm(filename); }
+    if (String(args[1]) === filename) throw failure;
     return actual.link(...args);
   });
   const mutate = vi.fn(async () => 'written');
-  expect(await withProjectWriteLock(root, mutate, { timeoutMs: 200, retryMs: 2 })).toBe('written');
-  expect(mutate).toHaveBeenCalledTimes(1);
-  expect(attempts).toBe(3);
-  expect(readFailed).toBe(true);
-  expect(delay.mock.calls.map(([ms]) => ms)).toEqual([2, 2]);
+  await expect(withProjectWriteLock(root, mutate, { timeoutMs: 200, retryMs: 2 })).rejects.toMatchObject({
+    status: 503, saved: false, cause: failure, message: expect.stringContaining(code),
+  });
+  expect(mutate).not.toHaveBeenCalled();
+  expect(filesystem.link).toHaveBeenCalledTimes(process.platform === 'win32' ? 5 : 1);
+  expect(ownerReads).toBe(0);
+  expect(delay.mock.calls.map(([ms]) => ms)).toEqual(process.platform === 'win32' ? [25, 50, 75, 100] : []);
+  expect(await filesystem.readdir(path.dirname(filename))).toEqual([path.basename(filename)]);
+});
+
+it('reports persistent permission failure after bounded Windows retries as an unsaved 503 with its cause', async () => {
+  const delay = controlRetryClock();
+  const mutate = vi.fn();
+  const failure = Object.assign(new Error('Access denied'), { code: 'EPERM' });
+  vi.mocked(filesystem.open).mockRejectedValue(failure);
+  try {
+    await expect(withProjectWriteLock(root, mutate, { timeoutMs: 10, retryMs: 2 }))
+      .rejects.toMatchObject({ status: 503, saved: false, cause: failure, message: expect.stringContaining('EPERM') });
+    expect(mutate).not.toHaveBeenCalled();
+    expect(filesystem.open).toHaveBeenCalledTimes(process.platform === 'win32' ? 5 : 1);
+    expect(delay.mock.calls.map(([ms]) => ms)).toEqual(process.platform === 'win32' ? [25, 50, 75, 100] : []);
+  } finally { vi.mocked(filesystem.open).mockReset(); }
+});
+
+it.runIf(process.platform === 'win32').each(['link', 'temporary'] as const)('recovers from transient EPERM during lock %s publication', async stage => {
+  const filename = await projectCacheFile(root, 'write');
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const delay = controlRetryClock();
+  let injected = false;
+  vi.mocked(filesystem.link).mockImplementation(async (...args) => {
+    if (stage === 'link' && args[1] === filename && !injected) {
+      injected = true;
+      throw Object.assign(new Error('Delete pending'), { code: 'EPERM' });
+    }
+    return actual.link(...args);
+  });
+  vi.mocked(filesystem.open).mockImplementation(async (...args) => {
+    if (stage === 'temporary' && args[1] === 'wx' && !injected) {
+      injected = true;
+      throw Object.assign(new Error('Antivirus handle'), { code: 'EPERM' });
+    }
+    return actual.open(...args);
+  });
+  const mutate = vi.fn(async () => 'written');
+  expect(await withProjectWriteLock(root, mutate)).toBe('written');
+  expect(injected).toBe(true);
+  expect(mutate).toHaveBeenCalledOnce();
+  expect(delay.mock.calls.map(([ms]) => ms)).toEqual([25]);
   expect(await filesystem.readdir(path.dirname(filename))).toEqual([]);
 });
 
-it('turns persistent permission contention into an unsaved 503 at the deadline', async () => {
+it.runIf(process.platform === 'win32')('retries delete-pending EPERM from owner open before acquiring the released lock', async () => {
+  const { filename } = await lockOwner(process.pid);
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
   const delay = controlRetryClock();
-  const mutate = vi.fn();
-  vi.mocked(filesystem.open).mockRejectedValue(Object.assign(new Error('Busy'), { code: 'EPERM' }));
-  try {
-    await expect(withProjectWriteLock(root, mutate, { timeoutMs: 10, retryMs: 2 }))
-      .rejects.toMatchObject({ status: 503, saved: false });
-    expect(mutate).not.toHaveBeenCalled();
-    expect(filesystem.open).toHaveBeenCalledTimes(6);
-    expect(delay.mock.calls.map(([ms]) => ms)).toEqual([2, 2, 2, 2, 2]);
-  } finally { vi.mocked(filesystem.open).mockReset(); }
+  let injected = false;
+  vi.mocked(filesystem.open).mockImplementation(async (...args) => {
+    if (String(args[0]) === filename && !injected) {
+      injected = true;
+      await actual.unlink(filename);
+      throw Object.assign(new Error('Delete pending'), { code: 'EPERM' });
+    }
+    return actual.open(...args);
+  });
+  const mutate = vi.fn(async () => 'written');
+  expect(await withProjectWriteLock(root, mutate, { timeoutMs: 200, retryMs: 2 })).toBe('written');
+  expect(injected).toBe(true);
+  expect(mutate).toHaveBeenCalledOnce();
+  expect(delay.mock.calls.map(([ms]) => ms)).toEqual([25, 2]);
+  expect(await filesystem.readdir(path.dirname(filename))).toEqual([]);
+});
+
+it.runIf(process.platform === 'win32').each(['EPERM', 'EACCES', 'EBUSY'])('retries %s while removing its recovery guard', async code => {
+  const { filename } = await lockOwner(process.pid);
+  await writeFile(filename, '');
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const delay = controlRetryClock();
+  let attempts = 0;
+  vi.mocked(filesystem.unlink).mockImplementation(async target => {
+    if (String(target) === `${filename}.reap` && ++attempts === 1) {
+      throw Object.assign(new Error('Sharing violation'), { code });
+    }
+    return actual.unlink(target);
+  });
+  expect(await withProjectWriteLock(root, async () => 'recovered', { staleMs: 0, now: () => Date.now() + 1000 })).toBe('recovered');
+  expect(attempts).toBe(2);
+  expect(delay.mock.calls.map(([ms]) => ms)).toEqual([25]);
+  expect(await filesystem.readdir(path.dirname(filename))).toEqual([]);
+});
+
+it.runIf(process.platform === 'win32').each(['recovery', 'release'] as const)('retries a sharing violation unlinking the owner during %s', async phase => {
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  const filename = await projectCacheFile(root, 'write');
+  if (phase === 'recovery') {
+    const dead = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
+    expect(dead.status).toBe(0);
+    await lockOwner(dead.pid);
+  }
+  const delay = controlRetryClock();
+  let attempts = 0;
+  vi.mocked(filesystem.unlink).mockImplementation(async target => {
+    if (target === filename && ++attempts === 1) throw Object.assign(new Error('Sharing violation'), { code: 'EPERM' });
+    return actual.unlink(target);
+  });
+  const mutate = vi.fn(async () => 'written');
+  await expect(withProjectWriteLock(root, mutate)).resolves.toBe('written');
+  expect(mutate).toHaveBeenCalledOnce();
+  expect(attempts).toBe(phase === 'recovery' ? 3 : 2);
+  expect(delay.mock.calls.map(([ms]) => ms)).toEqual([25]);
+  expect(await filesystem.readdir(path.dirname(filename))).toEqual([]);
+});
+
+it.runIf(process.platform === 'win32')('does not unlink a replacement owner after a release retry delay', async () => {
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  const filename = await projectCacheFile(root, 'write');
+  const successor = JSON.stringify({ pid: process.pid, startedAt: Date.now(), token: 'successor' });
+  const failure = Object.assign(new Error('Sharing violation'), { code: 'EBUSY' });
+  let attempts = 0;
+  vi.mocked(filesystem.unlink).mockImplementation(async target => {
+    if (target === filename && ++attempts === 1) throw failure;
+    return actual.unlink(target);
+  });
+  vi.mocked(timers.setTimeout).mockImplementationOnce(async () => {
+    await actual.unlink(filename);
+    await writeFile(filename, successor, { mode: 0o600 });
+  });
+  await expect(withProjectWriteLock(root, async () => {})).rejects.toMatchObject({ status: 503, saved: true });
+  expect(attempts).toBe(1);
+  expect(await readFile(filename, 'utf8')).toBe(successor);
 });
 
 it.runIf(process.platform === 'win32').each(['EPERM', 'EACCES', 'EBUSY'])('retries temporary cleanup after %s without stranding a published owner', async code => {
@@ -804,6 +909,26 @@ it.runIf(process.platform === 'win32').each(['EPERM', 'EACCES', 'EBUSY'])('retri
   expect(failed).toBe(true);
   expect(mutate).toHaveBeenCalledOnce();
   expect(await filesystem.readdir(path.dirname(filename))).toEqual([]);
+});
+
+it('reports a preflight snapshot race as busy without running the write', async () => {
+  const actual = await vi.importActual<typeof filesystem>('node:fs/promises');
+  const filename = await projectCacheFile(root, 'write');
+  let injected = false;
+  vi.mocked(filesystem.lstat).mockImplementation(async (...args) => {
+    const stat = await actual.lstat(...args);
+    if (args[0] === filename && !injected) {
+      injected = true;
+      return Object.assign(stat, { mode: 0n });
+    }
+    return stat;
+  });
+  const mutate = vi.fn();
+  await expect(withProjectWriteLock(root, mutate)).rejects.toMatchObject({ status: 503, saved: false,
+    message: 'Another Deckmate process is writing this project; retry.' });
+  expect(injected).toBe(true);
+  expect(mutate).not.toHaveBeenCalled();
+  await expect(readFile(filename)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 it('does not enter or remove a successor if the published owner was replaced', async () => {

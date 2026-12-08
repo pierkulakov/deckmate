@@ -17,7 +17,7 @@ const chevrons: Record<CardPriority, readonly number[]> = {
 export function PriorityIcon({ priority, size = 16 }: { priority?: CardPriority | null; size?: number }) {
   const t = useText(text);
   const label = priority ? t.priority(priority) : t.noPriority;
-  return <span className="journey-priority-icon priority-icon" title={label}>
+  return <span className={'journey-priority-icon priority-icon' + (priority ? '' : ' is-unset')} title={label}>
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {priority ? chevrons[priority].map(y => <path key={y} d={`M3 ${y}l5 3 5-3`} />) : <path d="M5 8h6" />}
     </svg>

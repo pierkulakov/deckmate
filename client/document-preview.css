@@ -3,8 +3,18 @@
 .markdown th { border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; background: var(--ground); font-weight: 600; text-align: start; }
 .markdown thead + tbody tr:first-child td { background: transparent; font-weight: 400; }
 .document-preview-overlay { position: fixed; inset: 0; z-index: var(--z-preview-overlay); background: var(--scrim); animation: backdrop-fade var(--motion-panel) ease-out; }
-.document-preview-pane { position: fixed; z-index: var(--z-preview-pane); top: var(--space-3); right: var(--space-3); bottom: var(--space-3); width: min(980px, calc(100vw - 2 * var(--space-3))); max-height: calc(100dvh - 2 * var(--space-3)); min-width: 0; font-weight: 400; outline: none; animation: sheet-slide var(--motion-panel) var(--ease-panel); }
-.document-preview-pane.is-expanded { inset: var(--space-3); width: auto; }
+.document-preview-overlay[data-state="closed"] { animation: backdrop-out var(--motion-exit-quick) var(--ease-exit); }
+/* 2026-11-26: expanding widens the sheet from its right anchor, so its left edge travels and the centered text column
+   glides with it instead of jumping; the column keeps its width, so its lines do not rewrap. Only the expansion share
+   is animated: resizing the window still resizes the sheet at once. */
+@property --document-expansion { syntax: '<number>'; inherits: false; initial-value: 0; }
+.document-preview-pane { --document-side-width: min(980px, calc(100vw - 2 * var(--space-3))); --document-full-width: calc(100vw - 2 * var(--space-3));
+  position: fixed; z-index: var(--z-preview-pane); top: var(--space-3); right: var(--space-3); bottom: var(--space-3);
+  width: calc(var(--document-side-width) + (var(--document-full-width) - var(--document-side-width)) * var(--document-expansion));
+  max-height: calc(100dvh - 2 * var(--space-3)); min-width: 0; font-weight: 400; outline: none; animation: sheet-slide var(--motion-panel) var(--ease-panel);
+  transition: --document-expansion var(--motion-material) var(--ease-out); }
+.document-preview-pane[data-state="closed"] { animation: sheet-retreat var(--motion-exit-quick) var(--ease-exit); }
+.document-preview-pane.is-expanded { --document-expansion: 1; }
 .document-preview-header { align-items: flex-start; background: var(--surface); }
 .document-preview-navigation { display: flex; flex: 1; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .document-preview-navigation > .ui-button, .document-preview-file-icon { flex-shrink: 0; }
@@ -50,6 +60,7 @@
   .document-preview-pane, .document-preview-pane.is-expanded { inset: var(--space-3) var(--space-2); width: auto; }
   .document-preview-header { padding: var(--space-3); gap: var(--space-2); }
   .document-preview-file-icon { display: none; }
+  .document-preview-expand.ui-button { display: none; }
   .document-preview-toolbar { padding: var(--space-2) var(--space-3); }
   .document-preview-source { order: 1; flex-basis: 100%; flex-direction: row; justify-content: flex-end; gap: var(--space-2); }
   .document-preview-toolbar > .ui-button { margin-left: auto; }

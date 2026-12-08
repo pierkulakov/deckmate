@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { useRef } from 'react';
 import type { CatalogAction } from '../../client/useCatalog.ts';
 import type { CatalogCard, CatalogDeck, CatalogView, DeckKind } from '../../src/catalog-contracts.ts';
@@ -11,6 +12,7 @@ import type { ProjectPulse } from '../../src/pulse-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { setLang } from '../../client/i18n.ts';
 import '../../client/styles.css';
+import '../../client/motion.css';
 import '../../client/deck-cover.css';
 import '../../client/deck-settings.css';
 import '../../client/card-family.css';
@@ -93,41 +95,60 @@ function render(scene: 'family' | 'cover' | 'settings' | 'gallery' | 'capture', 
     const snapshot: WorkspaceSnapshot & { token: string } = { source: 'sandbox', token: 'capture-' + ++instance,
       projectName: 'Capture test', writable: options.writable !== false, editMode: options.writable === false ? 'read-only' : 'direct',
       iteration: { number: 1, goal: '', start: '' } };
-    root.render(<div key={instance} className="capture-fixture" data-instance={instance}>
+    flushSync(() => root.render(<div key={instance} className="capture-fixture" data-instance={instance}>
       <QuickCapture snapshot={snapshot} refreshKey={0} onOpenCard={id => opened.push(id)} />
-    </div>);
+    </div>));
     return instance;
   }
   if (scene === 'family') {
     const decks = (options.decks as DeckSpec[]) ?? [{ id: 'deck:trips', title: 'Trips', kind: 'task' }];
     try { localStorage.setItem('deckmate:recent-decks:inbox-flows', JSON.stringify(options.recent ?? [])); } catch { /* storage is optional */ }
-    root.render(<div style={{ width: 379, padding: '16px' }}><CardFamilyComposer key={++instance} parent={parent}
+    flushSync(() => root.render(<div style={{ width: 379, padding: '16px' }}><CardFamilyComposer key={++instance} parent={parent}
       catalog={catalogOf(decks, options.inboxDeckId as string | null ?? null, parent)} initialDeckId={options.initialDeckId as string | undefined}
       pending={false} onCreate={async action => { actions.push(action); return true; }} onCancel={noop}
-      onCreated={(cardId, deckId) => created.push({ cardId, deckId })} onDirtyChange={noop} /></div>);
+      onCreated={(cardId, deckId) => created.push({ cardId, deckId })} onDirtyChange={noop} /></div>));
     return;
   }
   if (scene === 'cover') {
     const deck: CatalogDeck = { id: 'deck:trips', title: String(options.title ?? 'Trips'), kind: 'task', spaceId: 'space:one', description: '', color: '#9258e5', icon: 'layers' };
-    root.render(<div className="catalog-deck-grid" style={{ padding: 24 }}><DeckCoverTile key={++instance} deck={deck}
+    flushSync(() => root.render(<div className="catalog-deck-grid" style={{ padding: 24 }}><DeckCoverTile key={++instance} deck={deck}
       counts={{ open: 0, accepted: 0, tasks: 0, review: 0 }} source="sandbox" disabled={false} writable={false} inbox={Boolean(options.inbox)}
-      canOpen={() => true} onOpen={noop} onSettings={noop} /></div>);
+      canOpen={() => true} onOpen={noop} onSettings={noop} /></div>));
     return;
   }
   if (scene === 'gallery') {
     history.replaceState(null, '', '/');
     const generated: DeckSpec[] = options.empty ? [] : Array.from({ length: 8 }, (_, index) => ({ id: `deck:${index}`, title: `Deck ${index}`, kind: 'task' }));
     const catalog = catalogOf((options.decks as DeckSpec[] | undefined) ?? generated, null);
+    if (options.hero) catalog.cards = [{ ...parent, deckId: catalog.decks[0].id }];
     if (options.spaces) catalog.spaces = options.spaces as CatalogView['spaces'];
+    if (options.journeys) catalog.journeys = options.journeys as CatalogView['journeys'];
+    const uploads = new Map<string, string>();
     Object.assign(gallery, { response: options.response ?? 'success', catalog });
     const pulse: ProjectPulse = { inProgress: { count: 0, ownerIds: [] }, review: { count: 0, oldestSince: null, deckId: null }, accepted: { days: Array(14).fill(0), total: 0 }, run: null, withoutDeck: 0 };
     window.fetch = async (input, init) => {
       const url = String(input);
+      if (url.startsWith('/api/file?')) {
+        const data = uploads.get(new URL(url, location.href).searchParams.get('path') ?? '');
+        if (data) return realFetch(data);
+      }
       if (url.startsWith('/api/catalog?')) return Response.json(catalog);
       if (url.startsWith('/api/project-pulse?')) return Response.json(pulse);
+      if (options.hero && url.startsWith('/api/card-content?')) return Response.json({ cardId: parent.id, title: parent.title, markdown: parent.markdown, sourceHash: parent.sourceHash });
+      if (options.hero && url.startsWith('/api/notifications')) return Response.json({ watching: [], watchHash: '' });
+      if (options.hero && url.startsWith('/api/attachments')) return Response.json({ hash: '', files: [], warnings: [] });
+      if (options.hero && url.startsWith('/api/card-activity')) return Response.json({ events: [], nextCursor: null });
       if (url === '/api/catalog' && init?.method === 'POST') {
         const action = JSON.parse(String(init.body)) as CatalogAction;
         actions.push(action);
+        if (action.action === 'create-deck') catalog.decks.push({ ...action, id: action.deckId! });
+        if (action.action === 'upload-cover') {
+          if (gallery.response === 'upload-offline') throw new TypeError('offline');
+          const cover = `tasks/deckmate-assets/covers/${crypto.randomUUID()}.webp`;
+          uploads.set(cover, action.dataUrl);
+          Object.assign(catalog.decks.find(deck => deck.id === action.deckId)!, { cover, style: 'artwork' });
+        }
+        if (action.action === 'delete-deck' && gallery.response === 'rejected') return Response.json({ message: 'Deck deletion rejected by server' }, { status: 422 });
         if (action.action === 'delete-space') {
           if (action.manifestHash !== catalog.manifestHash) return Response.json({ message: 'The catalog changed. Reopen the confirmation.' }, { status: 409 });
           if (gallery.response === 'rejected') return Response.json({ message: 'Space deletion rejected by server' }, { status: 422 });
@@ -150,14 +171,14 @@ function render(scene: 'family' | 'cover' | 'settings' | 'gallery' | 'capture', 
     const snapshot: WorkspaceSnapshot & { token: string } = { source: 'sandbox', token: 'test-token', projectName: 'Gallery test',
       writable: options.writable !== false, editMode: 'direct', iteration: { number: 1, goal: '', start: '' } };
     return catalogStore('sandbox').refresh().then(() => {
-      root.render(<DocumentPreviewProvider><div key={++instance} className="app-shell global-shell"><div className="workspace">
+      flushSync(() => root.render(<DocumentPreviewProvider><div key={++instance} className="app-shell global-shell"><div className="workspace">
         <header className="topbar global-topbar">Deckmate</header>
         <main className="workspace-main board-main"><Deck snapshot={snapshot} refreshKey={0} onEditing={noop} onStartFromTemplate={() => opened.push('template')} /></main>
-      </div></div></DocumentPreviewProvider>);
+      </div></div></DocumentPreviewProvider>));
     });
   }
   const kind = (options.deckKind as DeckKind) ?? 'asset';
-  root.render(<div style={{ width: 420, padding: 16 }}><SettingsShell key={++instance} catalog={catalogOf([{ id: 'deck:one', title: 'The deck', kind }], options.inboxDeckId as string | null ?? null)} source="sandbox" /></div>);
+  flushSync(() => root.render(<div style={{ width: 420, padding: 16 }}><SettingsShell key={++instance} catalog={catalogOf([{ id: 'deck:one', title: 'The deck', kind }], options.inboxDeckId as string | null ?? null)} source="sandbox" /></div>));
 }
 
 Object.assign(window, { inboxTest: { render, actions, created, opened, capture, gallery, refreshCatalog: () => catalogStore('sandbox').refresh() } });

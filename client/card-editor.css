@@ -19,14 +19,18 @@
 .card-content-reading-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
 .card-content-reading-actions > .ui-button { flex-shrink: 0; }
 .card-content-readonly { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
-.card-content-conflict { padding: 14px; border: 1px solid color-mix(in srgb, var(--warning-ink) 35%, var(--line)); border-radius: var(--glass-radius); background: var(--warning-bg); }
-.card-content-conflict > p { margin: 0 0 12px; color: var(--warning-ink); font-size: 12px; line-height: 1.6; }
-.card-content-conflict-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.card-content-conflict-columns section { min-width: 0; }
-.card-content-conflict-columns h3 { margin: 0 0 6px; color: var(--warning-ink); font-size: 12px; font-weight: 500; }
-.card-content-conflict-columns pre { max-height: 220px; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 'Geist Mono', monospace; }
-.card-content-conflict-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
-@media (max-width: 640px) { .card-content-conflict-columns { grid-template-columns: 1fr; } }
+.card-content-conflict { flex: none; margin-inline: var(--space-2); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--warning-ink) 35%, var(--line)); border-radius: var(--glass-radius); background: var(--warning-bg); color: var(--warning-ink); }
+.card-content-conflict > p { margin: 0 0 var(--space-2); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); }
+.card-content-conflict summary { width: fit-content; max-width: 100%; padding-block: var(--space-1); font-size: var(--text-ui-size); font-weight: 600; cursor: pointer; }
+.card-content-conflict textarea { display: block; width: 100%; max-height: 20dvh; margin-top: var(--space-1); padding: var(--space-2); resize: none; border: var(--control-hairline) solid var(--control-field-line); border-radius: var(--control-radius); background: var(--surface); color: var(--ink); font: var(--text-help-size)/var(--text-ui-leading) 'Geist Mono', monospace; }
+.card-content-conflict-actions { display: flex; justify-content: flex-end; margin-top: var(--space-2); }
+.card-edit-title-hint, .card-edit-draft-label { margin: 0; padding-inline: var(--space-2); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.card-edit-draft-label { color: var(--ink); font-weight: 600; }
+.card-preview-panel .card-edit:has(.card-content-conflict) .card-edit-box { min-height: min-content; }
+@media (pointer: coarse) {
+  .card-content-conflict summary { align-content: center; min-height: var(--control-target-touch); }
+  .card-content-conflict-actions .ui-button, .card-content-reading .card-draft-banner-actions .ui-button { min-height: var(--control-target-touch); }
+}
 
 /* 2026-11-05: unsaved-changes banner after Cancel — the draft waits here instead of a confirmation dialog. */
 :root { --draft-banner-bg: #e4d4f6; --draft-banner-ink: #3a2a55; --draft-banner-button: #cdb6ef; --draft-banner-button-hover: #c0a5ea; }
@@ -35,8 +39,10 @@
 .card-preview .card-draft-banner { margin: -16px -16px 16px; border-radius: 0; }
 .card-draft-banner p { margin: 0; font-size: 14px; font-weight: 700; line-height: 18px; }
 .card-draft-banner-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.card-draft-banner-actions .ui-button { gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--control-radius); background: var(--draft-banner-button); color: var(--draft-banner-ink); font-weight: 600; }
-.card-draft-banner-actions .ui-button:hover:not(:disabled) { background: var(--draft-banner-button-hover); }
+.card-content-reading .card-draft-banner-actions { gap: var(--space-2) var(--space-6); }
+.card-draft-banner-actions .button-default { gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--control-radius); background: var(--draft-banner-button); color: var(--draft-banner-ink); font-weight: 600; }
+.card-draft-banner-actions .button-ghost { color: var(--draft-banner-ink); }
+@media (hover: hover) { .card-draft-banner-actions .ui-button:hover:not(:disabled) { background: var(--draft-banner-button-hover); color: var(--draft-banner-ink); } }
 .card-content-save-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .card-edit > .card-content-save-status { padding-inline: var(--space-2); }
 /* 2026-11-10: a full row belongs to the horizontal reading footer, not the editor's vertical flex column. */

@@ -5,30 +5,28 @@
   border: 1.5px solid var(--kind-doc-bg); border-radius: 50%; background: var(--danger); }
 
 .open-questions { --question-action-inset: 6px; min-width: 0; margin: var(--space-2) 0 0; color: var(--ink); }
-.card-questions-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.card-questions-panel-heading h2 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
-.card-questions-panel-heading .ui-button { flex: none; width: var(--space-10); height: var(--space-10); }
-.card-preview-open-questions-count { display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px;
-  box-sizing: border-box; border: 1px solid var(--canvas); border-radius: 8px; background: var(--kind-doc-bg); color: var(--card-metal-ink);
-  font: 600 10px/1 'Geist Mono', monospace; font-variant-numeric: tabular-nums; }
-.card-preview-pending-count { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border: 1px solid var(--canvas); border-radius: 8px; background: var(--accent-soft); color: var(--ink); font: 600 10px/1 'Geist Mono', monospace; }
+.card-preview-open-questions-count.count-badge, .card-preview-pending-count.count-badge { border: 1px solid var(--canvas); border-radius: 8px; }
+.card-preview-open-questions-count.count-badge { background: var(--kind-doc-bg); color: var(--card-metal-ink); }
+.card-preview-pending-count.count-badge { position: absolute; top: 0; right: 0; background: var(--accent-soft); color: var(--ink); }
 .open-question-warnings { display: grid; gap: 5px; margin: 0 0 var(--space-3); padding: 10px 12px; list-style: none;
   border-radius: var(--glass-radius); background: var(--warning-bg); color: var(--warning-ink); }
 .open-question-warnings li { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.5; }
 .open-question-warnings svg { flex: none; margin-top: 2px; }
-.questions-section-title { margin: 0 0 var(--space-2); font-size: 13px; line-height: 20px; font-weight: 600; }
+.open-questions .questions-section-title { margin: 0 0 var(--space-2); font-size: 13px; line-height: 20px; font-weight: 600; }
+.open-questions[data-open-empty] > .questions-section-title { margin-bottom: 0; color: var(--muted); }
 .questions-section-title .page-number { margin-left: 3px; }
-.open-questions-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
-.open-question { min-width: 0; padding: var(--space-3) 0; }
-.open-question:first-child { padding-top: 0; }
-.open-question + .open-question { border-top: 1px solid var(--glass-seam); }
+.open-questions :is(.open-questions-list, .resolved-list) { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.open-questions :is(.open-question, .resolved-item) { min-width: 0; padding-bottom: var(--space-3); }
+.open-questions :is(.open-question, .resolved-item):not(:first-child) { padding-top: var(--space-3); border-top: 1px solid var(--glass-seam); }
+.open-questions .resolved-item:last-child { padding-bottom: 0; }
 .open-question-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
 .open-question-text { min-width: 0; color: var(--ink); font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
 .open-question-text .markdown { color: inherit; font: inherit; }
 .open-question-text .markdown p { margin: 0; }
 .open-question-text .markdown ul, .open-question-text .markdown ol { margin: var(--space-1) 0 0; padding-left: 18px; font-weight: 400; }
 .open-question-text .markdown li { margin: 0; }
-.open-question-meta, .open-questions-empty, .open-questions-readonly { min-width: 0; margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.open-questions-empty { min-width: 0; overflow-wrap: anywhere; }
+.open-question-meta, .open-questions-readonly { min-width: 0; margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
 .open-question-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-3); }
 .open-question-assignee { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .open-question-assignee .card-owner-avatar { width: 18px; height: 18px; font-size: 8px; }
@@ -36,7 +34,6 @@
 .open-question-target { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; max-width: 100%; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
 .open-question-target > span { min-width: 0; }
 .open-question-target svg { flex: none; }
-.resolved-item > .open-question-target { margin-top: var(--space-1); font-size: 12px; line-height: 16px; }
 .open-questions-readonly { margin-top: var(--space-2); }
 .open-question-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); margin-left: calc(-1 * var(--question-action-inset)); }
 .open-question-actions .ui-button, .open-question-ask-action.ui-button { height: 28px; min-height: 28px; padding: 0 var(--question-action-inset); border: 0;
@@ -55,8 +52,8 @@
 .open-question-field { display: grid; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 .open-question-field .control-field { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: var(--space-2); color: var(--ink); font: 400 14px/20px var(--font-sans); }
 .open-question-field textarea.control-field { min-height: 76px; resize: vertical; }
-.open-question-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.pending-hint { margin: 0 0 var(--space-3); }
+.open-questions .open-question-hint { margin: 0; color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); overflow-wrap: anywhere; }
+.open-questions .pending-hint { margin-top: var(--space-3); }
 .open-question-copy-reference { margin-top: var(--space-2); }
 .open-question-answer-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .open-question-author { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; margin: 0; color: var(--muted); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); overflow-wrap: anywhere; }
@@ -67,23 +64,29 @@
 .open-question-answer-footer[data-saving] .ui-button { transition: none; }
 .open-question-answer-buttons .ui-button[aria-busy="true"] { opacity: 1; }
 @media (hover: hover) {
-  .open-question-answer-buttons .button-default:hover:not(:disabled) { border-color: var(--focus); opacity: 1; }
-  .dark .open-question-answer-buttons .button-default:hover:not(:disabled) { background: var(--violet-fill); color: var(--violet-fill-ink); }
+  .open-question-answer-buttons .button-default:hover:not(:disabled) { border-color: var(--focus); }
+  /* 2026-12-07: a write that starts under the pointer keeps the face and edge the button was pressed with; falling
+     back to the resting face at that moment read as a blink. */
+  .open-question-answer-buttons .button-default[aria-busy="true"]:hover { border-color: var(--focus); background: var(--violet-fill-hover); }
 }
 .open-question-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--danger); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .open-question-error svg { flex: none; margin-top: 1px; }
-.open-questions-resolved { margin-top: var(--space-6); }
-.resolved-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 0; padding: 0; list-style: none; }
-.resolved-item { min-width: 0; overflow-wrap: anywhere; }
-.resolved-question { margin: 0 0 2px; color: var(--muted); font-size: 14px; line-height: 20px; }
+.open-questions .open-questions-resolved { margin-top: var(--space-6); }
+.open-questions[data-open-empty] .open-questions-resolved { margin-top: var(--space-4); }
+.open-questions .resolved-item { overflow-wrap: anywhere; }
+.open-questions .resolved-question { margin: 0 0 var(--space-1); color: var(--muted); font-size: 14px; line-height: 20px; }
 .resolved-decision .markdown { color: var(--ink); font-size: 14px; line-height: 20px; font-weight: 500; }
 .resolved-decision .markdown p { margin: 0; }
+.open-questions :is(.resolved-decision, .open-question-text) .markdown :is(h1, h2, h3, h4, h5, h6) { margin: 0; font: inherit; }
 .open-question-text .markdown pre, .resolved-decision .markdown pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-.resolved-attribution { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-3); margin-top: var(--space-1); color: var(--muted); font-size: 12px; line-height: 16px; }
+.open-questions .resolved-attribution { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); margin-top: var(--space-1); color: var(--muted); font-size: var(--text-help-size); line-height: var(--text-help-leading); }
+.open-questions .resolved-detail { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .decision-status { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; }
+.open-questions .decision-status.is-pending { padding: calc(var(--space-1) / 2) var(--space-1); border-radius: var(--control-radius); background: var(--accent-soft); color: var(--ink); }
 .decision-status svg { flex: none; }
 @media (hover: hover) { .decision-applied:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } }
 @media (pointer: coarse) {
+  .open-questions .resolved-attribution a.open-question-target { min-height: var(--control-target-touch); align-items: center; }
   .open-question-answer-buttons { gap: var(--space-2); }
   .open-question-actions .ui-button, .open-question-ask-action.ui-button, .open-question-answer-buttons .ui-button,
   .open-question-field .control-field, .open-question-author select.control-field, .decision-applied { min-height: var(--control-target-touch); }

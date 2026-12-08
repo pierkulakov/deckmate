@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Flag, LayoutGrid, Play, UserRound } from 'lucide-react';
 import { deckAcceptsCard, type CardPriority, type CatalogCard, type CatalogView } from '../../src/catalog-contracts.ts';
@@ -152,7 +152,9 @@ export function CardQuickSettings({ card, catalog, source, projectName, tab, onT
 
   return <QuickSettingsPopover anchor={opener} busy={saving} onClose={onClose}>
     <div className="card-quick-settings" data-tab={tab}>
-      <div ref={tabList} className="card-quick-tabs" role="tablist" aria-label={t.quickSettings} onKeyDown={event => {
+      {/* 2026-11-22: the strip is one rail; its plate slides to the selected property by index. */}
+      <div ref={tabList} className="card-quick-tabs" role="tablist" aria-label={t.quickSettings}
+        style={{ '--tab-count': tabs.length, '--tab-index': Math.max(0, tabs.findIndex(item => item.id === tab)) } as CSSProperties} onKeyDown={event => {
         navigateTabs(event);
         keyboardTabChange.current = event.defaultPrevented;
       }}>
@@ -160,7 +162,7 @@ export function CardQuickSettings({ card, catalog, source, projectName, tab, onT
           aria-controls={id + '-panel'} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} disabled={saving}
           onClick={() => changeTab(item.id)}>{item.id === 'priority'
             ? <span aria-hidden="true"><PriorityIcon priority={value.priority} /></span>
-            : <item.icon size={16} aria-hidden="true" />}</button>)}
+            : <item.icon size={18} aria-hidden="true" />}</button>)}
       </div>
       <div id={id + '-panel'} role="tabpanel" aria-labelledby={id + '-' + tab} className="card-quick-panel">
         {tab === 'effort' && value.kind === 'hero' && <p className="card-quick-total">{t.totalEffort(heroEffort == null ? '—' : formatNumber(heroEffort, 20, lang))}</p>}
@@ -168,7 +170,7 @@ export function CardQuickSettings({ card, catalog, source, projectName, tab, onT
           current={currentChoice(tab, value, catalog)} disabled={unavailable || propertyUnavailable} searchDisabled={unavailable} onChoose={key => void choose(key)} />
       </div>
       {propertyUnavailable && <p className="card-quick-message">{t.docProperties}</p>}
-      {tab === 'owner' && catalog.members?.some(member => member.kind === 'agent') && <AgentQueueHint />}
+      {tab === 'owner' && catalog.members?.some(member => member.kind === 'agent') && <AgentQueueHint className="card-quick-message" />}
       {error && <p className="card-quick-message" role="alert">{error}</p>}
     </div>
   </QuickSettingsPopover>;

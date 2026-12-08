@@ -8,14 +8,15 @@ A Task delivers one verifiable result.
 - Give it a short outcome title, one owner responsible for the next action, and `Visible` / `Work` / `Done` sections. In `Done`, state numeric tolerances and the exact check command or playtest scenario so acceptance needs no guesswork. If the project's cards already use another heading for the result (for example `## Acceptance`), follow the project's convention.
 - For gameplay, verify the integrated playable build, not only an isolated asset. For a prototype, name one hypothesis, the cheapest observable test, and success and stop criteria.
 - Use a checklist for steps with the same owner and verification. Make a child card when an item needs its own owner, verification, dependency, or Run.
-- Set `effort` on every Task: a finite relative number ≥ 0, with 0 for trivial work; compare with an accepted card of the same type. Unset effort has weight 1 only in a Hero's child-progress calculation; Planning/Run/Hand effort sums use known estimates, and Planning lists `unestimated` separately.
-- Read `priority: high | medium | low` as required / medium / bonus for delivery. Owner and Hand are independent; assignment never launches an agent.
+- Set `effort` on every Task: a finite relative number ≥ 0, with 0 for trivial work; compare with an accepted card of the same type. A software team can use the relative scale 0/1/2/3/5/8. Unset effort has weight 1 only in a Hero's child-progress calculation; Planning/Run/Hand effort sums use known estimates, and Planning lists `unestimated` separately.
+- Read `priority: high | medium | low` as required / medium / bonus for delivery. Map P0/P1 → `high`, P2 → `medium`, P3 → `low`; record bug severity with a tag the team creates itself, not with another priority scale. Owner and Hand are independent; assignment never launches an agent.
+- For software, a Done example is: “`npm test -- export` exits 0 and all 12 export checks pass; inspect the generated three-entry fixture and find no missing fields.” Use the project's real command and threshold.
 
 ## Hero
 
-A Hero is an integrated game object or system that needs several child cards.
-- Title the playable or visible outcome, then give each child Task its own verifiable result, owner, effort, priority, dependencies, Run and milestone; do not assume planning values inherit from the Hero.
-- Prefer one small end-to-end increment over parallel parts that meet only at the end, so the Hero demonstrates the result in the assembled build.
+A Hero is an integrated feature, game object or system that needs several child cards.
+- Title the playable, visible or user-facing outcome, then give each child Task its own verifiable result, owner, effort, priority, dependencies, Run and milestone; do not assume planning values inherit from the Hero.
+- Prefer one small end-to-end increment over parallel parts that meet only at the end, so the Hero demonstrates the result in the assembled build or deployed slice.
 - A Hero has no parent and no ordinary Task workflow. Completion derives from eligible child Tasks; a native Hero without counted children can carry a manual `done` mark, cleared with `not-started`.
 - Keep Heroes one level deep: a Task/Doc can have one active top-level Hero/Doc parent, and a child cannot have children.
 
@@ -82,11 +83,49 @@ Hand, tags, Run, milestone and due date are card options, not front matter: they
 
 Check `map` warnings again after editing card options. Keep writes to one card sequential: “The source changed in the files” is the stale-hash guard, not permission to overwrite; reread before retrying.
 
+## Deck Template Cards
+
+Open the deck's **Deck tags and template → Template card**, enter **New card content** and optional default Owner, Effort and Priority, then save. A template fills only an empty body and unset properties when a new card is created in that deck; it does not rewrite existing cards or start an agent.
+
+For a Bugs Task/Mixed deck, use a reproducible Task body:
+
+```markdown
+## Steps
+1. <minimal reproduction steps>
+
+## Expected
+<required result>
+
+## Actual
+<observed result>
+
+## Environment
+<OS, browser or runtime, build and relevant configuration>
+
+## Version
+<release or commit>
+```
+
+For ADRs, create or reuse a Knowledge deck such as Decisions and set its Template Card to a Doc body:
+
+```markdown
+## Context
+<forces, constraints and links>
+
+## Decision
+<chosen option and scope>
+
+## Consequences
+<benefits, costs, follow-up and verification>
+```
+
+Knowledge accepts Doc cards; keep ADRs as Docs rather than Heroes. Card creation and deck placement still follow the approval rules above.
+
 ## Report block
 
 `report <c-ref> --file <UTF-8-report.md> --member <id> --state review` appends `#### Report <YYYY-MM-DD> · <member>` and can move the Task to `review` in one event. Use `#####` or deeper headings inside the supplied report; levels 1–4 are refused because they would break the card/report structure.
 
-Keep the report to 60 lines: lead with a five-line Summary naming card, absolute date, assignee, result, changed files, checks and reread baseline. Give every tolerance a row with required/actual units and evidence, include exact launch or reproduction steps, and list skipped checks under Not checked rather than reporting them as zero errors.
+Keep the report to 60 lines: lead with a six-line Summary naming card, absolute date, assignee, result, changed files, Git branch, base and recent commits, checks and reread baseline. Give every tolerance a row with required/actual units and evidence, include exact launch or reproduction steps, and list skipped checks under Not checked rather than reporting them as zero errors. For Git-backed work use the `<c-ref>-<slug>` branch, `Deckmate: <c-ref>` commit trailer and the same line in the PR description ([Team through git](git.md#card-references-in-code-review)).
 
 ## Questions and decisions
 

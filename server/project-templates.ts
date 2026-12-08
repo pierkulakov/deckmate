@@ -36,7 +36,7 @@ const messages = defineText({
   roleMissing: (role: string) => `Нет колоды Production для роли Journey: ${role}`,
   journeyExists: 'У колоды уже есть Journey; он будет сохранён.',
   incompatibleDeck: 'Тип существующей колоды несовместим; она будет сохранена.',
-  incompatibleRole: 'Существующая колода роли не принимает Task-карточки.',
+  incompatibleRole: 'Существующая колода роли не принимает Task Cards.',
   sampleExists: 'Пример с таким именем или идентификатором уже есть; он будет сохранён.',
   sampleChanged: 'У примера есть дети другой версии или экземпляра, либо перенесённый шаг; он будет сохранён.',
   sampleJourneyChanged: 'Существующий Journey отличается от этого шаблона; пример будет сохранён.',
@@ -262,7 +262,9 @@ function samplePlan(sample: ProjectTemplate['samples'][number], bundle: Template
   if (own || catalog.cards.some(card => deck && card.deckId === deck.id && sameName(card.title, sample.title))) {
     return { ...item, status: 'skip', reason: serverText(messages).sampleExists };
   }
-  return { ...item, status: 'create', ...(!journey && !willImport ? { reason: serverText(messages).sampleHeroOnly } : {}) };
+  // 2026-12-07: the note is for a deck whose template Journey is not used; a deck without one only ever gets a Hero.
+  const journeyUnused = Boolean(definition.journey) && !journey && !willImport;
+  return { ...item, status: 'create', ...(journeyUnused ? { reason: serverText(messages).sampleHeroOnly } : {}) };
 }
 
 function planBundle(bundle: TemplateBundle, catalog: CatalogView): ProjectTemplatePlan {

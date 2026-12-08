@@ -1,5 +1,5 @@
 import { boardColumns, type CatalogCard, type CatalogDeckManualOrder, type CardPriority, type MilestoneRecord, type RunRecord } from '../src/catalog-contracts.ts';
-import { compareManualFallback, completeDeckManualOrder, effortValue } from '../src/catalog-manual-order.ts';
+import { compareManualFallback, compareTitles, completeDeckManualOrder, effortValue } from '../src/catalog-manual-order.ts';
 import { defineText, locale, textNow } from './i18n.ts';
 import { priorityLabel, stateLabel } from './locales/common.ts';
 import { runChoiceLabel } from './run-label.ts';
@@ -79,7 +79,6 @@ export function laneOrderOf(ordering: CardOrdering): CardOrderKey | null {
 }
 
 const priorityValues: Record<CardPriority, number> = { low: 1, medium: 2, high: 3 };
-const titleCollator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 const stateOrder = new Map<string, number>(boardColumns.map((column, index) => [column.id, index]));
 
 function compareIdentifiers(first: string, second: string): number {
@@ -91,7 +90,7 @@ function compareIdentifiers(first: string, second: string): number {
 function firstCardTag(card: CatalogCard, scope: TagScope = 'both', projectTagNames?: ReadonlySet<string>): string | null {
   const tags = (card.tags ?? []).filter(tag => tag.trim() && (scope === 'both' || (projectTagNames?.has(tag) ?? false) === (scope === 'project')));
   if (tags.length === 0) return null;
-  return tags.slice().sort((first, second) => titleCollator.compare(first, second) || compareIdentifiers(first, second))[0];
+  return tags.slice().sort((first, second) => compareTitles(first, second) || compareIdentifiers(first, second))[0];
 }
 
 function dateValue(value: string | null | undefined): number | null {
@@ -181,7 +180,7 @@ function comparePositions(first: OrderPosition, second: OrderPosition, direction
   }
   const sign = direction === 'asc' ? 1 : -1;
   if (typeof first.value === 'number' && typeof second.value === 'number') return (first.value - second.value) * sign;
-  return titleCollator.compare(String(first.value), String(second.value)) * sign;
+  return compareTitles(String(first.value), String(second.value)) * sign;
 }
 
 function compareCards(first: CatalogCard, second: CatalogCard, steps: readonly CardSortStep[], lookups: SortLookups): number {
@@ -240,7 +239,7 @@ export function groupAndSortCards(cards: readonly CatalogCard[], cardById: Reado
     group.cards.push(card);
   }
   return [...groups.values()].sort((first, second) => comparePositions(first.position, second.position, ordering.direction)
-    || titleCollator.compare(first.position.title, second.position.title)
+    || compareTitles(first.position.title, second.position.title)
     || compareIdentifiers(first.position.key, second.position.key))
     .map(({ position, cards: laneCards }) => ({ key: position.key, title: position.title, state: position.state,
       cards: laneCards.sort((first, second) => compareCards(first, second, secondary, lookups)) }));

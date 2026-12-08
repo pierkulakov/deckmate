@@ -1,6 +1,6 @@
 use crate::{
     app, bridge, paths,
-    settings::{Language, Settings},
+    settings::{Language, Settings, MAX_WORKSPACE},
     texts::{self, text},
     updater, whats_new, window, workspace,
 };
@@ -230,12 +230,13 @@ fn model_for(
 ) -> Vec<Entry> {
     let lang = &settings.language;
     let project = current.is_some();
-    let can_add = current.is_some_and(|folder| {
-        !settings
-            .workspace
-            .iter()
-            .any(|entry| paths::same_path(&entry.path, folder))
-    });
+    let can_add = settings.workspace.len() < MAX_WORKSPACE
+        && current.is_some_and(|folder| {
+            !settings
+                .workspace
+                .iter()
+                .any(|entry| paths::same_path(&entry.path, folder))
+        });
     let mut file = Vec::new();
     if allowed(label, "openFolder") {
         let mut recent = Vec::new();
@@ -1239,6 +1240,23 @@ mod tests {
                 let help = children(&next, "help");
                 assert_eq!(help[0], item(label, "ru", "checkUpdates", false, None));
                 assert_eq!(help[1], check(label, "ru", "autoCheckUpdates", true));
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_workspace_disables_adding_the_current_project() {
+        let mut settings = Settings::normalize(serde_json::Value::Null, "en");
+        for count in 0..=MAX_WORKSPACE {
+            let entries = model_for("main", &settings, Some("C:/Current"), &updates());
+            assert!(children(&entries, "file").iter().any(|entry| {
+                matches!(entry, Entry::Item { id, enabled, .. }
+                    if id == "main:addCurrentToWorkspace" && *enabled == (count < MAX_WORKSPACE))
+            }));
+            if count < MAX_WORKSPACE {
+                settings
+                    .add_to_workspace(&format!("C:/Project-{count}"))
+                    .unwrap();
             }
         }
     }

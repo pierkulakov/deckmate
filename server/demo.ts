@@ -11,6 +11,17 @@ import { localIsoDate } from '../src/catalog-hand.ts';
 import type { CardOptions } from '../src/bulk-contracts.ts';
 import type { CatalogCard, CatalogJourneyStep, RunConfiguration } from '../src/catalog-contracts.ts';
 import type { CardState } from '../src/format-vocabulary.ts';
+import { defineText, serverText } from './i18n.ts';
+
+const messages = defineText({
+  linkedDestination: 'Demo destination must be a directory without symbolic links.',
+  destinationNotEmpty: 'Demo destination is not empty. Choose a new or empty folder.',
+  fileExists: (filename: string) => `Demo file already exists: ${filename}`,
+}, {
+  linkedDestination: 'Папка демо-проекта должна быть папкой без символических ссылок.',
+  destinationNotEmpty: 'Папка демо-проекта не пуста. Выберите новую или пустую папку.',
+  fileExists: (filename: string) => `Файл демо-проекта уже существует: ${filename}`,
+});
 
 async function prepareDirectory(directory: string): Promise<string> {
   const root = path.resolve(directory);
@@ -19,13 +30,13 @@ async function prepareDirectory(directory: string): Promise<string> {
   for (const ancestor of ancestors) {
     try {
       const entry = await lstat(ancestor);
-      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error('Demo destination must be a directory without symbolic links.');
+      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error(serverText(messages).linkedDestination);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       await mkdir(ancestor);
     }
   }
-  if ((await readdir(root)).length > 0) throw new Error('Demo destination is not empty. Choose a new or empty folder.');
+  if ((await readdir(root)).length > 0) throw new Error(serverText(messages).destinationNotEmpty);
   return realpath(root);
 }
 
@@ -40,7 +51,7 @@ function dateOffset(start: Date, days: number): string {
 }
 
 async function createMarkdown(root: string, filename: string, metadata: unknown, markdown: string): Promise<void> {
-  if (!await createManagedMarkdown(root, filename, metadata, markdown)) throw new Error(`Demo file already exists: ${filename}`);
+  if (!await createManagedMarkdown(root, filename, metadata, markdown)) throw new Error(serverText(messages).fileExists(filename));
 }
 
 interface DemoCard {

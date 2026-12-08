@@ -437,7 +437,7 @@ async function main(): Promise<number> {
     manifest(step, runningVersion);
     await withShell(step, {}, async session => {
       session.native('menu', 'Check for updates…');
-      await dialog(session, "You're up to date");
+      await dialog(session, 'You’re up to date');
       session.native('button', 'OK');
       const menu = await usable(session);
       assert.ok(!menu.Help.some(item => item.Text.startsWith('Restart and install')));
@@ -503,7 +503,7 @@ async function main(): Promise<number> {
       const menu = await usable(session);
       assert.ok(!menu.Help.some(item => item.Text.startsWith('Restart and install')));
       session.native('menu', 'Check for updates…');
-      await dialog(session, "You're up to date");
+      await dialog(session, 'You’re up to date');
       session.native('button', 'OK');
       await usable(session);
       assert.equal(session.saved().updates.skippedVersion, version);

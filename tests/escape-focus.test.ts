@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
+import { expectPageStateDuring, restingPoint } from './browser-layout.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -20,12 +21,7 @@ describe.skipIf(!browserPath)('editor Escape restores quiet tile focus (browser)
     throw new Error('Timed out: ' + expression + '\n' + page.consoleErrors.join('\n'));
   }
   async function click(selector: string) {
-    const point = await page.callFunction(`selector => {
-      const element = document.querySelector(selector);
-      element.scrollIntoView({ block: 'nearest' });
-      const box = element.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }
@@ -95,6 +91,32 @@ describe.skipIf(!browserPath)('editor Escape restores quiet tile focus (browser)
       await expectQuietFocus(rest, false);
     });
 
+    // 2026-12-07: a changed editor locks the tiles until its draft is stashed; focus waits for the lock instead of body.
+    it.each(['Escape', 'Cancel'])(`${theme}: %s from a changed editor returns quiet focus to the locked tile`, async exit => {
+      await render(theme, 'task');
+      await edit();
+      await page.send('Input.insertText', { text: ' more' });
+      await until(`document.querySelector('${face}').disabled`);
+      if (exit === 'Escape') await key('Escape');
+      else await click('.card-edit-link.is-cancel');
+      await until(`!document.querySelector('.card-edit-text') && !document.querySelector('${face}').disabled`);
+      await until(`document.activeElement === document.querySelector('${face}')`);
+      expect(await page.evaluate(`document.querySelector('${face}').matches(':focus-visible')`)).toBe(false);
+      await page.evaluate(`Object.keys(localStorage).filter(key => key.includes('draft')).forEach(key => localStorage.removeItem(key))`);
+    });
+
+    it(`${theme}: an editor opened by a link survives its card leaving the index`, async () => {
+      await page.callFunction('options => window.heroReturnTest.render(options)', { theme, kind: 'task', withoutJourney: true, card: 'card:hero' });
+      await until(`Boolean(document.querySelector('.card-title-edit:not(:disabled)'))`);
+      await click('.card-title-edit');
+      await until(`document.activeElement === document.querySelector('.card-edit-text')`);
+      await page.send('Input.insertText', { text: ' typed line' });
+      await page.evaluate('window.heroReturnTest.removeHero()');
+      await until(`Boolean(document.querySelector('.card-preview-notice'))`);
+      await expectPageStateDuring(page.evaluate, `document.querySelector('.card-edit-text')?.value.includes(' typed line') === true`, 300);
+      await page.evaluate(`Object.keys(localStorage).filter(key => key.includes('draft')).forEach(key => localStorage.removeItem(key))`);
+    });
+
     it(`${theme}: mouse cancel/close do not leave hover or a selection checkbox`, async () => {
       const rest = await render(theme);
       await edit();
@@ -153,7 +175,7 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
     throw new Error('Timed out: ' + expression + '\n' + page.consoleErrors.join('\n'));
   }
   async function key(key: string, code = key, modifiers = 0) {
-    const codes: Record<string, number> = { Escape: 27, Tab: 9, Enter: 13, ArrowDown: 40, '?': 191 };
+    const codes: Record<string, number> = { Escape: 27, Tab: 9, Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, PageDown: 34, O: 79, '?': 191 };
     let text: string | undefined;
     if (key === 'Enter') text = '\r';
     else if (key.length === 1) text = key;
@@ -182,6 +204,18 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
     await until(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
     expect(await page.evaluate('document.documentElement.hasAttribute("data-tab-focus")')).toBe(false);
   }
+  // 2026-12-07: a layer its parent stops rendering stays mounted while its closed state plays; record that exit as it starts.
+  async function recordExits(selectors: string[]) {
+    await page.callFunction(`selectors => {
+      const exits = window.escapeFocusExits = [];
+      const observer = new MutationObserver(() => {
+        for (const selector of selectors) for (const element of document.querySelectorAll(selector + '[data-state="closed"]')) {
+          for (const animation of element.getAnimations()) if (!exits.includes(animation.animationName)) exits.push(animation.animationName);
+        }
+      });
+      observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
+    }`, selectors);
+  }
   async function pauseDepartingTips() {
     // 2026-11-14: a distinct paused exit keeps Radix Presence mounted even after the entry animation finishes.
     await page.evaluate(`(() => {
@@ -192,6 +226,104 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
     })()`);
   }
   afterAll(async () => { await page?.close(); }, 20000);
+
+  it('releases a held Quick Capture draft to the keyboard without taking back newer focus', async () => {
+    page = await openHeadlessBrowser({ width: 1440, height: 900, scale: 1 });
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.send('Page.navigate', { url: browserFixtureUrl('inbox-flows') });
+    await until('Boolean(window.inboxTest)');
+    await page.evaluate(`inboxTest.render('capture', {}); const next = document.createElement('input'); next.id = 'next-field'; document.body.append(next);
+      const style = document.createElement('style'); style.textContent = '.quick-capture-panel[data-state="closed"] { animation-play-state: paused; }'; document.head.append(style);`);
+    await until(`Boolean(document.querySelector('.quick-capture-trigger'))`);
+    await page.evaluate(`document.querySelector('.quick-capture-trigger').click()`);
+    await until(`document.activeElement.matches('.quick-capture-input:not(:disabled)')`);
+    await page.send('Input.insertText', { text: 'Kept draft' });
+    await until(`!document.querySelector('.quick-capture-footer button').disabled`);
+    await key('Escape');
+    await until(`Boolean(document.querySelector('.quick-capture-panel[data-state="closed"]'))`);
+    await key('x', 'KeyX'); await key('Enter');
+    expect(await page.evaluate(`inboxTest.actions`)).toEqual([]);
+    expect(await page.evaluate(`document.activeElement.closest('.quick-capture-panel') === null`)).toBe(true);
+    await page.evaluate(`document.getElementById('next-field').focus(); document.querySelector('.quick-capture-panel').getAnimations().forEach(a => a.finish())`);
+    await until(`!document.querySelector('.quick-capture-panel')`);
+    await expectPageStateDuring(page.evaluate, `document.activeElement.id === 'next-field'`, 100);
+    await page.evaluate(`document.querySelector('.quick-capture-trigger').click()`);
+    await until(`document.activeElement.matches('.quick-capture-input')`);
+    expect(await page.evaluate(`document.activeElement.value`)).toBe('Kept draft');
+  });
+
+  it('closes Properties on a second Escape while its tag dialog is still leaving', async () => {
+    await start('light', 1440, { kind: 'task' });
+    await page.evaluate(`document.querySelector('${face}').click()`);
+    const rail = '.card-preview-action-rail button[aria-controls$="-properties"]';
+    await until(`Boolean(document.querySelector('${rail}'))`);
+    await page.evaluate(`const rail = document.querySelector('${rail}'); rail.focus(); rail.click();`);
+    await until(`Boolean(document.querySelector('.card-tag-open'))`);
+    await page.evaluate(`document.documentElement.style.setProperty('--motion-exit', '3s'); document.querySelector('.card-tag-open').click()`);
+    await until(`document.activeElement.closest('.tag-picker-dialog') !== null`);
+    await key('Escape');
+    await until(`Boolean(document.querySelector('.tag-picker-dialog[data-state="closed"]'))`);
+    expect(await page.evaluate(`document.querySelector('${rail}').getAttribute('aria-pressed')`)).toBe('true');
+    await key('Escape');
+    await until(`document.activeElement === document.querySelector('${rail}') && document.activeElement.getAttribute('aria-pressed') === 'false'`);
+  });
+
+  it('leaves the next field focused when a document preview finishes closing', async () => {
+    await page?.close();
+    page = await openHeadlessBrowser({ width: 1440, height: 900, scale: 1 });
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.send('Page.navigate', { url: browserFixtureUrl('vision-chrome') + '?mode=document' });
+    await until(`Boolean(document.querySelector('#document-opener'))`);
+    await page.evaluate(`const next = document.createElement('input'); next.id = 'next-field'; document.body.append(next);
+      document.documentElement.style.setProperty('--motion-exit-quick', '3s');
+      document.querySelector('#document-opener').focus(); document.activeElement.click()`);
+    await until(`Boolean(document.querySelector('.document-preview-article h1'))`);
+    await page.evaluate(`Promise.all(document.querySelector('.document-preview-pane').getAnimations().map(a => a.finished)).then(() => true)`);
+    await key('Escape');
+    await until(`Boolean(document.querySelector('.document-preview-pane[data-state="closed"]'))`);
+    await page.evaluate(`document.querySelector('#next-field').focus(); document.querySelector('.document-preview-pane').getAnimations().forEach(a => a.finish())`);
+    await until(`!document.querySelector('.document-preview-pane')`);
+    await expectPageStateDuring(page.evaluate, `document.activeElement.id === 'next-field'`, 100);
+    await page.send('Input.insertText', { text: 'New field' });
+    expect(await page.evaluate(`document.querySelector('#next-field').value`)).toBe('New field');
+  });
+
+  it('a new phone panel keeps focus across the previous panel’s return frame', async () => {
+    await start('dark', 375, { kind: 'task', card: 'card:hero' });
+    await until(`Boolean(document.querySelector('.card-preview-action-rail'))`);
+    const properties = '.card-preview-action-rail button[aria-controls$="-properties"]';
+    const history = '.card-preview-action-rail button[aria-controls$="-history"]';
+    await page.evaluate(`document.querySelector('${properties}').focus(); document.activeElement.click()`);
+    await until(`document.activeElement.matches('.card-properties-slot[id$="-properties"]')`);
+    await page.evaluate(`document.activeElement.querySelector('.card-panel-head button').click();
+      document.querySelector('${history}').focus(); document.activeElement.click()`);
+    await until(`document.activeElement.matches('.card-related-slot[id$="-history"]')`);
+    await expectPageStateDuring(page.evaluate, `document.activeElement.matches('.card-related-slot[id$="-history"]')`, 100);
+  });
+
+  it.each(['removal', 'journey'])('retains the %s dialog and its content until its exit completes', async kind => {
+    await start('light', 1440, { card: 'card:hero' });
+    await until(`document.activeElement.matches('.card-preview-title')`);
+    const dialog = `.card-${kind}-dialog`;
+    await page.evaluate(`document.documentElement.style.setProperty('--motion-exit', '3s')`);
+    if (kind === 'removal') await key('Backspace');
+    else {
+      await page.evaluate(`document.querySelector('.journey-track-title-button').focus()`);
+      await key('Enter');
+      await until(`Boolean(document.querySelector('.journey-track-menu-open'))`);
+      await page.evaluate(`document.querySelector('.journey-track-menu-open').click()`);
+    }
+    await until(`Boolean(document.activeElement.closest('${dialog}'))`);
+    const text = await page.evaluate(`document.querySelector('${dialog}').textContent`);
+    // 2026-12-07: a layer closed during its entrance leaves from where it stands, which may be at once; this checks a full exit.
+    await page.evaluate(`Promise.all(document.querySelector('${dialog}').getAnimations().map(animation => animation.finished))`);
+    await key('Escape');
+    await until(`Boolean(document.querySelector('${dialog}[data-state="closed"]'))`);
+    expect(await page.evaluate(`(() => { const el = document.querySelector('${dialog}'); return [el.inert, el.getAnimations().length > 0, el.textContent]; })()`)).toEqual([true, true, text]);
+    await page.evaluate(`document.querySelectorAll('${dialog},.card-journey-overlay').forEach(el => el.getAnimations().forEach(a => a.finish()))`);
+    const returnTarget = kind === 'removal' ? '.card-preview-title' : '.journey-track-title-button';
+    await until(`!document.querySelector('${dialog}') && document.activeElement.matches('${returnTarget}')`);
+  });
 
   for (const theme of ['light', 'dark']) for (const width of [1440, 375]) {
     it(`${theme}/${width}: F01 Level closes alone above a deck and an open card`, async () => {
@@ -258,13 +390,76 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
       expect(await page.evaluate('Boolean(document.querySelector(".card-preview"))')).toBe(true);
     });
 
+    if (width === 1440) it(`${theme}/${width}: arrows after a quiet Escape show the moved focus`, async () => {
+      await start(theme, width, { family: true });
+      await tabsTo(face); await key('Enter');
+      await until('Boolean(document.querySelector(".card-preview"))');
+      await key('Escape');
+      await until('!document.querySelector(".card-preview")');
+      await expectRestored(face);
+      const arrow = await page.callFunction(`selector => {
+        const own = document.querySelector(selector).closest('[data-card-id]').getBoundingClientRect();
+        const others = [...document.querySelectorAll('.catalog-results [data-card-id]')].map(slot => slot.getBoundingClientRect())
+          .filter(box => box.width && (box.x !== own.x || box.y !== own.y));
+        if (others.some(box => box.x > own.right - 1 && Math.abs(box.y - own.y) < own.height)) return 'ArrowRight';
+        if (others.some(box => box.right < own.x + 1 && Math.abs(box.y - own.y) < own.height)) return 'ArrowLeft';
+        return others.some(box => box.y > own.bottom - 1) ? 'ArrowDown' : 'ArrowUp';
+      }`, face);
+      await key(arrow);
+      await until(`document.activeElement.matches('.deck-card-open') && document.activeElement !== document.querySelector('${face}')`);
+      expect(await page.evaluate('document.documentElement.hasAttribute("data-tab-focus") && document.activeElement.matches(":focus-visible")')).toBe(true);
+    });
+
+    if (width === 1440) it(`${theme}/${width}: a card arriving with a new scope keeps focus on its title`, async () => {
+      await start(theme, width, { kind: 'task', withoutJourney: true });
+      // A reader that has loaded once mounts in the navigation commit, before the scope moves focus.
+      await page.evaluate(`document.querySelector('${face}').click()`);
+      await until('document.activeElement.matches(".card-preview-title")');
+      await key('Escape');
+      await until('!document.querySelector(".card-preview")');
+      await page.evaluate(`history.pushState(null, '', '?view=deck&catalogSource=sandbox&scope=all&card=card%3Ahero');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))`);
+      await until('document.activeElement.matches(".card-preview-title")');
+      await expectPageStateDuring(page.evaluate, 'document.activeElement.matches(".card-preview-title")', 300);
+      await key('Escape');
+      await until('!document.querySelector(".card-preview") && !new URL(location.href).searchParams.get("card")');
+    });
+
+    if (width === 1440) it(`${theme}/${width}: Shift+O opens Ordering on its first control and Escape closes it alone`, async () => {
+      await start(theme, width);
+      await tabsTo(face);
+      await key('O', 'KeyO', 8);
+      await until('Boolean(document.activeElement.closest(".card-ordering-body"))');
+      await key('Escape');
+      await until('document.activeElement.matches("[aria-label=\\"Ordering\\"]") && !document.querySelector(".card-ordering-body")');
+      expect(await page.evaluate('new URL(location.href).searchParams.get("deck")')).toBe('mixed');
+    });
+
+    if (width === 1440) it(`${theme}/${width}: collapsing the summary from the keyboard focuses Info`, async () => {
+      await start(theme, width);
+      await tabsTo('[data-deck-panel="info"]'); await key('Enter');
+      await tabsTo('.deck-overview-collapse'); await key('Enter');
+      await until('!document.querySelector(".deck-overview-collapse") && document.activeElement.matches("[data-deck-panel=\\"info\\"]")');
+    });
+
+    it(`${theme}/${width}: the shortcuts list scrolls from the keyboard`, async () => {
+      await start(theme, width);
+      await key('?', 'Slash', 8);
+      await until('document.activeElement.matches(".shortcuts-panel")');
+      await tabsTo('.shortcuts-panel-body');
+      await key('PageDown');
+      await until('document.querySelector(".shortcuts-panel-body").scrollTop > 0');
+    });
+
     it(`${theme}/${width}: F02 deck settings restore the opening control`, async () => {
       await start(theme, width, { query: 'view=deck&catalogSource=sandbox' });
       await until('Boolean(document.querySelector(".catalog-cover-settings"))');
       await tabsTo('.catalog-cover-settings'); await key('Enter');
       await until('document.activeElement.matches(".deck-settings-dialog input")');
+      await recordExits(['.deck-settings-dialog', '.deck-settings-overlay']);
       await key('Escape');
       await until('!document.querySelector(".deck-settings-dialog")');
+      expect(await page.evaluate('window.escapeFocusExits.sort()')).toEqual(['backdrop-out', 'dialog-lift-out']);
       await expectRestored('.catalog-cover-settings');
       await key('Tab');
       expect(await page.evaluate('document.documentElement.hasAttribute("data-tab-focus") && document.activeElement !== document.body')).toBe(true);
@@ -277,8 +472,7 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
       await page.send('Network.setCacheDisabled', { cacheDisabled: true });
       await page.send('Network.emulateNetworkConditions', { offline: false, latency: 2000, downloadThroughput: -1, uploadThroughput: -1 });
       await key('?', 'Slash', 8);
-      await until('document.activeElement.matches(".shortcuts-panel")');
-      expect(await page.evaluate('Boolean(document.querySelector(".shortcuts-panel-body"))')).toBe(false);
+      await expectPageStateDuring(page.evaluate, `!document.querySelector('.shortcuts-panel') && document.activeElement.matches('[aria-label="Close deck"]')`, 150);
       await key('Escape');
       await until('!document.querySelector(".shortcuts-panel")');
       await until('performance.getEntriesByType("resource").some(entry => /ShortcutsHelpContent-.*\\.js/.test(entry.name) && entry.responseEnd > 0)');
@@ -288,6 +482,7 @@ describe.skipIf(!browserPath)('one Escape per layer (browser)', () => {
       await expectRestored('[aria-label="Close deck"]');
       await key('?', 'Slash', 8);
       await until('document.activeElement.matches(".shortcuts-panel")');
+      expect(await page.evaluate(`Boolean(document.querySelector('.shortcuts-panel-body'))`)).toBe(true);
       await key('Escape');
       await until('!document.querySelector(".shortcuts-panel")');
       await expectRestored('[aria-label="Close deck"]');

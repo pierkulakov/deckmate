@@ -48,6 +48,8 @@ describe.skipIf(!browserPath)('attachment registry events on the shared socket (
     await reset();
     const reads = await evaluate('refreshTest.state.reads');
     await evaluate(`refreshTest.state.holdEdit=true;document.querySelector('.attachments-remove').click()`);
+    await until(`Boolean(document.querySelector('.attachments-confirm .destructive'))`);
+    await evaluate(`document.querySelector('.attachments-confirm .destructive').click()`);
     await until(`document.querySelector('.attachments-panel').getAttribute('aria-busy') === 'true'`);
     await evaluate(`refreshTest.state.files=[];refreshTest.change(refreshTest.base+'attachments.md')`);
     await delay(100);
@@ -78,6 +80,20 @@ describe.skipIf(!browserPath)('attachment registry events on the shared socket (
     await expectPageStateDuring(evaluate, `refreshTest.state.reads === ${reads}`, 200);
     expect(await evaluate('refreshTest.state.reads')).toBe(reads);
     expect(errors).toEqual([]);
+  });
+  it('accepts a pasted file while a background reload is still in flight', async () => {
+    await reset();
+    const reads = await evaluate('refreshTest.state.reads');
+    await evaluate(`refreshTest.state.holdRead=true;refreshTest.change(refreshTest.base+'attachments.md')`);
+    await until(`refreshTest.state.reads === ${reads + 1}`);
+    await evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['pdf-bytes'], 'Pasted.pdf', { type: 'application/pdf' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+    })()`);
+    await until(`refreshTest.state.actions.length === 1 && refreshTest.state.actions[0].action === 'upload-attachment'`);
+    await evaluate(`refreshTest.state.holdRead=false;refreshTest.state.releaseRead()`);
+    await until(`document.querySelector('.attachments-panel').getAttribute('aria-busy') === 'false'`);
   });
   it('does not let a delayed external read overwrite a newer confirmed list', async () => {
     await reset();

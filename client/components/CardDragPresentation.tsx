@@ -9,6 +9,7 @@ import { cardTransferTargetIssue, type CardTransferBaseline } from '../card-tran
 import { defineText, useText } from '../i18n.ts';
 import { priorityLabel } from '../locales/common.ts';
 import { Button } from './ui/button.tsx';
+import { HeldWhileClosing, useHeldLayer } from './ui/held-while-closing.tsx';
 import '../card-transfer.css';
 
 export const cardDragText = defineText({
@@ -156,12 +157,13 @@ export function CardHeroPromotionConfirmationContent({ deckTitle, busy, onConfir
 }
 
 export function CardHeroPromotionConfirmation(props: Parameters<typeof CardHeroPromotionConfirmationContent>[0]) {
-  return <Dialog.Root open onOpenChange={open => { if (!open && !props.busy) props.onCancel(); }}><Dialog.Portal>
+  const layer = useHeldLayer();
+  return <Dialog.Root open={layer.open} onOpenChange={open => { if (!open && !props.busy) props.onCancel(); }}><Dialog.Portal>
     <Dialog.Overlay className="card-journey-overlay" />
-    <Dialog.Content className="card-removal-dialog card-hero-promotion-dialog" aria-busy={props.busy}
+    <HeldWhileClosing open={layer.open} ref={layer.ref}><Dialog.Content className="card-removal-dialog card-hero-promotion-dialog" aria-busy={props.busy}
       onEscapeKeyDown={event => { if (props.busy) event.preventDefault(); }} onPointerDownOutside={event => { if (props.busy) event.preventDefault(); }}>
       <CardHeroPromotionConfirmationContent {...props} />
-    </Dialog.Content>
+    </Dialog.Content></HeldWhileClosing>
   </Dialog.Portal></Dialog.Root>;
 }
 

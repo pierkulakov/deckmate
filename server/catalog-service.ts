@@ -16,7 +16,7 @@ import { catalogFileChanged, withCatalogSnapshot } from './catalog-snapshot.ts';
 import { abandonJourneyOperation, addJourneyStepLesson, readJourney, recoverJourneyOperation, updateJourney } from './journeys.ts';
 import { saveJourneyTemplate } from './journey-templates.ts';
 import { editCatalogBulk } from './catalog-bulk.ts';
-import { prepareCardOptionsPatch, readCardOptions, type CardOptionsPatch } from './card-options.ts';
+import { cardOptionsPath, prepareCardOptionsPatch, readCardOptions, type CardOptionsPatch } from './card-options.ts';
 import type { BulkOutcome } from '../src/bulk-contracts.ts';
 import { assertWritable, containedFile, WriteAccessError, type ServerConfig } from './config.ts';
 import { isMechanicPath } from '../src/markdown.ts';
@@ -29,17 +29,8 @@ import { appendActivity, describeActivity, describeUnlockedCards, readActivity, 
 import { setCardDependencies } from './card-dependencies.ts';
 import { attachPlanningRegistries, carryOverExpiredRuns, readRuns } from './runs.ts';
 import { defineText, serverText, serverLang, type Lang } from './i18n.ts';
-
-/**
- * 2026-11-07: Node filesystem errors (EACCES, EBUSY, ...) carry absolute paths, so the browser gets the fallback
- * text and the original error stays in the server log. Our own validation errors keep their message.
- */
-function clientMessage(error: unknown, fallback: string): string {
-  const system = error && typeof error === 'object' && ['code', 'errno', 'syscall'].some(key => key in error);
-  if (error instanceof Error && !system) return error.message;
-  if (error !== null && error !== undefined) console.error('Deckmate:', error);
-  return fallback;
-}
+import { englishPlural, russianPlural } from '../src/i18n.ts';
+import { clientMessage, diskCause } from './client-message.ts';
 
 const sourceConflictCodes = ['CATALOG_CONFLICT', 'CARD_CONFLICT', 'PARENT_CONFLICT', 'JOURNEY_CONFLICT', 'TEMPLATE_CONFLICT', 'CARD_OPTIONS_CONFLICT', 'PROJECT_TAGS_CONFLICT'];
 
@@ -67,7 +58,10 @@ const serviceText = defineText({
   watchers: (names: string[]) => `Watching this deck: ${names.join(', ')}`,
   guardians: (names: string[]) => `Deck Guardians: ${names.join(', ')}`,
   autoTag: (deck: { autoTag?: string | null; autoTagKeep?: boolean }) => `Auto-tag “${deck.autoTag}”${deck.autoTagKeep ? ' · kept when moved out of the deck' : ''}`,
-  template: (deck: { templateMarkdown?: string | null; templateOwner?: string | null }) => `Card template: ${deck.templateMarkdown?.length ?? 0} characters${deck.templateOwner ? ', Owner ' + deck.templateOwner : ''}`,
+  template: (deck: { templateMarkdown?: string | null; templateOwner?: string | null }) => {
+    const length = deck.templateMarkdown?.length ?? 0;
+    return `Card template: ${length} ${englishPlural(length, 'character', 'characters')}${deck.templateOwner ? ', Owner ' + deck.templateOwner : ''}`;
+  },
   boardFailed: 'The edit was saved in Markdown, but the board was not rebuilt or did not pass validation. Check Python and Tools/board.py.',
   boardSkipped: 'board rebuild skipped; open the project in Deckmate to rebuild',
   indexFailed: (savedWarning: string | null, error: unknown) => `${savedWarning ? savedWarning + ' ' : ''}Changes were saved in Markdown, but the search index was not updated: ${clientMessage(error, 'index error')}.`,
@@ -81,7 +75,7 @@ const serviceText = defineText({
   noGuardians: "Стражи колоды сняты",
   automationUpdated: "Обновлена автоматизация",
   inboxCleared: "Колода-приёмник Inbox снята: эта колода больше не принимает задачи.",
-  autoTagOff: "Автотег выключен; теги на картах остались",
+  autoTagOff: "Автотег выключен; теги на карточках остались",
   journalSaveFailed: "Изменения сохранены, но запись журнала активности не удалось сохранить. Не повторяйте изменение; проверьте доступ к tasks/deckmate-activity.",
   journalUpdateFailed: "Изменения сохранены, но журнал активности не обновлён.",
   cardIdConflict: "Карточка с этим идентификатором уже существует с другим содержимым. Обновите каталог и создайте её заново с новым ID.",
@@ -96,7 +90,10 @@ const serviceText = defineText({
   watchers: (names: string[]) => `Наблюдают за колодой: ${names.join(', ')}`,
   guardians: (names: string[]) => `Стражи колоды: ${names.join(', ')}`,
   autoTag: (deck: { autoTag?: string | null; autoTagKeep?: boolean }) => `Автотег «${deck.autoTag}»${deck.autoTagKeep ? ' · тег остаётся при выносе из колоды' : ''}`,
-  template: (deck: { templateMarkdown?: string | null; templateOwner?: string | null }) => `Шаблон карты: ${deck.templateMarkdown?.length ?? 0} символов${deck.templateOwner ? ', исполнитель ' + deck.templateOwner : ''}`,
+  template: (deck: { templateMarkdown?: string | null; templateOwner?: string | null }) => {
+    const length = deck.templateMarkdown?.length ?? 0;
+    return `Шаблон карточки: ${length} ${russianPlural(length, 'символ', 'символа', 'символов')}${deck.templateOwner ? ', исполнитель ' + deck.templateOwner : ''}`;
+  },
   boardFailed: 'Правка сохранена в Markdown, но доска не пересобрана или не прошла проверку. Проверьте Python и Tools/board.py.',
   boardSkipped: 'Пересборка доски пропущена; откройте проект в Deckmate для пересборки',
   indexFailed: (savedWarning: string | null, error: unknown) => `${savedWarning ? savedWarning + ' ' : ''}Изменения сохранены в Markdown, но поисковый индекс не обновлён: ${clientMessage(error, 'ошибка индекса')}.`,
@@ -200,6 +197,14 @@ function autoArchiveCandidates(view: CatalogView, archiveAfterDays: number): Cat
     return card.kind === 'task' && card.state === 'done' && !card.archived && !card.deleted
       && typeof doneAt === 'string' && doneAt < deadline && !openQuestionTargets.has(card.id);
   });
+}
+
+/** 2026-12-07: when part of a change is already on disk, a named disk cause is added to that fact and never replaces it:
+ *  its advice to try again would repeat what was saved. */
+function partialSaveMessage(error: unknown): string {
+  const partial = serverText(serviceText).partialSave;
+  const message = clientMessage(error, partial);
+  return diskCause(error) ? `${partial} ${message}` : message;
 }
 
 function savedFailure(error: unknown): error is { saved: true } {
@@ -319,12 +324,12 @@ export class CatalogService {
           await assertWritable(this.config);
           const outcome = await carryOverExpiredRuns(root);
           if (outcome.blocked) warnings.push(outcome.blocked);
-          if (outcome.movedCount > 0) this.invalidate('sandbox', 'tasks/deckmate-card-options.md');
+          if (outcome.movedCount > 0) this.invalidate('sandbox', cardOptionsPath);
         } catch (error) {
           warnings.push(serverText(serviceText).carryOverFailed(reason, error));
         }
         try {
-          if (await this.runAutoArchive()) this.invalidate('sandbox', 'tasks/deckmate-card-options.md');
+          if (await this.runAutoArchive()) this.invalidate('sandbox', cardOptionsPath);
         } catch (error) {
           warnings.push(serverText(serviceText).autoArchiveFailed(reason, error));
         } finally {
@@ -613,7 +618,7 @@ export class CatalogService {
   private async recoverJourney(root: string, journeyId: string): Promise<boolean> {
     try { return await recoverJourneyOperation(root, journeyId); }
     catch (error) {
-      if (savedFailure(error)) throw new CatalogError(409, clientMessage(error, serverText(serviceText).partialSave), true);
+      if (savedFailure(error)) throw new CatalogError(409, partialSaveMessage(error), true);
       if (error instanceof Error && sourceConflictCodes.includes(error.message)) throw new CatalogError(409, serverText(serviceText).sourceChanged);
       throw new CatalogError(422, clientMessage(error, serverText(serviceText).editFailed));
     }
@@ -709,7 +714,7 @@ export class CatalogService {
               catalogFileChanged(root);
               // 2026-11-09: a conflict code is an internal marker, not text for the person; show the partial-save notice instead.
               const readable = error instanceof Error && !sourceConflictCodes.includes(error.message) && error.message !== 'CARD_ID_CONFLICT';
-              savedWarning = readable ? clientMessage(error, serverText(serviceText).partialSave) : serverText(serviceText).partialSave;
+              savedWarning = readable ? partialSaveMessage(error) : serverText(serviceText).partialSave;
               if (edit.action === 'bulk-assign-deck' || edit.action === 'bulk-add-track') {
                 const updated = 'updated' in error && Array.isArray(error.updated) ? error.updated.filter((id): id is string => typeof id === 'string') : [];
                 bulkOutcome = membershipOutcome(before, edit, updated, [savedWarning]);

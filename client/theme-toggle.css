@@ -1,4 +1,7 @@
-.theme-toggle-menu { z-index: 95; min-width: 180px; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--glass-radius); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); }
+/* 2026-11-26: the menu opens and closes on the same pair as every other menu. */
+.theme-toggle-menu { z-index: 95; min-width: 180px; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--glass-radius); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); animation: overlay-pop var(--motion-spring-quick) var(--ease-spring-quick); }
+.theme-toggle-menu[data-state="closed"] { animation: overlay-retreat var(--motion-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .theme-toggle-menu { animation: none; } }
 .theme-toggle-choice { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: var(--space-1) 28px var(--space-1) var(--space-2); border-radius: var(--control-radius); font-size: var(--text-ui-size); line-height: var(--text-ui-leading); cursor: pointer; }
 .theme-toggle-choice[data-highlighted] { background: var(--hover); }
 .theme-toggle-choice[data-disabled] { opacity: .5; cursor: default; }

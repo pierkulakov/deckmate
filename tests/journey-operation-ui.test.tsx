@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import type { CatalogJourney, CatalogView } from '../src/catalog-contracts.ts';
 import { journeyRecoveryAction } from '../client/components/JourneyOperationNotice.tsx';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
@@ -41,6 +41,12 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
   async function click(label: string, scope = '') {
     await page.callFunction(`function(label, scope) { const button = [...document.querySelectorAll(scope + ' button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label); if (!button) throw Error(label); button.click(); }`, label, scope);
     await waitForLayout(expression => page.evaluate(expression), '#root');
+  }
+  async function key(code: 'Space' | 'ArrowRight' | 'Escape') {
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, code, key: code === 'Space' ? ' ' : code, windowsVirtualKeyCode: { Space: 32, ArrowRight: 39, Escape: 27 }[code] });
+  }
+  async function stepText(value: string) {
+    await page.callFunction(`function(value) { const input = document.querySelector('.journey-step-sheet textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', {bubbles:true})); }`, value);
   }
   beforeAll(async () => {
     vi.unstubAllGlobals();
@@ -141,6 +147,67 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     expect(await page.evaluate(`!!document.querySelector('.journey-step-sheet')`)).toBe(false);
   });
 
+  it.each(['single', 'bulk'])('previews %s step removal, counts only surviving links, and writes only on confirmation', async mode => {
+    const catalog = view(null);
+    const journey = catalog.journeys![0];
+    const [plan] = journey.steps;
+    journey.steps.push({ ...plan, id: 'B', title: 'Build', dependsOn: ['A'] }, { ...plan, id: 'C', title: 'Review', dependsOn: ['A'] }, { ...plan, id: 'D', title: 'Verify', dependsOn: ['B', 'C'] });
+    await page.callFunction('function(c) { window.journeyOperationTest.render(c, "editor") }', catalog);
+    await until(`document.querySelectorAll('.journey-mini').length === 4`);
+    const count = mode === 'bulk' ? 2 : 1;
+    const action = mode === 'bulk' ? '.journey-bulk-delete' : '.journey-step-delete';
+    if (mode === 'bulk') {
+      await page.evaluate(`document.querySelector('.journey-step-select input').click()`);
+      await page.evaluate(`document.querySelectorAll('.journey-mini')[1].click()`);
+    } else await page.evaluate(`document.querySelector('.journey-mini').click()`);
+    await until(`!!document.querySelector('${action}')`);
+    await page.evaluate(`document.querySelector('${action}').focus(); document.querySelector('${action}').click()`);
+    await until(`document.activeElement.classList.contains('confirm-strip-keep')`);
+    const question = await page.evaluate(`document.querySelector('.confirm-strip-question').textContent`);
+    expect(question).toContain(mode === 'bulk' ? 'Удалить 2 шага?' : 'Удалить 1 шаг?');
+    expect(question).toContain('У оставшихся шагов будет снято зависимостей: 2');
+    await key('Escape');
+    await until(`!document.querySelector('.confirm-strip')`);
+    expect(await page.evaluate(`!!document.querySelector('${action}')`)).toBe(true);
+    if (mode === 'bulk') expect(await page.evaluate(`document.querySelectorAll('.journey-step-select input:checked').length`)).toBe(count);
+    await expectPageStateDuring(expression => page.evaluate(expression), `window.journeyOperationTest.actions.length === 0 && document.querySelectorAll('.journey-mini').length === 4`, 550);
+    await page.evaluate(`document.querySelector('${action}').click()`);
+    await click(mode === 'bulk' ? 'Удалить 2 шага' : 'Удалить 1 шаг', '.confirm-strip');
+    await until('window.journeyOperationTest.actions.length === 1');
+    const links = await page.evaluate(`window.journeyOperationTest.actions[0].steps.map(({id,dependsOn}) => [id,dependsOn])`);
+    expect(links).toEqual(mode === 'bulk' ? [['C', []], ['D', ['C']]] : [['B', []], ['C', []], ['D', ['B', 'C']]]);
+  });
+
+  it('closes an untouched first step and lets a partial first step be kept or discarded without creating a Journey', async () => {
+    const catalog = view(null);
+    catalog.journeys = [];
+    await page.callFunction('function(c) { window.journeyOperationTest.render(c, "editor") }', catalog);
+    await until(`!!document.querySelector('.journey-add-step')`);
+    await click('Добавить шаг'); await click('Закрыть шаг');
+    expect(await page.evaluate(`document.querySelectorAll('.journey-mini').length`)).toBe(0);
+    expect(await page.evaluate(`document.querySelector('.journey-editor-footer').textContent`)).toBe('Добавьте шаг Journey');
+    await click('Добавить шаг');
+    await stepText('\n\nЧерновая инструкция'); await click('Закрыть шаг');
+    expect(await page.evaluate(`document.activeElement.textContent`)).toBe('Продолжить правку');
+    await key('Escape');
+    expect(await page.evaluate(`document.querySelector('.journey-step-sheet textarea').value`)).toBe('\n\nЧерновая инструкция');
+    await click('Закрыть шаг'); await click('Отбросить шаг', '.confirm-strip');
+    await expectPageStateDuring(expression => page.evaluate(expression), `!document.querySelector('.journey-mini, .journey-step-sheet, .journey-save-help') && !window.journeyOperationTest.actions.length`, 550);
+  });
+
+  it('adds a step with its properties only after Add, using the normal Journey autosave', async () => {
+    await render(null, 'editor');
+    await click('Добавить шаг');
+    await page.evaluate(`(() => { const select=document.querySelector('.journey-step-priority select'); select.value='high'; select.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await click('Закрыть шаг'); await click('Продолжить правку', '.confirm-strip');
+    await stepText('Publish\n\nChecklist');
+    await expectPageStateDuring(expression => page.evaluate(expression), 'window.journeyOperationTest.actions.length === 0', 550);
+    await click('Добавить шаг', '.journey-step-sheet');
+    await until('window.journeyOperationTest.actions.length === 1');
+    expect(await page.evaluate(`window.journeyOperationTest.actions[0].steps.map(s => s.title)`)).toEqual(['Plan', 'Publish']);
+    expect(await page.evaluate(`window.journeyOperationTest.actions[0].steps[1]`)).toMatchObject({ markdown: 'Checklist', priority: 'high' });
+  });
+
   it('keeps Journey creation actions visible while the step list scrolls in a short touch viewport', async () => {
     const catalog = view(null);
     const step = catalog.journeys![0].steps[0];
@@ -164,7 +231,7 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       const after = await page.evaluate(measure);
       expect(after.headerTop).toBeCloseTo(before.headerTop, 0);
       expect(after.footerBottom).toBeCloseTo(before.footerBottom, 0);
-      expect(await page.evaluate(`document.querySelector('.journey-picker-footer .action-mint').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.journey-picker-footer .action-mint').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -271,14 +338,17 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     await until(`!!document.querySelector('.journey-catalog-tile')`);
     await page.evaluate(`document.querySelector('.journey-catalog-tile').click()`);
     await until(`!!document.querySelector('.journey-catalog-mapping-toggle')`);
-    await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').click()`);
+    expect(await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').getAttribute('aria-expanded')`)).toBe('true');
     await page.evaluate(`(() => { const select = document.querySelector('.journey-catalog-role select'); select.value = 'work'; select.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+    expect(await page.evaluate(`document.activeElement.classList.contains('journey-catalog-mapping-toggle')`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').getAttribute('aria-expanded')`)).toBe('false');
     await page.evaluate(`window.journeyOperationTest.failure = new Error('Import failed: check files')`);
     await page.evaluate(`document.querySelector('.journey-catalog-add').click()`);
     await until(`!!document.querySelector('.journey-catalog-error')`);
     expect(await page.evaluate(`document.querySelectorAll('[role="alert"]').length`)).toBe(1);
     expect(await page.evaluate(`document.querySelector('[role="alert"]').textContent`)).toContain('Import failed: check files');
     expect(await page.evaluate(`document.querySelector('[role="alert"]').textContent`)).toContain('Перед повтором проверьте Journey и колоды');
+    await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').click()`);
     expect(await page.evaluate(`document.querySelector('.journey-catalog-role select').value`)).toBe('work');
   });
 
@@ -295,33 +365,35 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       await until(`!!document.querySelector('.journey-catalog-tile')`);
       await page.evaluate(`document.querySelector('.journey-catalog-tile').click()`);
       await until(`!!document.querySelector('.journey-catalog-mapping-toggle')`);
-      await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').click()`);
+      expect(await page.evaluate(`document.querySelector('.journey-catalog-mapping-toggle').getAttribute('aria-expanded')`)).toBe('true');
       const layout = await page.evaluate(`(() => { const footer = document.querySelector('.journey-catalog-import'); const shell = document.querySelector('.journey-editor-shell'); const actions = document.querySelector('.journey-catalog-import-actions'); const roles = document.querySelector('.journey-catalog-roles'); const add = document.querySelector('.journey-catalog-add'); return {footer: footer.getBoundingClientRect().bottom, shell: shell.getBoundingClientRect().bottom, actions: actions.getBoundingClientRect().bottom, scrollable: roles.scrollHeight > roles.clientHeight, buttonHeight: add.getBoundingClientRect().height}; })()`);
       expect(layout.scrollable).toBe(true);
       expect(layout.actions).toBeLessThanOrEqual(layout.footer + 1);
       expect(layout.actions).toBeLessThanOrEqual(layout.shell + 1);
-      expect(layout.buttonHeight).toBeGreaterThanOrEqual(44);
+      expect(layout.buttonHeight).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
     }
   });
 
-  it.each([[1, 'Будет создана 1 колода'], [2, 'Будут созданы 2 колоды'], [5, 'Будет создано 5 колод']] as const)('states that %s mapped decks will be created', async (count, expected) => {
+  it.each([[1, 'Будет создана 1 колода', '1 шаг'], [2, 'Будут созданы 2 колоды', '2 шага'], [5, 'Будет создано 5 колод', '5 шагов']] as const)('states that %s mapped decks will be created', async (count, expected, size) => {
     const catalog = view(null);
     const roles = Array.from({ length: count }, (_, index) => ({ id: `role-${index}`, title: `Role ${index}` }));
-    catalog.journeyTemplates = [{ id: 'template', source: 'project', title: 'Template', description: '', category: 'Test', tags: [], author: 'Team', updated: '2026-11-01', fileHash: 'template-hash', roles, zones: [], steps: [{ id: 'B', title: 'Build', roleId: roles[0].id, dependsOn: [], markdown: '' }] }];
+    catalog.journeyTemplates = [{ id: 'template', source: 'project', title: 'Template', description: '', category: 'Test', tags: [], author: 'Team', updated: '2026-11-01', fileHash: 'template-hash', roles, zones: [], steps: roles.map(role => ({ id: role.id, title: role.title, roleId: role.id, dependsOn: [], markdown: '' })) }];
     await page.callFunction('function(catalog) { window.journeyOperationTest.render(catalog, "catalog"); }', catalog);
     await until(`!!document.querySelector('.journey-catalog-tile')`);
+    expect(await page.evaluate(`document.querySelector('.journey-catalog-tile').getAttribute('aria-description')`)).toBe(size);
     await page.evaluate(`document.querySelector('.journey-catalog-tile').click()`);
     await until(`!!document.querySelector('.journey-catalog-import-actions > span')`);
-    expect(await page.evaluate(`document.querySelector('.journey-catalog-import-actions > span').textContent`)).toBe(expected);
+    expect(await page.evaluate(`document.getElementById(document.querySelector('.journey-catalog-add').getAttribute('aria-describedby')).textContent`)).toBe(expected);
   });
 
   it('shows metrics loading and can retry a failed request without reopening the editor', async () => {
-    await page.callFunction('function(catalog) { window.journeyOperationTest.metricsMode = "pending"; window.journeyOperationTest.render(catalog, "editor"); }', view(null));
+    await page.callFunction('function(catalog) { window.journeyOperationTest.metricsMode = "empty"; window.journeyOperationTest.render(catalog, "editor"); }', view(null));
     await until(`!!document.querySelector('.journey-editor-dialog')`);
     expect(await page.evaluate(`!!document.querySelector('.journey-metrics-toggle')`)).toBe(true);
+    await page.evaluate(`window.journeyOperationTest.metricsMode = 'pending'`);
     await page.evaluate(`document.querySelector('.journey-metrics-toggle').click()`);
     expect(await page.evaluate(`document.querySelector('.journey-metrics [role="status"]').textContent`)).toContain('Обновляем метрики');
     await page.callFunction('function(catalog) { window.journeyOperationTest.metricsMode = "error"; window.journeyOperationTest.render(catalog, "editor"); }', view(null));
@@ -335,6 +407,22 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     expect(await page.evaluate(`document.querySelector('.journey-metrics tbody').textContent`)).toContain('Plan');
   });
 
+  it('keeps a readable row name next to the last metric at 375px', async () => {
+    const catalog = view(null);
+    catalog.journeys![0].steps[0].title = 'Сверить пропорции модели и освещение на контрольном кадре перед передачей в сборку';
+    await page.callFunction('function(c) { window.journeyOperationTest.metricsMode = "data"; window.journeyOperationTest.render(c, "editor") }', catalog);
+    await until(`!!document.querySelector('.journey-metrics-toggle')`);
+    await page.evaluate(`document.querySelector('.journey-metrics-toggle').click()`);
+    await until(`!!document.querySelector('.journey-metrics tbody th')`);
+    await waitForLayout(expression => page.evaluate(expression), '.journey-metrics-scroll');
+    const geometry = await page.evaluate(`(() => { const scroll = document.querySelector('.journey-metrics-scroll'), name = scroll.querySelector('tbody th'); const before = name.getBoundingClientRect(); scroll.scrollLeft = scroll.scrollWidth; const after = name.getBoundingClientRect(); return { scrolled: scroll.scrollLeft, left: before.left, farLeft: after.left, width: after.width, remaining: scroll.clientWidth - after.width, reasonStart: scroll.querySelector('tbody td:last-child').getBoundingClientRect().left, nameEnd: after.right }; })()`);
+    expect(geometry.scrolled).toBeGreaterThan(0);
+    expect(geometry.farLeft).toBeCloseTo(geometry.left, 0);
+    expect(geometry.width).toBeGreaterThan(100);
+    expect(geometry.remaining).toBeGreaterThan(100);
+    expect(geometry.reasonStart).toBeGreaterThanOrEqual(geometry.nameEnd - 1);
+  });
+
   it('marks previous metrics as stale while refreshing and after a failed refresh', async () => {
     const catalog = view(null);
     const hero = catalog.cards[0];
@@ -343,6 +431,11 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     await until(`!!document.querySelector('.journey-metrics-toggle')`);
     await page.evaluate(`document.querySelector('.journey-metrics-toggle').click()`);
     await until(`!!document.querySelector('.journey-metrics tbody tr')`);
+    await page.evaluate(`window.journeyOperationTest.metricsMode = 'error'; window.journeyOperationTest.render(window.journeyOperationTest.fresh, 'editor')`);
+    await until(`!document.querySelector('.journey-metrics') && !!document.querySelector('.journey-metrics-toggle')`);
+    await page.evaluate(`document.querySelector('.journey-metrics-toggle').click()`);
+    await until(`!!document.querySelector('.journey-metrics tbody tr')`);
+    expect(await page.evaluate(`!!document.querySelector('.journey-metrics [role="alert"]')`)).toBe(false);
     const changed = structuredClone(catalog);
     changed.cards[1].state = 'review';
     await page.callFunction('function(catalog) { window.journeyOperationTest.metricsMode = "pending"; window.journeyOperationTest.update(catalog); }', changed);
@@ -362,6 +455,11 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     await page.callFunction('function(catalog) { window.journeyOperationTest.render(catalog); }', catalog);
     await until(`document.querySelectorAll('.journey-step-card').length === 2`);
     await page.evaluate(`document.querySelectorAll('.journey-step-card')[1].click()`);
+    expect(await page.evaluate(`document.activeElement.classList.contains('journey-picker-details')`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('.journey-picker-details h4').textContent`)).toBe('Build');
+    expect(await page.evaluate(`document.querySelector('.journey-step-card-status').textContent`)).toContain('Без зависимостей');
+    await page.evaluate(`document.querySelector('.journey-picker-back').click()`);
+    expect(await page.evaluate(`document.activeElement === document.querySelectorAll('.journey-step-card')[1]`)).toBe(true);
     expect(await page.evaluate(`document.querySelector('.journey-picker-footer [role="status"]').textContent`)).toContain('2 новые карточки');
     await page.evaluate(`document.querySelector('.journey-picker-grid input[type="checkbox"]').click()`);
     expect(await page.evaluate(`document.querySelector('.journey-picker-footer [role="status"]').textContent`)).toContain('0 новых карточек');
@@ -396,9 +494,45 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
     expect(await page.evaluate(`window.journeyOperationTest.actions[0].steps.map(step => step.id)`)).toEqual(['B', 'A']);
   });
 
+  it.each(['ru', 'en'])('describes keyboard movement in %s, cancels in place, and drops at the announced position', async lang => {
+    const catalog = view(null);
+    const [first] = catalog.journeys![0].steps;
+    first.title = 'Plan %PARENT_TITLE%';
+    catalog.journeys![0].steps.push({ ...first, id: 'B', title: 'Build', dependsOn: ['A'] });
+    await page.callFunction('function(c, lang) { window.journeyOperationTest.render(c, "editor", lang) }', catalog, lang);
+    await until(`document.querySelectorAll('.journey-drag-handle').length === 2`);
+    const handle = `document.querySelector('.journey-drag-handle')`;
+    const live = `document.querySelector('.journey-editor-body [id^="DndLiveRegion"]').textContent`;
+    const hint = await page.evaluate(`document.getElementById(${handle}.getAttribute('aria-describedby')).textContent`);
+    expect(hint).toContain(lang === 'ru' ? 'Клавиши стрелок' : 'arrow keys');
+    expect(hint).toContain(lang === 'ru' ? 'пробел' : 'Space');
+    expect(hint).toContain('Escape');
+    for (const end of ['Escape', 'Space'] as const) {
+      await waitForLayout(expression => page.evaluate(expression), '.journey-sortable-step');
+      await page.evaluate(`${handle}.focus()`); await key('Space');
+      // 2026-11-18: the lifted style precedes measurement of the drop targets; wait for the announced first position.
+      await until(`${live}.includes('${lang === 'ru' ? 'позиция 1' : 'position 1'}')`);
+      await waitForLayout(expression => page.evaluate(expression), '.journey-sortable-step.is-dragging');
+      await key('ArrowRight');
+      await until(`${live}.includes('${lang === 'ru' ? 'позиция 2' : 'position 2'}')`);
+      expect(await page.evaluate(live)).toContain('Plan ‹Hero›');
+      await key(end);
+      await until(`!document.querySelector('.is-dragging')`);
+      if (end === 'Escape') {
+        expect(await page.evaluate(live)).toContain(lang === 'ru' ? 'Перенос отменён' : 'Move cancelled');
+        expect(await page.evaluate(`window.journeyOperationTest.actions.length`)).toBe(0);
+      }
+    }
+    await until('window.journeyOperationTest.actions.length === 1');
+    expect(await page.evaluate(`window.journeyOperationTest.actions[0].steps.map(step => step.id)`)).toEqual(['B', 'A']);
+  });
+
   it('keeps long zone names and touch controls visible without overlapping', async () => {
     const catalog = view(null);
     catalog.journeys![0].zones = [{ id: 'default', title: 'Long zone name '.repeat(8) }];
+    const [first] = catalog.journeys![0].steps;
+    catalog.journeys![0].steps.push({ ...first, id: 'B', title: 'Design %PARENT_TITLE%' });
+    first.dependsOn = ['B'];
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     try {
       await page.callFunction('function(catalog) { window.journeyOperationTest.render(catalog, "editor"); }', catalog);
@@ -418,14 +552,18 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       })()`);
       expect(result.titleBottom).toBeLessThanOrEqual(result.headingBottom + 1);
       expect(result.headingBottom).toBeLessThanOrEqual(result.cardsTop + 1);
-      expect(result.select.width).toBeGreaterThanOrEqual(44);
-      expect(result.select.height).toBeGreaterThanOrEqual(44);
-      expect(result.handle.width).toBeGreaterThanOrEqual(44);
-      expect(result.handle.height).toBeGreaterThanOrEqual(44);
+      expect(result.select.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.select.height).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.handle.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.handle.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(result.select.right).toBeLessThanOrEqual(result.handle.left);
       expect(result.toolsOpacity).toBe('1');
       expect(result.handleOpacity).toBe('1');
       expect(result.pressed).toBeNull();
+      await page.evaluate(`document.querySelector('.journey-mini').click()`);
+      await until(`!!document.querySelector('.journey-step-edit')`);
+      expect(await page.evaluate(`document.querySelector('.journey-step-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`document.querySelector('.journey-step-dependencies label').textContent`)).toBe('Design ‹Hero›');
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     }

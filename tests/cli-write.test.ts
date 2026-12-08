@@ -415,6 +415,24 @@ it('runs report --file --member --state through one write with a c-ref', async (
   expect((await readWholeActivity(root)).events).toHaveLength(1);
 });
 
+// 2026-11-22: a stale --rev is refused before any write, with the same next-step hint MCP sends.
+it('report --rev refuses a stale rev without writing and keeps the MCP hint', async () => {
+  const { root, config } = await reportFixture();
+  offline();
+  const reportPath = path.join(root, 'input-report.md');
+  await writeFile(reportPath, 'Проверено: 3/3.\n');
+  const filename = path.join(root, `cards/${nativeId.slice(5)}.md`);
+  const before = await readFile(filename);
+  const code = process.exitCode;
+  try {
+    const failure = await runCommand(runReport, root, config, [shortReference('c', nativeId)],
+      { file: reportPath, member: 'codex', rev: 'deaddeaddead' });
+    expect(failure).toEqual({ error: 'card changed since rev', next: 'call brief with since=deaddeaddead, then retry with the new rev' });
+  } finally { process.exitCode = code; }
+  expect(await readFile(filename)).toEqual(before);
+  expect((await readWholeActivity(root)).events).toHaveLength(0);
+});
+
 it('keeps report writes behind read-only, live and sandbox guards', async () => {
   const { root, config } = await fixture();
   const edit = await reportEdit(root);

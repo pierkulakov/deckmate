@@ -21,6 +21,8 @@ const text = defineText({
   manualHint: "Manual · drag order and Deck zones, shared by everyone",
   ascending: "ascending",
   descending: "descending",
+  rank: (rank: number) => `sort rank ${rank}`,
+  titleAsc: 'A → Z', titleDesc: 'Z → A', dateAsc: 'Oldest first', dateDesc: 'Newest first',
   flipHint: (label: string, direction: string) => `${label} · ${direction}. Click again to reverse.`,
   multiSortHint: (key: string) => `Adds secondary orders; ${key} an order for the same effect`,
   compactHint: "All cards in one lane",
@@ -31,7 +33,7 @@ const text = defineText({
   helpSecondary: (key: string) => `${key} adds a secondary order, like the Multi Sort switch`,
   helpSecondaryWindows: 'Ctrl+click (⌘ on Mac) adds a secondary order, like the Multi Sort switch',
   multiSortKey: 'Ctrl+click',
-  helpDefault: "Reset / Save manage this deck's default order",
+  helpDefault: "Reset / Save manage this deck’s default order",
   uiPriority: "Priority",
   uiHighLow: "High → low",
   uiLowHigh: "Low → high",
@@ -73,6 +75,8 @@ const text = defineText({
   manualHint: "Вручную · порядок перетаскиванием и зоны колоды, общий для всех",
   ascending: "по возрастанию",
   descending: "по убыванию",
+  rank: (rank: number) => `порядок сортировки ${rank}`,
+  titleAsc: 'А → Я', titleDesc: 'Я → А', dateAsc: 'Сначала старые', dateDesc: 'Сначала новые',
   flipHint: (label: string, direction: string) => `${label} · ${direction}. Повторное нажатие меняет направление.`,
   multiSortHint: (key: string) => `Добавляет дополнительные критерии сортировки; ${key} по кнопке порядка — то же без переключателя`,
   compactHint: "Все карточки в одной полосе",
@@ -143,8 +147,8 @@ export function Switch({ label, checked, disabled, hint, onChange }: { label: st
   const switchId = useId();
   // The label is part of the target: a click on the name flips the switch too.
   return <div className="deck-panel-switch-row" title={hint}>
-    <label htmlFor={switchId}>{label}</label>
-    <button type="button" role="switch" id={switchId} className="deck-panel-switch" aria-checked={checked} disabled={disabled}
+    <label id={switchId} onClick={() => { if (!disabled) onChange(!checked); }}>{label}</label>
+    <button type="button" role="switch" aria-labelledby={switchId} className="deck-panel-switch" aria-checked={checked} disabled={disabled}
       onClick={() => onChange(!checked)}><span /></button>
   </div>;
 }
@@ -205,7 +209,7 @@ export function CardOrdering({ value, onChange, disabled = false, inDeck = false
 
   return <section className="deck-panel card-ordering glass-panel" aria-labelledby={headingId}>
     <div className="card-ordering-heading panel-head">
-      <h3 className="panel-title" id={headingId}>{t.uiOrdering}</h3>
+      <h2 className="panel-title" id={headingId}>{t.uiOrdering}</h2>
       <Tooltip.Provider delayDuration={250}>
         <Tooltip.Root>
           <Tooltip.Trigger asChild>
@@ -237,7 +241,7 @@ export function CardOrdering({ value, onChange, disabled = false, inDeck = false
                 const rank = rankOf(step);
                 const Icon = direction === 'desc' ? ArrowDownWideNarrow : ArrowUpNarrowWide;
                 return <button key={direction} type="button" className="deck-panel-button control is-icon" aria-pressed={rank !== null}
-                  aria-label={t.directionLabel(row.label, direction === 'desc')}
+                  aria-label={`${t.directionLabel(row.label, direction === 'desc')}${multiSort && rank !== null ? ` · ${t.rank(rank)}` : ''}`}
                   title={`${row.label} · ${direction === 'desc' ? row.descending : row.ascending}`}
                   onClick={event => choose(step, event)}><Icon size={16} aria-hidden="true" />{rankBadge(rank)}</button>;
               })}
@@ -267,9 +271,12 @@ export function CardOrdering({ value, onChange, disabled = false, inDeck = false
             let hint: string = hintLabel;
             if (order.key === 'manual') hint = t.manualHint;
             else if (order.flips) hint = t.flipHint(hintLabel, shown === 'asc' ? t.ascending : t.descending);
+            const rank = selected ? 1 : secondary ? value.then.indexOf(secondary) + 2 : null;
+            const directionText = current && order.flips ? (order.key === 'title' ? (current === 'asc' ? t.titleAsc : t.titleDesc) : (current === 'asc' ? t.dateAsc : t.dateDesc)) : '';
             return <button key={order.key} type="button" className="deck-panel-button control is-wide" aria-pressed={selected || Boolean(secondary)} title={hint}
+              aria-label={[hintLabel, directionText, multiSort && rank !== null ? t.rank(rank) : ''].filter(Boolean).join(' · ')}
               onClick={event => choose({ order: order.key, direction: next }, event)}>
-              <span>{order.label}</span>{rankBadge(selected ? 1 : secondary ? value.then.indexOf(secondary) + 2 : null)}
+              <span>{order.label}{directionText && <small> · {directionText}</small>}</span>{rankBadge(rank)}
             </button>;
           })}
         </div>

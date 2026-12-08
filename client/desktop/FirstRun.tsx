@@ -8,7 +8,7 @@ const text = defineText({
   demo: 'Explore the demo: decks group cards, cards describe the work.',
   work: 'Open a card to edit it, or add your first task in a deck.',
   templateTitle: 'Want a project template?',
-  templateHelp: 'On the board, open the project menu → Start from template. Choose Games (Platformer, RPG, Strategy and more) or Software (Web app, CLI tool and more), preview the structure and choose whether to add sample cards. Creating here always starts with the demo.',
+  templateHelp: 'On the board, open the main menu (the Deckmate mark) → Start from template. Choose Games (Platformer, RPG, Strategy and more) or Software (Web app, CLI tool and more), preview the structure and choose whether to add sample cards. Creating here always starts with the demo.',
 }, {
   title: 'Начните с проекта',
   intro: 'Задачи, заметки о дизайне и работа команды — в файлах, которые можно читать и менять без Deckmate.',
@@ -16,7 +16,7 @@ const text = defineText({
   demo: 'Изучите демо: колоды объединяют карточки, карточки описывают работу.',
   work: 'Откройте карточку для редактирования или добавьте в колоду свою первую задачу.',
   templateTitle: 'Нужен шаблон проекта?',
-  templateHelp: 'На доске откройте меню проекта → «Начать с шаблона». Выберите «Игры» (платформер, RPG, стратегия и другие) или «Софт» (веб-приложение, CLI-инструмент и другие), посмотрите структуру и решите, добавлять ли примеры карточек. Здесь всегда создаётся демо-проект.',
+  templateHelp: 'На доске откройте главное меню (значок Deckmate) → «Начать с шаблона». Выберите «Игры» (платформер, RPG, стратегия и другие) или «Софт» (веб-приложение, CLI-инструмент и другие), посмотрите структуру и решите, добавлять ли примеры карточек. Здесь всегда создаётся демо-проект.',
 });
 
 export function FirstRun({ hidden }: { hidden: boolean }) {

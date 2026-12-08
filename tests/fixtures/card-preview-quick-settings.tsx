@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import type { CatalogAction } from '../../client/useCatalog.ts';
 import { CardPreview } from '../../client/components/CardPreview.tsx';
@@ -124,9 +125,12 @@ function render(kind: CatalogCard['kind'] = 'task', nextOptions: RenderOptions =
   paint();
 }
 
-Object.assign(window, { previewTest: { render, actions, finishSave: (saved = true) => finishSave?.(saved), card: () => selected,
-  refresh,
-  refreshTags: (projectTags: CatalogView['projectTags']) => { catalog = { ...catalog, projectTags, tagsHash: catalog.tagsHash + '-refreshed' }; paint(); },
-  setPending: (pending: boolean) => { options.pending = pending; paint(); }, rememberMember } });
+// 2026-12-08: a test calls one of these and sends its next input in the following protocol message, so the new
+// props are committed before the call returns. Painting from inside the preview's own handlers stays scheduled.
+Object.assign(window, { previewTest: { render: (...scene: Parameters<typeof render>) => flushSync(() => render(...scene)), actions,
+  finishSave: (saved = true) => finishSave?.(saved), card: () => selected,
+  refresh: () => flushSync(refresh),
+  refreshTags: (projectTags: CatalogView['projectTags']) => flushSync(() => { catalog = { ...catalog, projectTags, tagsHash: catalog.tagsHash + '-refreshed' }; paint(); }),
+  setPending: (pending: boolean) => flushSync(() => { options.pending = pending; paint(); }), rememberMember } });
 window.addEventListener('popstate', paint);
 render();

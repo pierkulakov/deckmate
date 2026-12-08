@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import type { CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import type { CardHistoryPage } from '../../src/dependency-contracts.ts';
 import type { CatalogAction } from '../../client/useCatalog.ts';
@@ -141,7 +142,7 @@ function render(options: Options = {}) {
   requests.length = 0; selections.length = 0; tagSearches.length = 0; historyCursors.length = 0; historyFails = false; holdHistory = false; holdEdit = false; keepHashOnEqualSave = false; outerEscapes = 0; editFailure = null;
   setLang(options.lang ?? 'en');
   document.documentElement.classList.toggle('dark', options.theme === 'dark');
-  root.render(<Fixture key={++instance} options={options} />);
+  flushSync(() => root.render(<Fixture key={++instance} options={options} />));
 }
 Object.assign(window, { firstBatch: { render, requests, selections, tagSearches, historyCursors, refreshCatalog: () => refreshCatalog?.(), updateCard: (changes: Partial<CatalogCard>) => updateCard?.(changes), removeQuestion: () => removeQuestion?.(), updateQuestions: (questions: Question[]) => updateQuestions?.(questions), failEdit: (failure: typeof editFailure) => { editFailure = failure; }, keepHashOnEqualSave: (value: boolean) => { keepHashOnEqualSave = value; }, holdEdit: () => { holdEdit = true; }, finishEdit: () => { holdEdit = false; finishEdit?.(); }, outerEscapes: () => outerEscapes, failHistory: (fail: boolean) => { historyFails = fail; }, holdHistory: () => { holdHistory = true; }, finishHistory: () => { holdHistory = false; finishHistory?.(); } } });
 render();

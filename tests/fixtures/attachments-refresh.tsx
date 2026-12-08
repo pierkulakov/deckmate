@@ -1,5 +1,6 @@
 import { useWorkspace } from '../../client/useWorkspace.ts';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { AttachmentsPanel } from '../../client/components/AttachmentsPanel.tsx';
 import type { CardAttachment, CatalogCard, CatalogView } from '../../src/catalog-contracts.ts';
 import '../../client/styles.css';
@@ -42,12 +43,12 @@ function Probe() { useWorkspace(); return null; }
 const root = createRoot(document.getElementById('root')!);
 let instance = 0;
 function render(cardId = id, visible = true) {
-  root.render(<><Probe />{visible && <AttachmentsPanel key={++instance} card={{ ...card, id: cardId }} catalog={catalog} writable
+  flushSync(() => root.render(<><Probe />{visible && <AttachmentsPanel key={++instance} card={{ ...card, id: cardId }} catalog={catalog} writable
     onEdit={async action => {
       state.actions.push(action);
       if (state.holdEdit) await new Promise<void>(resolve => { state.releaseEdit = resolve; });
       return true;
-    }} />}</>);
+    }} />}</>));
 }
 function change(relativePath?: string, source = 'sandbox') {
   deliver?.({ data: JSON.stringify({ type: 'changed', relativePath, source, detectedAt: Date.now() }) });

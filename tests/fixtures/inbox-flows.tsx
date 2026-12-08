@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { useRef } from 'react';
 import type { CatalogAction } from '../../client/useCatalog.ts';
 import type { CatalogCard, CatalogDeck, CatalogView, DeckKind } from '../../src/catalog-contracts.ts';
@@ -94,25 +95,25 @@ function render(scene: 'family' | 'cover' | 'settings' | 'gallery' | 'capture', 
     const snapshot: WorkspaceSnapshot & { token: string } = { source: 'sandbox', token: 'capture-' + ++instance,
       projectName: 'Capture test', writable: options.writable !== false, editMode: options.writable === false ? 'read-only' : 'direct',
       iteration: { number: 1, goal: '', start: '' } };
-    root.render(<div key={instance} className="capture-fixture" data-instance={instance}>
+    flushSync(() => root.render(<div key={instance} className="capture-fixture" data-instance={instance}>
       <QuickCapture snapshot={snapshot} refreshKey={0} onOpenCard={id => opened.push(id)} />
-    </div>);
+    </div>));
     return instance;
   }
   if (scene === 'family') {
     const decks = (options.decks as DeckSpec[]) ?? [{ id: 'deck:trips', title: 'Trips', kind: 'task' }];
     try { localStorage.setItem('deckmate:recent-decks:inbox-flows', JSON.stringify(options.recent ?? [])); } catch { /* storage is optional */ }
-    root.render(<div style={{ width: 379, padding: '16px' }}><CardFamilyComposer key={++instance} parent={parent}
+    flushSync(() => root.render(<div style={{ width: 379, padding: '16px' }}><CardFamilyComposer key={++instance} parent={parent}
       catalog={catalogOf(decks, options.inboxDeckId as string | null ?? null, parent)} initialDeckId={options.initialDeckId as string | undefined}
       pending={false} onCreate={async action => { actions.push(action); return true; }} onCancel={noop}
-      onCreated={(cardId, deckId) => created.push({ cardId, deckId })} onDirtyChange={noop} /></div>);
+      onCreated={(cardId, deckId) => created.push({ cardId, deckId })} onDirtyChange={noop} /></div>));
     return;
   }
   if (scene === 'cover') {
     const deck: CatalogDeck = { id: 'deck:trips', title: String(options.title ?? 'Trips'), kind: 'task', spaceId: 'space:one', description: '', color: '#9258e5', icon: 'layers' };
-    root.render(<div className="catalog-deck-grid" style={{ padding: 24 }}><DeckCoverTile key={++instance} deck={deck}
+    flushSync(() => root.render(<div className="catalog-deck-grid" style={{ padding: 24 }}><DeckCoverTile key={++instance} deck={deck}
       counts={{ open: 0, accepted: 0, tasks: 0, review: 0 }} source="sandbox" disabled={false} writable={false} inbox={Boolean(options.inbox)}
-      canOpen={() => true} onOpen={noop} onSettings={noop} /></div>);
+      canOpen={() => true} onOpen={noop} onSettings={noop} /></div>));
     return;
   }
   if (scene === 'gallery') {
@@ -170,14 +171,14 @@ function render(scene: 'family' | 'cover' | 'settings' | 'gallery' | 'capture', 
     const snapshot: WorkspaceSnapshot & { token: string } = { source: 'sandbox', token: 'test-token', projectName: 'Gallery test',
       writable: options.writable !== false, editMode: 'direct', iteration: { number: 1, goal: '', start: '' } };
     return catalogStore('sandbox').refresh().then(() => {
-      root.render(<DocumentPreviewProvider><div key={++instance} className="app-shell global-shell"><div className="workspace">
+      flushSync(() => root.render(<DocumentPreviewProvider><div key={++instance} className="app-shell global-shell"><div className="workspace">
         <header className="topbar global-topbar">Deckmate</header>
         <main className="workspace-main board-main"><Deck snapshot={snapshot} refreshKey={0} onEditing={noop} onStartFromTemplate={() => opened.push('template')} /></main>
-      </div></div></DocumentPreviewProvider>);
+      </div></div></DocumentPreviewProvider>));
     });
   }
   const kind = (options.deckKind as DeckKind) ?? 'asset';
-  root.render(<div style={{ width: 420, padding: 16 }}><SettingsShell key={++instance} catalog={catalogOf([{ id: 'deck:one', title: 'The deck', kind }], options.inboxDeckId as string | null ?? null)} source="sandbox" /></div>);
+  flushSync(() => root.render(<div style={{ width: 420, padding: 16 }}><SettingsShell key={++instance} catalog={catalogOf([{ id: 'deck:one', title: 'The deck', kind }], options.inboxDeckId as string | null ?? null)} source="sandbox" /></div>));
 }
 
 Object.assign(window, { inboxTest: { render, actions, created, opened, capture, gallery, refreshCatalog: () => catalogStore('sandbox').refresh() } });

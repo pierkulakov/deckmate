@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { Deck } from '../../client/components/Deck.tsx';
 import { setLang } from '../../client/i18n.ts';
 import { catalogStore } from '../../client/catalog-store.ts';
@@ -92,8 +93,8 @@ async function render(options: { card?: string; query?: string; lang?: 'en' | 'r
   history.replaceState(null, '', '?' + query);
   const snapshot = { projectName: 'Hero return', source: 'sandbox' as const, writable: true, editMode: 'direct' as const,
     token: 'fixture-token', iteration: { number: 1, goal: '', start: '' } };
-  root.render(<main className="workspace-main" style={{ height: '100vh', overflowY: 'auto' }}><Deck key={++instance} refreshKey={0}
-    snapshot={snapshot} /></main>);
+  flushSync(() => root.render(<main className="workspace-main" style={{ height: '100vh', overflowY: 'auto' }}><Deck key={++instance} refreshKey={0}
+    snapshot={snapshot} /></main>));
 }
 
 Object.assign(window, { heroReturnTest: { render, requests, async removeHero() {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { CatalogCard, CatalogView, MilestoneRecord, RunRecord } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { PlanningScope } from '../../client/components/PlanningScope.tsx';
@@ -42,7 +43,11 @@ export function PlanningProbe() {
     if (action.action === 'update-milestone') state.saved = action.milestone;
     return { ok: true };
   };
-  Object.assign(window, { planningTest: { state, setMode, setTarget, setSource, setCatalog, catalog, run, initialCatalog, planningColors } });
+  // 2026-12-08: a test sets one of these and reads or acts in the following protocol message; the value is committed
+  // before the call returns.
+  const committed = <Value,>(set: (value: Value) => void) => (value: Value) => flushSync(() => set(value));
+  Object.assign(window, { planningTest: { state, setMode: committed(setMode), setTarget: committed(setTarget), setSource: committed(setSource),
+    setCatalog: committed(setCatalog), catalog, run, initialCatalog, planningColors } });
   const snapshot = { source, writable: source === 'sandbox' } as WorkspaceSnapshot;
   if (mode === 'form') return <MilestoneForm date={milestone.date} milestone={milestone} catalog={catalog} pending={false} onSave={onSave} onDirtyChange={() => {}} onDone={() => {}} />;
   if (mode === 'calendar') return <PlanningCalendar open draft={draft} onDraftChange={setDraft} onClose={() => setMode('scope')} onDirtyChange={() => {}}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import type { CatalogImportEdit, CatalogView, ProjectTemplate, ProjectTemplatePlan } from '../../src/catalog-contracts.ts';
 import type { WorkspaceSnapshot } from '../../src/workspace-contracts.ts';
 import { CsvImport } from '../../client/components/CsvImport.tsx';
@@ -132,11 +133,11 @@ function render(scene: 'csv' | 'templates', options: Record<string, unknown> = {
   stubFetch(options.failures as { list?: boolean; plan?: boolean } | undefined, options.existingPlan === true, planWait, applyWait);
   const key = ++instance;
   if (scene === 'csv') {
-    root.render(<CsvImport key={key} snapshot={snapshot} refreshKey={0} open initialDeckId={null}
-      onOpenChange={noop} />);
+    flushSync(() => root.render(<CsvImport key={key} snapshot={snapshot} refreshKey={0} open initialDeckId={null}
+      onOpenChange={noop} />));
     return;
   }
-  root.render(<TemplateProbe key={key} focusTest={options.focusTest === true} keepOpener={options.keepOpener === true} readOnly={options.readOnly === true} />);
+  flushSync(() => root.render(<TemplateProbe key={key} focusTest={options.focusTest === true} keepOpener={options.keepOpener === true} readOnly={options.readOnly === true} />));
 }
 
 Object.assign(window, { importTemplatesTest: { render, chooseCsv, releasePlan: () => releasePlan(), releaseApply: () => releaseApply(), applied, actions: [], imports, importActors } });

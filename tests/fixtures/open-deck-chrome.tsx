@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { useState } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import App from '../../client/App.tsx';
@@ -109,7 +110,9 @@ function AutomationFixture() {
   const [revision, setRevision] = useState('opened');
   const [failure, setFailure] = useState(false);
   const saved: { settings: DeckAutomationSettings; hash: string }[] = [];
-  Object.assign(window, { automationTest: { external: () => setRevision('external'), fail: () => setFailure(true), saved } });
+  // 2026-12-08: a test flips these switches and sends its next input in the following protocol message. The switch is
+  // committed before the call returns; left to the scheduler, that input can reach the form of the previous render.
+  Object.assign(window, { automationTest: { external: () => flushSync(() => setRevision('external')), fail: () => flushSync(() => setFailure(true)), saved } });
   return <Tooltip.Provider><DeckAutomation draftKey="fixture:sandbox:work" deck={{ ...catalog.decks[0], templateMarkdown: revision + ' template' }}
     members={[]} tagNames={[]} manifestHash={revision} pending={false} writable
     onSave={async (_id, settings, hash) => { saved.push({ settings, hash }); if (failure) throw new Error('Write failed'); return true; }} /></Tooltip.Provider>;

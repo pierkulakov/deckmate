@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { EmptyState } from '../../client/components/EmptyState.tsx';
 import { LoadingState } from '../../client/components/LoadingState.tsx';
 import { ErrorState } from '../../client/components/ErrorState.tsx';
@@ -126,7 +127,7 @@ function render(screen: string) {
   else if (screen === 'members-readonly-empty') content = <MembersEditor snapshot={{ ...snapshot, writable: false }} refreshKey={0} open onOpenChange={() => {}} />;
   else if (screen === 'composer') content = <ComposerProbe />;
   else content = <Components />;
-  root.render(<main key={++instance} style={{ padding: 16, maxWidth: 800, marginInline: 'auto' }}>{content}</main>);
+  flushSync(() => root.render(<main key={++instance} style={{ padding: 16, maxWidth: 800, marginInline: 'auto' }}>{content}</main>));
 }
 function input(selector: string, value: string) {
   const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;

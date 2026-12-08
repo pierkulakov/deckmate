@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { JourneyTrack } from '../../client/components/JourneyTrack.tsx';
 import { JourneyStepNote } from '../../client/components/JourneyStepNote.tsx';
 import { setLang, type Lang } from '../../client/i18n.ts';
@@ -21,17 +22,18 @@ const fixture = {
     fixture.opened = [];
     fixture.journeyOpened = 0;
     setLang(lang);
-    root.render(<><button id="before">Before</button><JourneyTrack {...props}
+    // 2026-12-08: the test acts in its next message, so the page is committed before render returns.
+    flushSync(() => root.render(<><button id="before">Before</button><JourneyTrack {...props}
       cardsById={new Map([...dependencies, ...props.cards].map(card => [card.id, card]))}
       onOpen={card => fixture.opened.push(card.id)}
-      onOpenJourney={onOpenJourney ? () => { fixture.journeyOpened++; } : undefined} /><button id="after">After</button></>);
+      onOpenJourney={onOpenJourney ? () => { fixture.journeyOpened++; } : undefined} /><button id="after">After</button></>));
   },
   renderNote({ dependencies = [], lang = 'en', ...props }: NoteProps) {
     fixture.opened = [];
     setLang(lang);
-    root.render(<><button id="before">Before</button><JourneyStepNote {...props}
+    flushSync(() => root.render(<><button id="before">Before</button><JourneyStepNote {...props}
       cardsById={new Map([...dependencies, ...props.cards].map(card => [card.id, card]))}
-      onOpen={card => fixture.opened.push(card.id)} /><button id="after">After</button></>);
+      onOpen={card => fixture.opened.push(card.id)} /><button id="after">After</button></>));
   },
 };
 Object.assign(window, { journeyTrackTest: fixture });

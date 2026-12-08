@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring } from './browser-layout.ts';
+import { expectPageStateDuring, restingPoint, waitForLayout } from './browser-layout.ts';
 import type { CatalogCard, CatalogJourneyStep } from '../src/catalog-contracts.ts';
 
 function stepCard(id: string, title: string, state: CatalogCard['state'], stepId: string, dependsOn: string[] = []): CatalogCard {
@@ -38,14 +38,23 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
   let errors: string[] = [];
   async function render(overrides: object = {}) {
     await evaluate(`window.journeyTrackTest.render(${JSON.stringify({ ...props, dependencies: run, ...overrides })})`);
-    await delay(80);
+    await waitForLayout(evaluate, '#root');
+  }
+  async function renderNote(note: object) {
+    await evaluate(`window.journeyTrackTest.renderNote(${JSON.stringify(note)})`);
+    await waitForLayout(evaluate, '#root');
+  }
+  async function press(point: { x: number; y: number }) {
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
   }
   async function openMenu() {
-    const center = await evaluate(`(() => { const box = document.querySelector('.journey-track-title-button').getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...center, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...center, button: 'left', clickCount: 1 });
+    await press(await restingPoint(evaluate, '.journey-track-title-button'));
     await until(`Boolean(document.querySelector('[role="menu"]'))`);
+  }
+  async function cardCenter(index: number) {
+    await waitForLayout(evaluate, '.journey-track-open');
+    return evaluate(`(() => { const box = document.querySelectorAll('.journey-track-open')[${index}].getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
   }
   async function threadGeometry() {
     return evaluate(`[...document.querySelectorAll('.journey-track-menu-step')].map((item, index, items) => {
@@ -92,8 +101,8 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     await evaluate(`document.querySelector('.journey-track-title-button').focus()`);
     await key('Tab');
     expect(await focused()).toContain('2. Build prop');
-    for (const [press, name] of [['ArrowRight', '3. Review prop'], ['ArrowLeft', '2. Build prop'], ['Home', '1. Design prop'], ['End', '5. Integrate prop']]) {
-      await key(press);
+    for (const [navigation, name] of [['ArrowRight', '3. Review prop'], ['ArrowLeft', '2. Build prop'], ['Home', '1. Design prop'], ['End', '5. Integrate prop']]) {
+      await key(navigation);
       expect(await focused()).toContain(name);
       expect(await evaluate(`document.querySelectorAll('.journey-track-open[tabindex="0"]').length`)).toBe(1);
     }
@@ -199,8 +208,7 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
   // 2026-11-09: the note hides the body's "Journey step:" link, so its menu must lead to the step instruction instead.
   it('offers the step instruction as an /api/file link that DocumentPreview opens, only with a Journey path', async () => {
     const note = { ...props, card: review, dependencies: run, source: 'sandbox', journeyPath: 'tasks/journeys/production-journey/index.md' };
-    await evaluate(`window.journeyTrackTest.renderNote(${JSON.stringify(note)})`);
-    await delay(80);
+    await renderNote(note);
     // Stands in for DocumentPreviewProvider: it captures the click (preventDefault + stopPropagation), then its dialog
     // takes focus. The menu must close on that focus and must not pull focus back to the note.
     await evaluate(`window.openedLink = null; const dialog = document.createElement('div'); dialog.id = 'fake-preview'; dialog.setAttribute('role', 'dialog');
@@ -215,11 +223,10 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
     await key('Enter');
     await until(`!document.querySelector('[role="menu"]')`);
     expect(await evaluate('window.openedLink')).toBe('/api/file?source=sandbox&path=tasks%2Fjourneys%2Fproduction-journey%2Fsteps%2Freview.md');
-    await delay(100);
+    await expectPageStateDuring(evaluate, `document.activeElement.id === 'fake-preview'`, 100);
     expect(await evaluate('document.activeElement.id')).toBe('fake-preview');
     await evaluate(`document.removeEventListener('click', window.linkTrap, true); document.getElementById('fake-preview').remove(); true`);
-    await evaluate(`window.journeyTrackTest.renderNote(${JSON.stringify({ ...props, card: review, dependencies: run })})`);
-    await delay(80);
+    await renderNote({ ...props, card: review, dependencies: run });
     await evaluate(`document.querySelector('.journey-step-note-button').focus()`);
     await key('Enter');
     await until(`Boolean(document.querySelector('[role="menu"]'))`);
@@ -228,11 +235,8 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
   }, 15000);
 
   it('opens the step note menu by pointer, then Escape restores focus and Enter reopens it for the step select', async () => {
-    await evaluate(`window.journeyTrackTest.renderNote(${JSON.stringify({ ...props, card: review, dependencies: run })})`);
-    await delay(80);
-    const center = await evaluate(`(() => { const box = document.querySelector('.journey-step-note-button').getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...center, button: 'left', clickCount: 1 });
+    await renderNote({ ...props, card: review, dependencies: run });
+    await press(await restingPoint(evaluate, '.journey-step-note-button'));
     await until(`Boolean(document.querySelector('[role="menu"]'))`);
     expect(await evaluate(`document.querySelectorAll('.journey-track-menu-step').length`)).toBe(5);
     await key('Escape');
@@ -298,12 +302,10 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
   // pointer stayed in its grace area, which covers the neighbouring cards. The hovered card always wins over focus.
   it('names the hovered card, not the focused one, and closes when the pointer leaves the row', async () => {
     const tooltips = `[...document.querySelectorAll('[role="tooltip"]')].map(tip => tip.textContent).join('|')`;
-    const center = (index: number) => evaluate(`(() => { const box = document.querySelectorAll('.journey-track-open')[${index}].getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
     const move = async (x: number, y: number) => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await delay(20); };
     // A long title widens the tooltip over the neighbouring cards.
     await render({ cards: run.map(card => card.id === build.id ? { ...card, title: 'Build prop for the evening harbor crossing' } : card) });
-    const [first, second] = [await center(0), await center(1)];
+    const [first, second] = [await cardCenter(0), await cardCenter(1)];
     await evaluate(`document.querySelector('.journey-track-open[data-next]').focus()`);
     await move(second.x, second.y);
     await until(`${tooltips}.includes('2. Build prop')`, 40);
@@ -317,11 +319,9 @@ describe.skipIf(!browserPath)('Journey navigation (headless CDP)', () => {
 
   // 2026-11-08: Radix opened tooltips on any focus a pointer did not cause, including restored focus.
   const tips = `[...document.querySelectorAll('[role="tooltip"]')].map(tip => tip.textContent).join('|')`;
-  const cardCenter = (index: number) => evaluate(`(() => { const box = document.querySelectorAll('.journey-track-open')[${index}].getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
   const pointer = async (x: number, y: number, pause = 20) => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); if (pause) await delay(pause); };
   async function click(x: number, y: number) {
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await press({ x, y });
     await delay(60);
   }
 

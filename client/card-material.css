@@ -56,17 +56,15 @@
 /* Both marks keep side bearings inside their boxes; the offsets put their ink on the band's 7px inset, in line with the Hero steps. */
 .deck-card-metrics svg.effort-icon { width: 16px; height: 16px; margin: 0 -2px 0 -3px; }
 .deck-card-metrics .priority-icon svg { display: block; margin-right: -2px; }
-/* 2026-11-11: an editable metric is a button whose target fills the band's height; the tint shows only under the pointer.
-   2026-11-26: the tint keeps the metric's own 16px row and 2px beside its ink. At the target's size it ran from edge to
-   edge of the band and down to the Hero steps. The padding insets the painted box inside the target, and the two radii
-   leave that box the 2px control corner on both axes. */
+/* 2026-11-11: an editable metric is a button; its plate shows only under the pointer.
+   2026-12-08: the plate stands 2px above and below the metric's 16px row and 4px beside its ink, with the control corner:
+   a box that hugged the glyph read as a sticker pressed into the band's corner. */
 button.deck-card-metric { cursor: pointer; }
-button.deck-card-metric::after { content: ''; position: absolute; inset: -3px -4px; box-sizing: border-box; padding: 3px 2px; border-radius: 4px / 5px; background-clip: content-box; }
-/* 2026-11-26: the tint darkens the metal wherever the ink keeps 4.5:1 over it; light on a pale metal changed its pixels
-   by under 4% and read as no response. On the two deep metals and on a dimmed selected tile it stays light (2026-11-18):
-   there a darker one drops the ink below 4.5:1 while the ribbon's darkest stop passes under a hovered metric. */
-.deck-card.catalog-card-task:is(.deck-state-review, .deck-state-accepted) > .deck-card-band, .deck-card.is-multi-selected > .deck-card-band { --metric-hover: color-mix(in srgb, var(--metal-sheen) 22%, transparent); }
-@media (hover: hover) { button.deck-card-metric:hover:not(:disabled)::after { background-color: var(--metric-hover, color-mix(in srgb, currentColor 14%, transparent)); z-index: -1; } }
+button.deck-card-metric::after { content: ''; position: absolute; inset: -2px -4px; border-radius: var(--control-radius); }
+/* 2026-12-08: one lit plate on every metal: a light face with a light hairline, the same answer the open card's band
+   gives. A dark tint (2026-11-26) turned the pale metals grey under the pointer; the hairline is what keeps a light
+   plate readable on them, and light never takes the ink below 4.5:1. */
+@media (hover: hover) { button.deck-card-metric:hover:not(:disabled)::after { background-color: #ffffff38; box-shadow: inset 0 0 0 1px #ffffff6b; z-index: -1; } }
 .deck-card-band .priority-icon { color: inherit; }
 /* 2026-11-11: the ribbon's darkest stop needs deeper ink than the flat silver and accepted bands. */
 .deck-card.catalog-card-task > .deck-card-band { --card-metal-ink: color-mix(in srgb, var(--metal-shadow) 94%, black); }

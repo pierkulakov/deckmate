@@ -318,6 +318,11 @@
 .card-preview-property-shortcut > svg { flex: none; }
 .card-preview .card-preview-material-band .ui-button.card-preview-property-shortcut[data-quick-settings-tab="priority"] { grid-column: 3; justify-self: end; }
 .card-preview-property-shortcut .journey-priority-icon { color: inherit; }
+/* 2026-12-08: the glyph is narrower than its 22px box, and that side bearing stood as extra air at the button's end:
+   the plate under the pointer looked shifted to the left of its words. The margins take the bearing back, more of it
+   for the short dash of an unset priority. */
+.card-preview-property-shortcut .priority-icon { margin-right: -3px; }
+.card-preview-property-shortcut .priority-icon.is-unset { margin-inline: -4px -5px; }
 /* 2026-11-12: only the grid slot belongs here; the shared .doc-word-count carries the band figure style. */
 .card-preview-word-count { grid-column: 3; justify-self: end; }
 @container (max-width: 400px) {

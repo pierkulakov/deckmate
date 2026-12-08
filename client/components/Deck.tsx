@@ -1,5 +1,5 @@
 import { defineText, englishPlural, formatNumber, russianPlural, textNow, useLang, useText } from '../i18n.ts';
-import { ReservedGroup, ReservedText } from '../ReservedText.tsx';
+import { ReservedGroup, ReservedSlot, ReservedText } from '../ReservedText.tsx';
 import { moveFocus, showKeyboardFocus } from '../focus.ts';
 import { copyText } from '../clipboard.ts';
 import { kindLabel, priorityLabel, stateLabel } from '../locales/common.ts';
@@ -3009,7 +3009,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       </div>
       </Tooltip.Provider></div>
       {selectionToolbar && <div className="deck-selection-slot">{selectionToolbar}</div>}
-    </header> : <header className={!showCards ? 'deck-heading catalog-heading deck-gallery-header' : 'page-head card-scope-header'}>{!showCards ? <div className="deck-gallery-project"><div className="deck-gallery-title"><div className="deck-gallery-name"><h1>{snapshot.projectName}</h1>{writable && <button ref={createSpaceButton} type="button" className="deck-gallery-add action-mint" onClick={event => openCreation({ kind: 'space' }, event.currentTarget)} disabled={navigationLocked || !catalog} aria-label={t.labelCreateSpace}><ReservedGroup align="center">{language => <><Plus size={16} aria-hidden="true" /><span>{text[language].labelCreateSpace}</span></>}</ReservedGroup></button>}</div>
+    </header> : <header className={!showCards ? 'deck-heading catalog-heading deck-gallery-header' : 'page-head card-scope-header'}>{!showCards ? <div className="deck-gallery-project"><div className="deck-gallery-title"><div className="deck-gallery-name"><h1>{snapshot.projectName}</h1>{writable && <ReservedSlot reserveClassName="action-mint" reserve={language => <><Plus size={16} aria-hidden="true" /><span>{text[language].labelCreateSpace}</span></>}><button ref={createSpaceButton} type="button" className="deck-gallery-add action-mint" onClick={event => openCreation({ kind: 'space' }, event.currentTarget)} disabled={navigationLocked || !catalog} aria-label={t.labelCreateSpace}><Plus size={16} aria-hidden="true" /><span>{t.labelCreateSpace}</span></button></ReservedSlot>}</div>
       {primaryLoading ? <p className="catalog-source is-loading" role="status" aria-live="polite" aria-atomic="true"><Layers size={12} aria-hidden="true" /><span>{t.loadingCatalog}</span></p>
         : primaryError ? <p className="catalog-source is-resolution">{t.errorCaption}</p>
         : catalog && (catalog.documents.length > 0 || catalog.cards.length > 0 || catalog.decks.length > 0) ? <CatalogSourceLine documents={catalog.documents.length} kinds={lookups.kindCounts} warnings={catalog.warnings.length} warningsOpen={sourceWarningsOpen} onToggleWarnings={() => setSourceWarningsOpen(open => !open)} />

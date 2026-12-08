@@ -10,3 +10,8 @@
 .reserved-group[data-align="center"] > span { justify-self: center; }
 .reserved-group[data-align="end"] > span { justify-self: end; }
 .reserved-group-reserve { visibility: hidden; pointer-events: none; }
+/* 2026-12-08: ReservedSlot — the control and its hidden copy in the other language share one cell; the copy sizes the
+   cell, the control keeps its own width at the cell's start. */
+.reserved-slot { display: inline-grid; justify-items: start; align-items: center; flex: none; min-width: 0; max-width: 100%; vertical-align: top; }
+.reserved-slot > * { grid-area: 1 / 1; }
+.reserved-slot-reserve { visibility: hidden; pointer-events: none; }

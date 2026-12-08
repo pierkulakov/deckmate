@@ -272,7 +272,7 @@ it('distinguishes all four priorities by geometry', () => {
   const paths: string[] = [];
   for (const priority of [null, 'low', 'medium', 'high'] as const) {
     const html = renderTile({ priority });
-    const icon = html.match(/class="journey-priority-icon priority-icon"[\s\S]*?<\/svg>/u)?.[0];
+    const icon = html.match(/class="journey-priority-icon priority-icon[^"]*"[\s\S]*?<\/svg>/u)?.[0];
     expect(icon).toBeDefined();
     expect(icon).not.toContain('lucide-layers');
     paths.push([...icon!.matchAll(/<path[^>]*d="([^"]+)"/gu)].map(match => match[1]).join(' '));

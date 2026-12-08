@@ -24,6 +24,23 @@ export function ReservedState({ shown, other }: { shown: string; other: string }
   return <span className="reserved-text" data-align="center" data-reserve={other}><span>{shown}</span></span>;
 }
 
+/**
+ * 2026-12-08: a control with a drawn edge shows the width it reserves: an outlined button sized for the longer
+ * language stands half empty in the shorter one. Here the control keeps the width of its own words, and the slot around
+ * it holds the place instead: a hidden copy of the control in the other language sizes the slot, so a language switch
+ * still moves nothing outside it. `reserve` renders the control's content; `reserveClassName` repeats the classes that
+ * give the control its box.
+ */
+export function ReservedSlot({ children, reserve, reserveClassName, className = '' }: {
+  children: ReactNode; reserve: (lang: Lang) => ReactNode; reserveClassName: string; className?: string;
+}) {
+  const language = useLang();
+  return <span className={`reserved-slot ${className}`}>
+    {children}
+    <span className={`reserved-slot-reserve ${reserveClassName}`} aria-hidden="true" inert>{reserve(language === 'en' ? 'ru' : 'en')}</span>
+  </span>;
+}
+
 export interface ReservedGroupProps {
   /** The group in one language: called for the shown language and, hidden, for the other one. No ids inside. */
   children: (lang: Lang) => ReactNode;

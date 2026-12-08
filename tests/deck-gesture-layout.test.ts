@@ -185,4 +185,129 @@ describe.skipIf(!browserPath)('deck input layout budget (browser)', () => {
       expect(page.consoleErrors).toEqual([]);
     } finally { await page.close(); }
   }, 30_000);
+
+  // 2026-12-07: with the summary collapsed a card opens in a column of its own, fewer cards fit in a row and every card
+  // below the first row lands elsewhere. The cards travel there from where they were, so nothing is measured as a layout
+  // shift and the change is laid out once. Where the deck's header is pinned the opened card's row keeps its place on
+  // the screen; at the top of the deck, where a scroll would carry the header along, the page does not move. The checks
+  // count what the earlier, instant re-wrap did in passing and what no machine load changes: tiles squeezed past the
+  // new width, a page that scrolled sideways for a frame and so changed the scrollport's height, and the restyle of
+  // the whole deck that followed that height.
+  it('opens and closes a card beside a collapsed summary as one travel of the cards, laid out once', async () => {
+    const browser = await startSharedHeadlessBrowser();
+    try {
+      const url = new URL(browser.connection.url);
+      const page = await connectToHeadlessBrowser(Number(url.port));
+      try {
+        url.pathname = '/devtools/page/' + (await page.send('Target.getTargetInfo')).result.targetInfo.targetId;
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+        await page.send('Page.navigate', { url: browserFixtureUrl('initial-load') + '?view=deck&catalogSource=sandbox&deck=world&large=1&parallel=1' });
+        await untilMotionReady(page, `document.querySelector('.first-screen[data-state="ready"] [data-virtual-card-grid] .deck-card-open')`);
+        await waitForLayout(page.evaluate, '.catalog-results');
+        const press = async (point: { x: number; y: number }) => {
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+          for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+        };
+        await press(await page.evaluate(`(() => { const box = document.querySelector('.deck-overview-collapse').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`));
+        await untilMotionReady(page, `!document.querySelector('.deck-overview-collapse')`);
+        await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+        await page.evaluate(`(() => {
+          const port = document.querySelector('.workspace-main');
+          const probe = window.reflowProbe = { shifts: [], sideways: 0, heights: [], narrowest: Infinity, moving: 0, travels: 0, jump: 0, arrived: 0 };
+          new PerformanceObserver(list => probe.shifts.push(...list.getEntries().map(entry => entry.value))).observe({ type: 'layout-shift' });
+          const results = document.querySelector('.catalog-results');
+          let drawn = new Map(), travelling = false;
+          const sample = () => {
+            probe.sideways = Math.max(probe.sideways, port.scrollWidth - port.clientWidth);
+            if (!probe.heights.includes(port.clientHeight)) probe.heights.push(port.clientHeight);
+            for (const cell of document.querySelectorAll('[data-virtual-card-cell]')) probe.narrowest = Math.min(probe.narrowest, cell.offsetWidth);
+            probe.moving = Math.max(probe.moving, document.querySelectorAll('[data-card-id][data-card-layout-moving]').length);
+            // The browser counts no layout shift in the frame an element starts to animate, so the first frame of each
+            // travel is compared with the frame before it here: every card in view is drawn where it was, and none is new.
+            const starts = results.hasAttribute('data-card-layout-moving') && !travelling;
+            travelling = results.hasAttribute('data-card-layout-moving');
+            if (starts) probe.travels += 1;
+            const view = port.getBoundingClientRect(), bar = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+            const now = new Map();
+            for (const card of results.querySelectorAll('[data-card-id]')) {
+              const box = card.getBoundingClientRect();
+              now.set(card, box);
+              if (!starts || !box.height || box.bottom < bar + 4 || box.top > view.bottom - 4 || box.right < view.left + 4 || box.left > view.right - 4) continue;
+              const was = drawn.get(card);
+              if (was) probe.jump = Math.max(probe.jump, Math.abs(was.x - box.x), Math.abs(was.y - box.y));
+              else probe.arrived += 1;
+            }
+            drawn = now;
+            requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        })()`);
+        type CellState = { columns: number; top: number; scrolled: number; point: { x: number; y: number }; title: string };
+        const state = `(() => {
+          const cell = window.reflowCell, box = cell.getBoundingClientRect();
+          return { columns: Number(cell.parentElement.dataset.cardWindow.split(':')[2]), top: box.top, scrolled: document.querySelector('.workspace-main').scrollTop,
+            point: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, title: cell.querySelector('.deck-card-title').textContent };
+        })()`;
+        const restyles: number[] = [];
+        // Opens the chosen card with a real press and closes it with Escape, reading its cell at rest each time.
+        const openAndClose = async (choose: string) => {
+          await page.evaluate(`(() => { window.reflowCell = ${choose}; })()`);
+          const before = await page.evaluate(state) as CellState;
+          let open = before, closed = before;
+          const events = await traceLayouts(url, async () => {
+            await press(before.point);
+            await untilMotionReady(page, `document.querySelector('.card-preview-panel .card-preview-title')?.textContent === ${JSON.stringify(before.title)}`);
+            await waitForLayout(page.evaluate, '.catalog-results, .card-preview-panels, [data-virtual-card-cell]');
+            open = await page.evaluate(state) as CellState;
+            for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+            await untilMotionReady(page, `!document.querySelector('.card-preview')`);
+            await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+            closed = await page.evaluate(state) as CellState;
+          });
+          restyles.push(...events.filter(event => event.name === 'UpdateLayoutTree').map(event => event.args?.elementCount ?? 0));
+          return { before, open, closed };
+        };
+        // At the top of the deck: a card in the middle of the widest lane's second row lands at least a row lower.
+        const top = await openAndClose(`(() => {
+          const lane = [...document.querySelectorAll('[data-virtual-card-grid]')].sort((a, b) => b.children.length - a.children.length)[0];
+          const columns = Number(lane.dataset.cardWindow.split(':')[2]);
+          return lane.querySelectorAll('[data-virtual-card-cell]')[columns + Math.floor(columns / 2)];
+        })()`);
+        // Past the header: the card under the middle of the scrollport.
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...top.before.point, deltaX: 0, deltaY: 700 });
+        await untilMotionReady(page, `document.querySelector('.workspace-main').scrollTop >= 700`);
+        await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+        const pinned = await openAndClose(`[...document.querySelectorAll('[data-virtual-card-cell]')].map(cell => ({ cell, box: cell.getBoundingClientRect() }))
+          .filter(({ box }) => box.top > innerHeight / 2 - 163 && box.top <= innerHeight / 2).at(-1).cell`);
+        const probe = await page.evaluate(`({ ...window.reflowProbe, tile: parseFloat(getComputedStyle(document.querySelector('[data-virtual-card-grid]')).getPropertyValue('--tile-width')),
+          workspace: document.querySelectorAll('.workspace-main *').length,
+          left: document.querySelectorAll('[data-card-layout-moving], [data-card-reflow], .is-landing').length })`) as { shifts: number[]; sideways: number; heights: number[]; narrowest: number; moving: number;
+          travels: number; jump: number; arrived: number; tile: number; workspace: number; left: number };
+        const detail = JSON.stringify({ top, pinned, probe, restyles: Math.max(0, ...restyles) });
+        for (const { before, open, closed } of [top, pinned]) {
+          expect(open.columns, detail).toBeLessThan(before.columns);
+          expect(closed.columns, detail).toBe(before.columns);
+          expect(closed.scrolled, detail).toBe(before.scrolled);
+          expect(Math.abs(closed.top - before.top), detail).toBeLessThanOrEqual(1);
+        }
+        expect(top.open.scrolled, detail).toBe(top.before.scrolled);
+        expect(top.open.top, detail).toBeGreaterThan(top.before.top + 1);
+        expect(pinned.open.scrolled, detail).toBeGreaterThan(pinned.before.scrolled);
+        expect(Math.abs(pinned.open.top - pinned.before.top), detail).toBeLessThanOrEqual(1);
+        expect(probe.moving, detail).toBeGreaterThan(0);
+        // Two openings and two closings, each begun from the picture before it.
+        expect(probe.travels, detail).toBe(4);
+        expect(probe.jump, detail).toBeLessThanOrEqual(2);
+        expect(probe.arrived, detail).toBe(0);
+        // At rest nothing is marked as travelling, clipped for the travel or landing any more.
+        expect(probe.left, detail).toBe(0);
+        expect(probe.shifts.reduce((total, value) => total + value, 0), detail).toBeLessThanOrEqual(0.00001);
+        expect(probe.narrowest, detail).toBeGreaterThanOrEqual(probe.tile - .5);
+        expect(probe.sideways, detail).toBeLessThanOrEqual(1);
+        expect(probe.heights, detail).toHaveLength(1);
+        expect(Math.max(0, ...restyles), detail).toBeLessThan(probe.workspace / 2);
+        expect(page.consoleErrors).toEqual([]);
+      } finally { await page.close(); }
+    } finally { await browser.close(); }
+  }, 45_000);
 });

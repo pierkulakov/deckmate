@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
-import { expectPageStateDuring } from './browser-layout.ts';
+import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -148,6 +148,8 @@ describe.skipIf(!browserPath)('editor Escape restores quiet tile focus (browser)
       await edit();
       await key('Escape');
       await until(`document.activeElement === document.querySelector('${face}')`);
+      // The card opened a column beside the tiles; the pointer goes to the tile once it has travelled to its new place.
+      await waitForLayout(page.evaluate, tile);
       const point = await page.callFunction(`selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }`, face);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await until(`getComputedStyle(document.querySelector('${checkbox}')).opacity === '1'`);

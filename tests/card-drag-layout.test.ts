@@ -166,6 +166,8 @@ describe.skipIf(!browserPath)('card drag layout (browser)', () => {
       expect(await evaluate(`document.elementFromPoint(${point.x}, ${point.y}) === ${opener}`)).toBe(true);
       await click(point);
       await until(`${opener}.getAttribute('aria-pressed') === 'true'`);
+      // The first card opens a column beside the tiles, and they travel to their new places before the next one is aimed at.
+      await waitForLayout(evaluate, '.catalog-results, [data-card-id]');
     }
     expect(await evaluate(`(() => {
       const card = document.querySelector('[data-card-id="card:scale-2"]');

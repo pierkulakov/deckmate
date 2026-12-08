@@ -186,7 +186,10 @@
 .catalog-card-group-heading .catalog-group-add { width: var(--group-control-size, 24px); height: var(--group-control-size, 24px); padding: 0; border: 0; border-radius: var(--control-radius); color: var(--muted); background: transparent; opacity: 0; }
 @media (hover: hover) { .catalog-card-group-heading .catalog-group-add:hover:not(:disabled) { color: var(--ink); background: var(--hover); } }
 .catalog-group-effort { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity var(--control-opacity-duration, 0ms) var(--ease-out); }
-:is(.catalog-card-group:hover, .catalog-card-group:focus-within, .catalog-card-group-heading:hover, .catalog-card-group-heading:focus-within) :is(.catalog-group-add, .catalog-group-effort) { --control-opacity-duration: var(--motion-feedback); opacity: 1; }
+/* 2026-12-07: the lane marks the pointer over it with an attribute of its own (Deck.tsx). A :hover on the lane shared the
+   invalidation of every hover rule inside the tiles, so each time the pointer crossed a lane's edge, or the lane moved
+   under a still pointer, every tile in it was restyled: about 1,000 elements, 45 ms at a quarter of the CPU speed. */
+:is(.catalog-card-group[data-pointer-over], .catalog-card-group:focus-within, .catalog-card-group-heading:hover, .catalog-card-group-heading:focus-within) :is(.catalog-group-add, .catalog-group-effort) { --control-opacity-duration: var(--motion-feedback); opacity: 1; }
 @media (hover: none) { .catalog-card-group-heading :is(.catalog-group-add, .catalog-group-effort) { opacity: 1; } }
 /* 2026-11-28: the start of the rule doubles as the selection target. Its ground fades with the checkbox,
    so crossing a heading never moves the name, and even a long name leaves Add a separate target. */

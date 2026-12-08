@@ -473,6 +473,8 @@ describe.skipIf(!browserPath)('card scope views', () => {
     await until(`document.querySelectorAll('.card-preview .markdown input[type="checkbox"]:not(:disabled)').length === 3`);
     expect(await page.evaluate(`document.querySelector('.card-preview-owner-shortcut').getAttribute('aria-label')`)).toBe(label(1));
     expect(await rings()).toBe(0);
+    // A card scope has no summary: the card opened a column of its own and the tiles have travelled to make room.
+    await waitForLayout(page.evaluate, '.catalog-results, [data-deck-card]');
     // A save updates both medallions in place: the same elements and the same boxes.
     const saved = await page.evaluate(`new Promise((resolve, reject) => {
       const selectors = [${JSON.stringify(medallion)}, '.card-preview-owner-shortcut'];

@@ -9,7 +9,7 @@ import { useEscapeToClose } from '../useEscapeToClose.ts';
 import { useDesktopDirty } from '../desktop-bridge.ts';
 import { Fragment, memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LazySection } from './LazySection.tsx';
-import type { ComponentProps, CSSProperties, FormEvent, ReactNode, RefObject } from 'react';
+import type { ComponentProps, CSSProperties, FormEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -51,7 +51,7 @@ import { DeckTypePicker } from './DeckTypePicker.tsx';
 import { DeckAutomation, type DeckAutomationSettings } from './DeckAutomation.tsx';
 import { DeckGuardians } from './DeckGuardians.tsx';
 import { useCardLayoutMotion } from '../useCardLayoutMotion.ts';
-import { VirtualCardGrid, cardGridRow, virtualCardNavigationEntries } from './VirtualCardGrid.tsx';
+import { VirtualCardGrid, cardGridRow, holdCardGridRow, measureCardGrids, settleCardGridRow, virtualCardNavigationEntries } from './VirtualCardGrid.tsx';
 import { ArrowDownUp, Hash, History, Info, Sparkles } from 'lucide-react';
 import { CardOwnerAvatar, CardQuickSettings } from './CardQuickSettings.tsx';
 import { memberForOwner } from './CardOwnerAvatar.tsx';
@@ -1173,9 +1173,13 @@ function CatalogTableGroup({ group, baseline, lane, zoneDrag, children, pointerD
   </tbody>;
 }
 
+// The lane's own mark of a pointer over it; deck-workbench.css says why it is not :hover.
+function markLanePointer(event: ReactPointerEvent<HTMLElement>) { event.currentTarget.setAttribute('data-pointer-over', ''); }
+function clearLanePointer(event: ReactPointerEvent<HTMLElement>) { event.currentTarget.removeAttribute('data-pointer-over'); }
+
 function CatalogCardGroupSection({ group, baseline, lane, zoneDrag, children, pointerDrag, catalogCards }: { group: CardGroup; baseline: CardTransferBaseline | null; lane: GroupLane | null; zoneDrag: string | null; children: ReactNode; pointerDrag?: boolean; catalogCards: CatalogView['cards'] }) {
   const drop = useGroupDrop(group, baseline, lane, zoneDrag, catalogCards);
-  return <section ref={drop.ref} className={'catalog-card-group' + (drop.className ? ' ' + drop.className : '')} aria-label={group.title}>{children}
+  return <section ref={drop.ref} className={'catalog-card-group' + (drop.className ? ' ' + drop.className : '')} aria-label={group.title} data-layout-group={group.key} onPointerEnter={markLanePointer} onPointerLeave={clearLanePointer}>{children}
     {pointerDrag && drop.accepts && <CardGroupDropSurface title={group.title} groupKey={group.key} />}</section>;
 }
 
@@ -1828,17 +1832,19 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const showFamily = Boolean((selectedCard || familyHero) && (familyVisible || composer?.parentId));
   const familyShown = Boolean(showFamily && selectedCard && familyRoot);
   const hasPreview = Boolean(selectedCard || composer);
-  let activeDeckPanel: 'info' | 'ordering' | 'tags' | 'activity' | null = null;
-  if (selectedDeck && !panels.summaryCollapsed && !hasPreview) {
-    activeDeckPanel = 'info';
-    if (orderingOpen) activeDeckPanel = 'ordering';
-    else if (tagsOpen) activeDeckPanel = 'tags';
-    else if (activityOpen) activeDeckPanel = 'activity';
-  } else if (!selectedDeck && scope.kind !== 'catalog' && !hasPreview) {
+  // The panel in the left column while no card or composer holds it.
+  let deckPanel: 'info' | 'ordering' | 'tags' | 'activity' | null = null;
+  if (selectedDeck && !panels.summaryCollapsed) {
+    deckPanel = 'info';
+    if (orderingOpen) deckPanel = 'ordering';
+    else if (tagsOpen) deckPanel = 'tags';
+    else if (activityOpen) deckPanel = 'activity';
+  } else if (!selectedDeck && scope.kind !== 'catalog') {
     // 2026-11-10: a card scope has the open deck's rail and left column, without the deck's own Info and Activity.
-    if (orderingOpen) activeDeckPanel = 'ordering';
-    else if (tagsOpen) activeDeckPanel = 'tags';
+    if (orderingOpen) deckPanel = 'ordering';
+    else if (tagsOpen) deckPanel = 'tags';
   }
+  const activeDeckPanel = hasPreview ? null : deckPanel;
   // My Cards uses the member selected in Your Hand via ?handMember= (Hand.tsx).
   // Without a selection, use the first human in the registry, falling back to its first member.
   const currentMember = useMemo(() => {
@@ -1932,9 +1938,32 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const transferAutoScroll = useMemo(() => transferAutoScrollOptions(manualOrdering), [manualOrdering]);
   const entrance = useDeckEntrance(selectedDeck?.id);
   const reserveTiles = entrance.reserveTiles;
+  // 2026-12-07: a card that opens while the left column is empty lands over the cards, in the place its column will
+  // take, and the cards make room for it on the next frame. Mounting the sheet and sending every card to a new place in
+  // one frame held that frame for 80-100 ms at a quarter of the CPU speed; apart, each takes about as long as a card
+  // that opens in the summary's place.
+  const [sheetLanding, setSheetLanding] = useState(false);
+  const landing = sheetLanding && hasPreview;
+  useEffect(() => {
+    if (!sheetLanding) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setSheetLanding(false)));
+    return () => cancelAnimationFrame(frame);
+  }, [sheetLanding]);
+  const columnOf = (panel: typeof deckPanel) => {
+    if (panel === 'info' || panel === 'activity') return 'wide';
+    return panel ? 'narrow' : 'none';
+  };
+  const leftColumn = hasPreview && !landing ? 'wide' : columnOf(activeDeckPanel);
+  const remeasureCardGrids = useCallback(() => { if (resultsRoot.current) measureCardGrids(resultsRoot.current); }, []);
   const cardMotion = useCardLayoutMotion<HTMLDivElement>({
     layoutKey: JSON.stringify(tableGroups.map(group => [group.key, group.cards.map(card => card.id)])),
-    resetKey: JSON.stringify([snapshot.source, scope, resolvedView, showFamily, hasPreview]),
+    resetKey: JSON.stringify([snapshot.source, scope, resolvedView, showFamily]),
+    // 2026-12-07: how much of the workbench the left column takes from the cards. A card that opens while the column
+    // is empty, or closes back to an empty one, gives the cards another width; they travel to their new places instead
+    // of jumping there. A card that takes the summary's place leaves the cards as they are.
+    reflowKey: leftColumn,
+    prepareReflow: remeasureCardGrids,
+    settleReflow: settleCardGridRow,
     dragging: Boolean(cardTransfer),
   });
   const attachResults = useCallback((element: HTMLDivElement | null) => {
@@ -2363,12 +2392,15 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
         const root = sticky.root.current;
         readerFit.current = matchMedia('(max-width: 760px)').matches ? '' : root?.querySelector<HTMLElement>('.deck-action-rail')?.style.getPropertyValue('--reader-fit') ?? '';
         summaryHeight.current = root?.querySelector('.deck-overview, .deck-activity-sidebar')?.getBoundingClientRect().height;
+        if (resultsRoot.current) holdCardGridRow(resultsRoot.current, card.id);
       } else if (card.id !== openedCardId) beforeReaderSwitch.current?.();
       if (button) lastOpenedButton.current = button;
+      const lands = !hasPreview && leftColumn === 'none';
       startTransition(() => {
         closeInlinePanels();
         if (familyRoot && card.id !== familyRoot.id && card.parentId !== familyRoot.id) resetFamilyContext();
         setReviewRequest(null);
+        if (lands) setSheetLanding(true);
         setReaderTarget({ id: card.id, fallback: card, familyStep });
         onOpen?.();
       });
@@ -2567,6 +2599,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   // 2026-12-07: the collapse button leaves with the summary; focus moves to the rail button that reopens it.
   function collapseSummary() {
     moveFocus(sticky.root.current?.querySelector<HTMLButtonElement>('[data-deck-panel="info"]'), { preventScroll: true });
+    if (resultsRoot.current) holdCardGridRow(resultsRoot.current);
     panels.setSummaryCollapsed(true);
   }
   // 2026-12-07: Ordering and Tags open from the keyboard on their first control and close back to their rail button.
@@ -2787,25 +2820,31 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     if (saved) { selection.clear(); setBulkFocusPending(true); }
     return saved;
   }
-  function restoreCardFocus() {
+  function restoreCardFocus({ preventScroll = false }: { preventScroll?: boolean } = {}) {
     if (selectedCard?.kind === 'hero' && orderedCards.some(card => card.id === selectedCard.id)) {
       const button = cardOpenButton(selectedCard.id);
-      if (button && !button.closest('[inert]')) { lastOpenedButton.current = button; focusCardOpener(button); }
+      if (button && !button.closest('[inert]')) { lastOpenedButton.current = button; focusCardOpener(button, preventScroll); }
       else startTransition(() => setRequestedCardFocus({ id: selectedCard.id, rememberOpener: true }));
     }
-    else if (lastOpenedButton.current?.isConnected) focusCardOpener(lastOpenedButton.current);
+    else if (lastOpenedButton.current?.isConnected) focusCardOpener(lastOpenedButton.current, preventScroll);
     else moveFocus(searchField.current);
   }
   // 2026-12-07: cancelling a changed editor returns focus while its draft still locks the tiles; a disabled
   // opener refuses focus, so it waits for the lock to lift instead of leaving focus on body.
-  function focusCardOpener(button: HTMLButtonElement) {
+  function focusCardOpener(button: HTMLButtonElement, preventScroll = false) {
     if (button.disabled) lockedOpener.current = button;
-    else moveFocus(button);
+    else moveFocus(button, { preventScroll });
   }
   function closeCard(restoreFocus = true) {
     if (navigationLocked) return;
     if (openedCardId) publishCatalogLocation(snapshot.source, { ...link, openedCardId: '' });
-    if (restoreFocus) restoreCardFocus();
+    // 2026-12-07: when closing gives the cards another width, a card in view travels with them to its new row. Focus
+    // returns to its tile without the scroll that would first bring the tile into view: that scroll moved the page
+    // under the cards just before they set off. A card out of view is still scrolled to, and its row held after that.
+    const results = resultsRoot.current;
+    const travels = hasPreview && leftColumn !== columnOf(deckPanel) && Boolean(results && holdCardGridRow(results, openedCardId));
+    if (restoreFocus) restoreCardFocus({ preventScroll: travels });
+    if (results && !travels) holdCardGridRow(results, openedCardId);
     startTransition(() => {
       closeInlinePanels(); resetFamilyContext();
       if (summaryHeight.current !== undefined) entrance.holdSummary();
@@ -3067,7 +3106,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           <DeckHeaderHint side="right" label={t.showTags} combo={{ key: 'KeyT', modifiers: ['shift'] }}><Button ref={tagsButton} variant="outline" size="icon" aria-label={t.labelTags} aria-pressed={activeDeckPanel === 'tags'} disabled={navigationLocked} onClick={() => showDeckPanel('tags')}><Hash size={20} /></Button></DeckHeaderHint>
           {selectedDeck && <DeckHeaderHint side="right" label={t.labelActivity}><Button variant="outline" size="icon" data-deck-panel="activity" aria-label={t.labelActivity} aria-pressed={activeDeckPanel === 'activity'} disabled={navigationLocked} onClick={() => showDeckPanel('activity')}><History size={20} /></Button></DeckHeaderHint>}
         </nav></Tooltip.Provider>
-        <div className={'catalog-content-layout' + (hasPreview ? ' has-preview' : '') + (showSummary ? (narrowPanel ? ' has-narrow-panel' : ' has-summary') : '')} style={selectedCard && readerFit.current ? { '--preview-height': readerFit.current } as CSSProperties : undefined}>
+        <div className={'catalog-content-layout' + (hasPreview ? ' has-preview' : '') + (landing ? ' is-landing' : '') + (showSummary ? (narrowPanel ? ' has-narrow-panel' : ' has-summary') : '')} style={selectedCard && readerFit.current ? { '--preview-height': readerFit.current } as CSSProperties : undefined}>
         <div className="catalog-preview-slot" hidden={!hasPreview}><LazySection mode="panel" active={hasPreview} resetKey={composer ? 'composer' : selectedCard?.id} onClose={composer ? closeComposer : () => closeCard()}>{composer ? <CardComposer key={snapshot.source + ':new:' + composer.deckId + ':' + composer.parentId + ':' + composer.zoneId} catalog={catalog} snapshot={snapshot} initialDeckId={composer.deckId} initialParentId={composer.parentId} initialPriority={composer.priority} initialZoneId={composer.zoneId} pending={pending} onEdit={edit} onClose={closeComposer} onCreated={cardCreated} onDirtyChange={setMembershipDirty} /> : selectedCard && <CardPreview key={snapshot.source} card={selectedCard} catalog={catalog} lookups={lookups} handPositions={handPositions} snapshot={snapshot} writable={writable && lookups.cardById.has(selectedCard.id)} pending={pending || familyDirty} onClose={() => closeCard()} onSelect={openCard}
           entrance={familyStep} initialHeight={readerFit.current} beforeSwitch={beforeReaderSwitch} onOpenSubCard={card => openHeroSubCard(card, 'journey')} onReturnToHero={returnHero ? () => { returnToHero(); } : undefined}
           reviewRequest={reviewRequest?.cardId === selectedCard.id ? reviewRequest : undefined}

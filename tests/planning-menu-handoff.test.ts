@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, restingPoint, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const titleField = '.planning-popover input[maxlength="120"]';
@@ -38,10 +38,7 @@ describe.skipIf(!browserPath)('planning menu to form handoff (browser)', () => {
     });
   }
   async function click(selector: string) {
-    await clickPoint(await page.callFunction(`selector => {
-      const box = document.querySelector(selector).getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    }`, selector));
+    await clickPoint(await restingPoint(page.evaluate, selector));
   }
   async function reset(width: number, theme: string, screen = 'timeline') {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });

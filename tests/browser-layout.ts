@@ -24,6 +24,32 @@ export async function waitForLayout(evaluate: Evaluate, selector: string, timeou
   })`);
 }
 
+/** The centre of an element once it is at rest, scrolled into view. */
+export async function restingPoint(evaluate: Evaluate, selector: string, timeoutMs = 5000): Promise<{ x: number; y: number }> {
+  // 2026-12-08: an element matches its selector while it is still on its way: a menu plays its entrance, a popover is
+  // not placed yet, a sheet takes its fitted height a frame after it mounts. A press aimed at the first measured centre
+  // then lands beside it. The point is taken once the box has stayed the same for three frames and no finite animation
+  // runs on the element or on anything that contains it.
+  return evaluate(`new Promise((resolve, reject) => {
+    let frame;
+    const timer = setTimeout(() => { cancelAnimationFrame(frame); reject(new Error('Target did not come to rest: ' + ${JSON.stringify(selector)})); }, ${timeoutMs});
+    let previous = '', stable = 0, shown = null;
+    function sample() {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (element && element !== shown) { element.scrollIntoView({ block: 'nearest' }); shown = element; }
+      const box = element?.getBoundingClientRect();
+      const geometry = box ? [box.x, box.y, box.width, box.height].join() : '';
+      const moving = Boolean(element) && document.getAnimations().some(animation => animation.playState === 'running'
+        && animation.effect?.getComputedTiming().iterations !== Infinity && animation.effect.target?.contains(element));
+      stable = element && !moving && geometry === previous ? stable + 1 : 0;
+      previous = geometry;
+      if (stable >= 3) { clearTimeout(timer); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2 }); }
+      else frame = requestAnimationFrame(sample);
+    }
+    sample();
+  })`);
+}
+
 export async function expectPageStateDuring(evaluate: Evaluate, expression: string, durationMs: number): Promise<void> {
   // 2026-11-10: negative assertions need the whole debounce/reconnect observation window, not an early successful poll.
   await evaluate(`new Promise((resolve, reject) => {

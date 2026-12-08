@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
-import { expectPageStateDuring } from './browser-layout.ts';
+import { expectPageStateDuring, restingPoint } from './browser-layout.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -21,12 +21,7 @@ describe.skipIf(!browserPath)('editor Escape restores quiet tile focus (browser)
     throw new Error('Timed out: ' + expression + '\n' + page.consoleErrors.join('\n'));
   }
   async function click(selector: string) {
-    const point = await page.callFunction(`selector => {
-      const element = document.querySelector(selector);
-      element.scrollIntoView({ block: 'nearest' });
-      const box = element.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }

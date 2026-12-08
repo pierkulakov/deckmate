@@ -126,6 +126,9 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     expect(await evaluate(`document.querySelector('.deck-settings-dialog').classList.contains('dialog-panel')`)).toBe(true);
     expect(await evaluate(`document.querySelector('.deck-settings-picker').classList.contains('glass-panel')`)).toBe(true);
     const measure = `(() => { const dialog = document.querySelector('.deck-settings-dialog').getBoundingClientRect(); const row = document.querySelector('.deck-settings-color').getBoundingClientRect(); return { left: dialog.left, right: dialog.right, rowHeight: row.height, scrollWidth: document.querySelector('.deck-settings-dialog').scrollWidth, clientWidth: document.querySelector('.deck-settings-dialog').clientWidth }; })()`;
+    // 2026-12-08: the dialog is measured at rest. A box read while the entrance still moves it comes out of
+    // floating-point quads, a few hundred-thousandths of a pixel off the height it has once placed.
+    await waitForLayout(evaluate, '.deck-settings-dialog');
     const before = await evaluate(measure);
     await click('.deck-settings-color-toggle input');
     const after = await evaluate(measure);

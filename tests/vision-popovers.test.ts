@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
+import { restingPoint } from './browser-layout.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -18,12 +19,7 @@ describe.skipIf(!browserPath)('Vision popover dismissal (browser)', () => {
   }
   async function click(selector: string) {
     await until(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
-    const point = await page.callFunction(`selector => {
-      const element = document.querySelector(selector);
-      element.scrollIntoView({ block: 'nearest' });
-      const r = element.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', {
       type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1,
     });

@@ -14,6 +14,7 @@ import { createManagedMarkdown } from '../server/native-cards.ts';
 import { appendActivity } from '../server/activity.ts';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { restingPoint } from './browser-layout.ts';
 import { freePort } from './free-port.ts';
 
 const execute = promisify(execFile);
@@ -299,7 +300,7 @@ describe.skipIf(!browserPath)('agent collaboration on a private demo (browser + 
     // 2026-12-07: the watch toggle is named by its visible text, so speaking that text reaches it.
     expect(await page!.evaluate(`(() => { const toggle = document.querySelector('.deck-actions-menu [aria-pressed]'); return { label: toggle.getAttribute('aria-label'), text: toggle.textContent }; })()`))
       .toEqual({ label: null, text: expect.stringMatching(/наблюдать за колодой$/iu) });
-    const point = await page!.evaluate(`(() => { const r = document.querySelector('.deck-automation-toggle').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const point = await restingPoint(page!.evaluate, '.deck-automation-toggle');
     await page!.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await page!.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     await until(`Boolean(document.querySelector('.deck-automation-menu'))`);

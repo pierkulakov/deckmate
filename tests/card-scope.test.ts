@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { restingPoint, waitForLayout } from './browser-layout.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -31,12 +31,7 @@ describe.skipIf(!browserPath)('card scope views', () => {
   const click = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   async function pointer(selector: string) {
     await until(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
-    const point = await page.callFunction(`selector => {
-      const button = document.querySelector(selector);
-      button.scrollIntoView({ block: 'nearest' });
-      const box = button.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await page.send('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
     }

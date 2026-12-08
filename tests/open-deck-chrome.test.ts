@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { shelfTitleContrast } from './helpers/shelf-title-contrast.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -347,10 +347,10 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
       await navigate();
       expect(await page.evaluate(`Boolean(document.querySelector('.deck-tools-toggle[aria-expanded="false"]'))`)).toBe(true);
       expect(await page.evaluate(`document.querySelector('.deck-open-tools').getBoundingClientRect().height`)).toBe(0);
-      expect(await page.evaluate(`[...document.querySelectorAll('.catalog-card-group-heading')].every(heading => { const box = heading.getBoundingClientRect(); const add = heading.querySelector('.catalog-group-add').getBoundingClientRect(); const select = heading.querySelector('.catalog-group-select').getBoundingClientRect(); const filter = heading.querySelector('.catalog-group-filter').getBoundingClientRect(); return add.width >= 44 && add.right <= box.right && select.width >= 44 && select.height >= 44 && select.right <= filter.left; })`)).toBe(true);
+      expect(await page.evaluate(`[...document.querySelectorAll('.catalog-card-group-heading')].every(heading => { const box = heading.getBoundingClientRect(); const add = heading.querySelector('.catalog-group-add').getBoundingClientRect(); const select = heading.querySelector('.catalog-group-select').getBoundingClientRect(); const filter = heading.querySelector('.catalog-group-filter').getBoundingClientRect(); return add.width >= ${touchTargetPx} && add.right <= box.right && select.width >= ${touchTargetPx} && select.height >= ${touchTargetPx} && select.right <= filter.left; })`)).toBe(true);
       await page.evaluate(`document.querySelector('.deck-tools-toggle').click()`);
       await waitForLayout(page.evaluate, '.deck-open-toolbar');
-      expect(await page.evaluate(`(() => { const tools = document.querySelector('.deck-open-tools'); const buttons = [...tools.querySelectorAll(':scope > button')]; return buttons.every(b => b.getBoundingClientRect().height >= 44) && new Set(buttons.map(b => b.getBoundingClientRect().top)).size === 1; })()`)).toBe(true);
+      expect(await page.evaluate(`(() => { const tools = document.querySelector('.deck-open-tools'); const buttons = [...tools.querySelectorAll(':scope > button')]; return buttons.every(b => b.getBoundingClientRect().height >= ${touchTargetPx}) && new Set(buttons.map(b => b.getBoundingClientRect().top)).size === 1; })()`)).toBe(true);
       await page.evaluate(`document.querySelector('.deck-tools-toggle').click(); document.querySelector('.catalog-group-filter').click()`);
       await until(`Boolean(document.querySelector('.card-filter-remove'))`);
       await page.evaluate(`document.querySelector('.card-filter-remove').click()`);
@@ -523,10 +523,10 @@ describe.skipIf(!browserPath)('open-deck chrome', () => {
       await until(`Boolean(document.querySelector('.catalog-zone-heading .confirm-strip'))`);
       await waitForLayout(page.evaluate, '.catalog-zone-heading');
       await expectNoOverflow();
-      expect(await page.evaluate(`[...document.querySelectorAll('.catalog-zone-heading')].every(heading => { const targets = [...heading.querySelectorAll('button,.catalog-group-select')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height); return targets.every((a, i) => a.height >= 44 && targets.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); })`)).toBe(true);
+      expect(await page.evaluate(`[...document.querySelectorAll('.catalog-zone-heading')].every(heading => { const targets = [...heading.querySelectorAll('button,.catalog-group-select')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height); return targets.every((a, i) => a.height >= ${touchTargetPx} && targets.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); })`)).toBe(true);
       await page.evaluate(`document.querySelector('.catalog-zone-heading .confirm-strip-keep').click(); document.querySelector('.catalog-zone-tools .ui-button:not(.is-danger)').click()`);
       await until(`Boolean(document.querySelector('.catalog-zone-title-input'))`);
-      expect(await page.evaluate(`document.querySelector('.catalog-zone-title-input').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.catalog-zone-title-input').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
       expect(await page.evaluate(`(() => { const input = document.querySelector('.catalog-zone-title-input'); const heading = input.closest('.catalog-zone-heading'); const count = heading.querySelector('.catalog-group-count').getBoundingClientRect(); const add = heading.querySelector('.catalog-group-add').getBoundingClientRect(); return input.getBoundingClientRect().right <= count.left && count.right <= add.left; })()`)).toBe(true);
       await expectNoOverflow();
     } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }

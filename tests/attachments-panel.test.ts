@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -153,7 +154,7 @@ describe.skipIf(!browserPath)('attachment row actions (browser)', () => {
     await until(`document.activeElement.textContent === 'Отмена'`);
     expect(await evaluate(`document.querySelector('.attachments-confirm-body strong').textContent`)).toMatch(/версия 02\.pdf$/u);
     expect(await evaluate(`document.querySelector('.attachments-confirm-body strong').scrollWidth <= document.querySelector('.attachments-confirm-body strong').clientWidth`)).toBe(true);
-    expect(await evaluate(`matchMedia('(pointer: coarse)').matches && [...document.querySelectorAll('.attachments-confirm-actions button')].every(button => button.offsetHeight >= 44)`)).toBe(true);
+    expect(await evaluate(`matchMedia('(pointer: coarse)').matches && [...document.querySelectorAll('.attachments-confirm-actions button')].every(button => button.offsetHeight >= ${touchTargetPx})`)).toBe(true);
     expect(await evaluate('window.attachmentsTest.state.actions')).toEqual([]);
     await session.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(`document.activeElement === ${remove}`);

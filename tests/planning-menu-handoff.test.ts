@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, restingPoint, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, restingPoint, touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const titleField = '.planning-popover input[maxlength="120"]';
@@ -265,7 +265,7 @@ describe.skipIf(!browserPath)('planning menu to form handoff (browser)', () => {
       await waitForLayout(page.evaluate, '.timeline-scroll');
       expect(await page.evaluate(`(() => {
         const boxes=[...document.querySelectorAll('.timeline-canvas button')].map(b=>b.getBoundingClientRect());
-        return boxes.every((a,i)=>a.width>=44 && a.height>=44 && boxes.slice(i+1).every(b=>a.right<=b.left || a.left>=b.right || a.bottom<=b.top || a.top>=b.bottom));
+        return boxes.every((a,i)=>a.width>=${touchTargetPx} && a.height>=${touchTargetPx} && boxes.slice(i+1).every(b=>a.right<=b.left || a.left>=b.right || a.bottom<=b.top || a.top>=b.bottom));
       })()`)).toBe(true);
       expect(await page.evaluate(`document.querySelector('.timeline-milestone-marker .timeline-cluster-count')?.textContent`)).toBe('+1');
       await page.evaluate(`window.axis = document.querySelector('.timeline-scroll');window.horizontal=axis.scrollLeft`);

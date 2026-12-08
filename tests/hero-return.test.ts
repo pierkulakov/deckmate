@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { restingPoint, waitForLayout } from './browser-layout.ts';
+import { restingPoint, touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -336,7 +336,7 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
       })()`);
       expect(targets.clear).toBe(true);
       expect(targets.name).toContain(buildTitle);
-      if (width === 375) { expect(targets.secondLine).toBe(true); expect(targets.grip).toBeGreaterThanOrEqual(44); }
+      if (width === 375) { expect(targets.secondLine).toBe(true); expect(targets.grip).toBeGreaterThanOrEqual(touchTargetPx); }
       expect(targets.titleWidth).toBeGreaterThan(40);
       expect(targets.tagsWidth).toBeGreaterThan(20);
       expect(targets.moreReachable).toBe(true);

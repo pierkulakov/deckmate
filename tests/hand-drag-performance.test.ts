@@ -9,7 +9,7 @@ import { initializeDemo } from '../server/demo.ts';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { freePort } from './free-port.ts';
 import { readDurationMs } from '../client/motion.ts';
 
@@ -826,8 +826,8 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
       const rect = handle.getBoundingClientRect();
       return { width: rect.width, height: rect.height, opacity: getComputedStyle(handle).opacity };
     })()`);
-    expect(geometry.width).toBeGreaterThanOrEqual(44);
-    expect(geometry.height).toBeGreaterThanOrEqual(44);
+    expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx);
+    expect(geometry.height).toBeGreaterThanOrEqual(touchTargetPx);
     expect(geometry.opacity).toBe('1');
     const handleButton = '.hand-slot[data-hand-card="card:hand-2"] .hand-slot-handle';
     await dragBetween(await pointOf(handleButton), await pointOf('.hand-slots [data-card-id="card:hand-1"]'), true);

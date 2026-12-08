@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import type { CatalogJourney, CatalogView } from '../src/catalog-contracts.ts';
 import { journeyRecoveryAction } from '../client/components/JourneyOperationNotice.tsx';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
@@ -231,7 +231,7 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       const after = await page.evaluate(measure);
       expect(after.headerTop).toBeCloseTo(before.headerTop, 0);
       expect(after.footerBottom).toBeCloseTo(before.footerBottom, 0);
-      expect(await page.evaluate(`document.querySelector('.journey-picker-footer .action-mint').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.journey-picker-footer .action-mint').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -370,7 +370,7 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       expect(layout.scrollable).toBe(true);
       expect(layout.actions).toBeLessThanOrEqual(layout.footer + 1);
       expect(layout.actions).toBeLessThanOrEqual(layout.shell + 1);
-      expect(layout.buttonHeight).toBeGreaterThanOrEqual(44);
+      expect(layout.buttonHeight).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await page.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -552,17 +552,17 @@ describe.skipIf(!browserPath)('Journey recovery interactions (real browser)', ()
       })()`);
       expect(result.titleBottom).toBeLessThanOrEqual(result.headingBottom + 1);
       expect(result.headingBottom).toBeLessThanOrEqual(result.cardsTop + 1);
-      expect(result.select.width).toBeGreaterThanOrEqual(44);
-      expect(result.select.height).toBeGreaterThanOrEqual(44);
-      expect(result.handle.width).toBeGreaterThanOrEqual(44);
-      expect(result.handle.height).toBeGreaterThanOrEqual(44);
+      expect(result.select.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.select.height).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.handle.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(result.handle.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(result.select.right).toBeLessThanOrEqual(result.handle.left);
       expect(result.toolsOpacity).toBe('1');
       expect(result.handleOpacity).toBe('1');
       expect(result.pressed).toBeNull();
       await page.evaluate(`document.querySelector('.journey-mini').click()`);
       await until(`!!document.querySelector('.journey-step-edit')`);
-      expect(await page.evaluate(`document.querySelector('.journey-step-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.journey-step-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
       expect(await page.evaluate(`document.querySelector('.journey-step-dependencies label').textContent`)).toBe('Design ‹Hero›');
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });

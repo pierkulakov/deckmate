@@ -11,6 +11,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { freePort } from './free-port.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -308,8 +309,8 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
         return { coarse:matchMedia('(pointer: coarse)').matches, width:remove.width, height:remove.height, separate:kind.right<=remove.left };
       })()`);
       expect(geometry.coarse).toBe(true);
-      expect(geometry.width).toBeGreaterThanOrEqual(44);
-      expect(geometry.height).toBeGreaterThanOrEqual(44);
+      expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(geometry.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(geometry.separate).toBe(true);
     } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
   });

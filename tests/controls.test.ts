@@ -3,6 +3,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl, desktopFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { contrastRatio } from '../client/color-contrast.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -379,8 +380,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         const e = document.querySelector(selector), r = e.getBoundingClientRect(); return { selector, width:r.width, height:r.height };
       })`) as { selector: string; width: number; height: number }[];
       for (const target of targets) {
-        expect(target.width, target.selector).toBeGreaterThanOrEqual(44);
-        expect(target.height, target.selector).toBeGreaterThanOrEqual(44);
+        expect(target.width, target.selector).toBeGreaterThanOrEqual(touchTargetPx);
+        expect(target.height, target.selector).toBeGreaterThanOrEqual(touchTargetPx);
       }
       expect(await page.evaluate(`document.querySelector('#button-icon svg').getBoundingClientRect().width`)).toBe(glyph);
       await page.evaluate(`document.querySelector('#button-default').scrollIntoView()`);

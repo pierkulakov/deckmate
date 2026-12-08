@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -359,13 +359,13 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
       // 2026-11-18: measure the layout target, not subpixel drift from the opening animation.
       const height = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).offsetHeight`);
       for (const selector of ['.space-preset-option:has(input[value=custom])', '.space-custom-fields input', '.space-form-icon select']) {
-        expect(await height(selector)).toBeGreaterThanOrEqual(44);
+        expect(await height(selector)).toBeGreaterThanOrEqual(touchTargetPx);
       }
       await click('.space-form-popover header button');
       await click('.space-form-popover .confirm-strip-confirm');
       await until(`!document.querySelector('.space-form-popover')`);
       await click('.catalog-track-picker button');
-      expect(await height('.catalog-create-form .catalog-field input')).toBeGreaterThanOrEqual(44);
+      expect(await height('.catalog-create-form .catalog-field input')).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     }

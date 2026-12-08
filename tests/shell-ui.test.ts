@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { version } from '../package.json';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -784,7 +784,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await inTouchMode(async () => {
       await render('app', { deck, lang: 'ru', notifications: true, editMode: 'sandbox' }, 375);
       expect(await evaluate(`document.querySelector('.global-topbar').getBoundingClientRect().height`)).toBeLessThanOrEqual(96);
-      expect(await evaluate(`(()=>{const items=[...document.querySelectorAll('.global-topbar button')].filter(e=>e.getBoundingClientRect().width);return items.every(e=>{const r=e.getBoundingClientRect();return r.width>=44 && r.height>=44 && r.right<=innerWidth && r.left>=0})})()`)).toBe(true);
+      expect(await evaluate(`(()=>{const items=[...document.querySelectorAll('.global-topbar button')].filter(e=>e.getBoundingClientRect().width);return items.every(e=>{const r=e.getBoundingClientRect();return r.width>=${touchTargetPx} && r.height>=${touchTargetPx} && r.right<=innerWidth && r.left>=0})})()`)).toBe(true);
       expect(await evaluate(`Boolean(document.querySelector('.notifications-panel'))`)).toBe(false);
     });
   });
@@ -797,9 +797,9 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         const layout = await evaluate(`(() => {
           const tools = [...document.querySelectorAll('.topbar-actions > button, .topbar-shortcuts, .global-search')]
             .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
-          return { targets: tools.every(r => r.width >= 44 && r.height >= 44),
+          return { targets: tools.every(r => r.width >= ${touchTargetPx} && r.height >= ${touchTargetPx}),
             separated: tools.every((r, i) => tools.slice(i + 1).every(s => r.right <= s.left || s.right <= r.left || r.bottom <= s.top || s.bottom <= r.top)),
-            tabs: [...document.querySelectorAll('.global-tabs button')].every(el => el.getBoundingClientRect().height >= 44) };
+            tabs: [...document.querySelectorAll('.global-tabs button')].every(el => el.getBoundingClientRect().height >= ${touchTargetPx}) };
         })()`);
         expect(layout).toEqual({ targets: true, separated: true, tabs: true });
         await search('gd:tasks');
@@ -809,7 +809,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
           const row = document.querySelector('.global-search-nav').getBoundingClientRect();
           const field = document.querySelector('.global-search-field').getBoundingClientRect();
           const pop = document.querySelector('.global-search-pop').getBoundingClientRect();
-          return row.height >= 44 && pop.top >= field.bottom;
+          return row.height >= ${touchTargetPx} && pop.top >= field.bottom;
         })()`)).toBe(true);
         await key('Escape');
       }
@@ -1906,7 +1906,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         return { height: label.height, saveBottom: save.bottom, top: label.top, bottom: label.bottom, bandTop: band.top,
           track: [track.width, track.height], face: [face.width, face.height], editor: document.querySelector('.card-edit-text').getBoundingClientRect().height,
           fits: document.querySelector('.card-composer-again .deck-panel-switch-row').scrollWidth <= document.querySelector('.card-composer-again .deck-panel-switch-row').clientWidth }; })()`);
-      expect(target.height).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(target.top).toBeGreaterThanOrEqual(target.saveBottom);
       expect(target.bottom).toBeLessThanOrEqual(target.bandTop);
       expect(target.track).toEqual([44, 44]);
@@ -1917,7 +1917,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       expect(await touch.evaluate(`document.querySelector('.card-composer-again [role="switch"]').getAttribute('aria-checked')`)).toBe('true');
       await touch.evaluate(`document.querySelector('.card-composer .card-preview-action-rail button').click()`);
       await touch.until(`Boolean(document.querySelector('.card-composer-settings:not([hidden])'))`);
-      expect(await touch.evaluate(`[...document.querySelectorAll('.card-composer-settings .catalog-field :is(select, input)')].every(field => field.getBoundingClientRect().height >= 44)`)).toBe(true);
+      expect(await touch.evaluate(`[...document.querySelectorAll('.card-composer-settings .catalog-field :is(select, input)')].every(field => field.getBoundingClientRect().height >= ${touchTargetPx})`)).toBe(true);
       expect(touch.errors).toEqual([]);
     } finally { await touch.close(); }
   });
@@ -2298,7 +2298,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
             dotCenter: dot.y + dot.height / 2 - (faceBox.y + faceBox.height / 2),
             separate: box.right <= logo.left || logo.right <= box.left || box.bottom <= logo.top || logo.bottom <= box.top };
         })()`);
-        expect(geometry.width).toBeGreaterThanOrEqual(44); expect(geometry.height).toBeGreaterThanOrEqual(44);
+        expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx); expect(geometry.height).toBeGreaterThanOrEqual(touchTargetPx);
         expect(geometry.faceHeight).toBe(22); expect(Math.abs(geometry.dotCenter)).toBeLessThan(.1);
         expect(geometry.separate).toBe(true);
         if (width === 1024) expect(geometry.faceWidth).toBeCloseTo(24, 1);

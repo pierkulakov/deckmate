@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
@@ -166,7 +166,7 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
       await open('light', 'ru');
       const heights = await page.evaluate(`Array.from(document.querySelectorAll('.vision-tools .ui-button'), button => button.getBoundingClientRect().height)`);
       expect(heights.length).toBeGreaterThanOrEqual(2);
-      expect(heights.every((height: number) => height >= 44)).toBe(true);
+      expect(heights.every((height: number) => height >= touchTargetPx)).toBe(true);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     }
@@ -216,9 +216,9 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
     })()`);
     expect(measured.full).toBe(fullTitle);
     expect(measured.visible && measured.fits).toBe(true);
-    expect(measured.actions.every((height: number) => height >= 44)).toBe(true);
+    expect(measured.actions.every((height: number) => height >= touchTargetPx)).toBe(true);
     expect(measured.controls).toHaveLength(4);
-    expect(measured.controls.every((r: { width: number; height: number; left: number; right: number }) => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= 375)).toBe(true);
+    expect(measured.controls.every((r: { width: number; height: number; left: number; right: number }) => r.width >= touchTargetPx && r.height >= touchTargetPx && r.left >= 0 && r.right <= 375)).toBe(true);
     await page.evaluate(`document.querySelector('.vision-add-card').focus()`); await key('Enter');
     await until(`document.activeElement.matches('.vision-search input')`);
     expect(await page.evaluate(`document.activeElement.getBoundingClientRect().bottom <= innerHeight`)).toBe(true);

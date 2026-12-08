@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -238,14 +238,14 @@ describe.skipIf(!browserPath)('Import and templates dialogs (browser)', () => {
       await page.evaluate(`window.importTemplatesTest.render('templates')`);
       await until(`Boolean(document.querySelector('.project-template-option'))`);
       expect(await page.evaluate(`matchMedia('(pointer: coarse)').matches`)).toBe(true);
-      expect(await page.evaluate(`document.querySelector('.project-template-shelf').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
-      expect(await page.evaluate(`Math.min(...[...document.querySelectorAll('.project-template-actions button')].filter(el => getComputedStyle(el).display !== 'none').map(el => el.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
-      expect(await page.evaluate(`document.querySelector('.project-template-samples').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.project-template-shelf').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`Math.min(...[...document.querySelectorAll('.project-template-actions button')].filter(el => getComputedStyle(el).display !== 'none').map(el => el.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(await page.evaluate(`document.querySelector('.project-template-samples').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
       await page.evaluate(`window.importTemplatesTest.render('csv')`);
       await until(`Boolean(document.querySelector('.csv-import-file-label input')) && !document.querySelector('.csv-import-file-label input').disabled`);
       await page.callFunction(`(name, content) => window.importTemplatesTest.chooseCsv(name, content)`, 'cards.csv', csvContent);
       await until(`Boolean(document.querySelector('.csv-import-mapping summary'))`);
-      expect(await page.evaluate(`document.querySelector('.csv-import-mapping summary').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.csv-import-mapping summary').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await viewport(1280);

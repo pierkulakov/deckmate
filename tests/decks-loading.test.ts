@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -161,7 +161,7 @@ describe.skipIf(!browserPath)('decks loading, ready, empty and error surfaces (b
     await until(`document.querySelector('.deck-gallery')?.dataset.state === 'error' && document.querySelector('.gallery-resolution').getAttribute('aria-busy') !== 'true'`);
     expect(await evaluate(`document.querySelectorAll('[role=alert]:not([hidden])').length`)).toBe(1);
     expect(await evaluate(`document.querySelector('.gallery-resolution details').open`)).toBe(false);
-    expect(await evaluate(`document.querySelector('.gallery-resolution .ui-button').getBoundingClientRect().height >= 44`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.gallery-resolution .ui-button').getBoundingClientRect().height >= ${touchTargetPx}`)).toBe(true);
     await until(`Boolean(document.querySelector('.first-screen[data-state="ready"]'))`);
     await evaluate(`decksLoadingTest.beginRetry(); window.retryButton = document.querySelector('.gallery-resolution .ui-button'); retryButton.focus({ preventScroll: true }); retryButton.click(); retryButton.click()`);
     await until(`document.querySelector('.gallery-resolution').getAttribute('aria-busy') === 'true'`);

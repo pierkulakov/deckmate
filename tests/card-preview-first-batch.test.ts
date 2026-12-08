@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { shortReference } from '../src/references.ts';
 import { recordDecision } from '../src/open-questions.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -1062,7 +1062,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await click('.card-content-conflict summary');
       await waitForLayout(page.evaluate, '.card-edit-text, .card-content-conflict details');
       expect(await page.evaluate(`document.querySelector('.card-edit-text').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(144);
-      expect(await page.evaluate(`document.querySelector('.card-content-conflict-actions button').offsetHeight`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.card-content-conflict-actions button').offsetHeight`)).toBeGreaterThanOrEqual(touchTargetPx);
       expect(await page.evaluate(`document.querySelector('.card-content-conflict textarea').value`)).toContain('Сверить силуэт.');
       await page.evaluate(`document.querySelector('.card-edit-text').focus(); document.activeElement.setSelectionRange(0,0)`);
       await page.send('Input.insertText', { text: 'Сверить силуэт — ' });
@@ -1301,7 +1301,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     try {
       await render({ kind: 'task', lang: 'ru', theme: 'dark', people: 2 });
-      expect(await page.evaluate(`(() => { const button = document.querySelector('.card-preview-questions-shortcut'); return button.getBoundingClientRect().height >= 44 && button.textContent.includes('Вопросы и решения'); })()`)).toBe(true);
+      expect(await page.evaluate(`(() => { const button = document.querySelector('.card-preview-questions-shortcut'); return button.getBoundingClientRect().height >= ${touchTargetPx} && button.textContent.includes('Вопросы и решения'); })()`)).toBe(true);
       await click('.card-preview-questions-shortcut');
       await click('.open-question-ask-action');
       expect(await page.evaluate(`getComputedStyle(document.querySelector('.open-question-ask .open-question-answer-footer')).position`)).toBe('sticky');
@@ -1309,7 +1309,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
         const panel = document.querySelector('.card-related-slot').getBoundingClientRect();
         const footer = document.querySelector('.open-question-ask .open-question-answer-footer').getBoundingClientRect();
         const buttons = [...document.querySelectorAll('.open-question-ask .open-question-answer-buttons button')].map(button => button.getBoundingClientRect());
-        return { visible: footer.bottom <= panel.bottom + 1 && footer.top >= panel.top, touch: buttons.every(button => button.height >= 44), overflow: document.documentElement.scrollWidth > innerWidth };
+        return { visible: footer.bottom <= panel.bottom + 1 && footer.top >= panel.top, touch: buttons.every(button => button.height >= ${touchTargetPx}), overflow: document.documentElement.scrollWidth > innerWidth };
       })()`);
       expect(layout).toEqual({ visible: true, touch: true, overflow: false });
       if (process.env.DECKMATE_QUESTION_SHOTS) {
@@ -1364,7 +1364,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
             together: Math.abs(buttons[0].top - buttons[1].top) < 1, right: Math.abs(buttons[1].right - footer.right) < 1,
             overflow: document.documentElement.scrollWidth > innerWidth };
         })()`);
-        expect(geometry.heights.every((height: number) => height >= 44)).toBe(true);
+        expect(geometry.heights.every((height: number) => height >= touchTargetPx)).toBe(true);
         expect(geometry.gap).toBeGreaterThanOrEqual(8);
         expect(geometry.together && geometry.right && !geometry.overflow).toBe(true);
       }
@@ -1934,7 +1934,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     try {
       await render({ kind: 'task' });
-      expect(await page.evaluate(`document.querySelector('.card-title-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(`document.querySelector('.card-title-edit').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(touchTargetPx);
     } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await page.send('Emulation.clearDeviceMetricsOverride'); }
   });
 
@@ -1948,7 +1948,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       const dock = await page.evaluate(`(() => { const dock = document.querySelector('.card-preview-dock');
         const status = dock.querySelector('.card-content-save-status');
         const buttons = [...dock.querySelectorAll('.card-preview-questions-shortcut, .card-id-chip, .card-preview-journey, .card-content-edit-action')];
-        return { status: status.clientWidth, misses: buttons.flatMap(b => { const r = b.getBoundingClientRect(), target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height >= 44 && b.contains(target) ? [] : [{ name: b.textContent, height: r.height, hit: target?.closest('button')?.className }]; }) };
+        return { status: status.clientWidth, misses: buttons.flatMap(b => { const r = b.getBoundingClientRect(), target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height >= ${touchTargetPx} && b.contains(target) ? [] : [{ name: b.textContent, height: r.height, hit: target?.closest('button')?.className }]; }) };
       })()`);
       expect(dock.status).toBeGreaterThanOrEqual(14);
       expect(dock.misses).toEqual([]);

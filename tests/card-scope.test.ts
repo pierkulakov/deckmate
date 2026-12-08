@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { restingPoint, waitForLayout } from './browser-layout.ts';
+import { restingPoint, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -272,7 +272,7 @@ describe.skipIf(!browserPath)('card scope views', () => {
       await until(`Boolean(document.querySelector('${row}'))`);
       const separate = await page.callFunction(`selector => { const row = document.querySelector(selector), bounds = row.getBoundingClientRect();
         const boxes = ['.deck-table-select label', '.card-family-trigger', '.deck-table-disclose', '.card-transfer-handle'].map(s => row.querySelector(s).getBoundingClientRect());
-        return boxes.every((a,i) => a.width >= 44 && a.height >= 44 && a.top >= bounds.top && a.bottom <= bounds.bottom &&
+        return boxes.every((a,i) => a.width >= ${touchTargetPx} && a.height >= ${touchTargetPx} && a.top >= bounds.top && a.bottom <= bounds.bottom &&
           boxes.slice(i+1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); }`, row);
       expect(separate).toBe(true);
       await tap(row + ' .deck-table-select label');

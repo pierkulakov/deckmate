@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 describe.skipIf(!browserPath)('shared interface states and recovery (browser)', () => {
@@ -379,7 +379,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     try {
       await waitForLayout(page.evaluate, '.planning-calendar-panel, .planning-calendar-day, .planning-calendar-milestone');
-      expect(await page.evaluate(`Array.from(document.querySelectorAll('.planning-calendar-day,.planning-calendar-milestone')).every(button=>{const r=button.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth})`)).toBe(true);
+      expect(await page.evaluate(`Array.from(document.querySelectorAll('.planning-calendar-day,.planning-calendar-milestone')).every(button=>{const r=button.getBoundingClientRect();return r.width>=${touchTargetPx}&&r.height>=${touchTargetPx}&&r.left>=0&&r.right<=innerWidth})`)).toBe(true);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -641,7 +641,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
       await reset('status-offline');
       await until(`Boolean(document.querySelector('.server-status.is-offline'))`);
       const point = await page.evaluate(`(()=>{const button=document.querySelector('.server-status'),r=button.getBoundingClientRect(),face=button.querySelector('.server-status-face').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+2,width:r.width,height:r.height,aboveFace:r.y+2<face.top}})()`);
-      expect(point.width).toBeGreaterThanOrEqual(44); expect(point.height).toBeGreaterThanOrEqual(44);
+      expect(point.width).toBeGreaterThanOrEqual(touchTargetPx); expect(point.height).toBeGreaterThanOrEqual(touchTargetPx);
       expect(point.aboveFace).toBe(true);
       expect(await page.evaluate(`document.querySelector('.server-status-face').getBoundingClientRect().height`)).toBe(22);
       await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
@@ -690,8 +690,8 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
           visible:r.top >= 0 && r.bottom <= innerHeight, height:r.height, width:r.width, form:save.form === panel.querySelector('form'), x:r.x+r.width/2, y:r.y+r.height/2 };
       })()`);
       expect(controls).toMatchObject({ scrolls: true, overflow: false, visible: true, form: true });
-      expect(controls.height).toBeGreaterThanOrEqual(44);
-      expect(controls.width).toBeGreaterThanOrEqual(44);
+      expect(controls.height).toBeGreaterThanOrEqual(touchTargetPx);
+      expect(controls.width).toBeGreaterThanOrEqual(touchTargetPx);
       for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: controls.x, y: controls.y, button: 'left', clickCount: 1 });
       await until(`!document.querySelector('.tag-editor') && document.querySelector('.tag-feedback')?.textContent.includes('Тег создан')`);
       await page.evaluate(`document.querySelector('.tag-picker-heading button').click()`);

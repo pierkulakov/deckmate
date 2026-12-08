@@ -3,6 +3,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { contrastRatio } from '../client/color-contrast.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -67,8 +68,8 @@ describe.skipIf(!browserPath)('native select styling (browser)', () => {
         await page.evaluate(`document.documentElement.classList.toggle('dark', ${theme === 'dark'}); document.querySelector('#touch-select').value='first'; delete document.querySelector('#touch-neighbour').dataset.clicked`);
         const bounds = await page.evaluate(`(() => { const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right};};return {select:box('touch-select'),button:box('touch-neighbour'),base:CSS.supports('appearance','base-select')}; })()`);
         for (const box of [bounds.select, bounds.button]) {
-          expect(box.width).toBeGreaterThanOrEqual(44);
-          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.width).toBeGreaterThanOrEqual(touchTargetPx);
+          expect(box.height).toBeGreaterThanOrEqual(touchTargetPx);
           expect(box.right).toBeLessThanOrEqual(375);
         }
         expect(bounds.button.x - bounds.select.right).toBe(8);
@@ -76,7 +77,7 @@ describe.skipIf(!browserPath)('native select styling (browser)', () => {
         if (bounds.base) {
           expect(await page.evaluate(`document.querySelector('#touch-select').matches(':open')`)).toBe(true);
           const option = await page.evaluate(`(() => { const r=document.querySelector('#touch-select option[value="second"]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}; })()`);
-          expect(option.height).toBeGreaterThanOrEqual(44);
+          expect(option.height).toBeGreaterThanOrEqual(touchTargetPx);
           expect(option.width).toBeLessThanOrEqual(375);
           await tap(option.x + option.width / 2, option.y + option.height / 2);
           expect(await page.evaluate(`document.querySelector('#touch-select').value`)).toBe('second');

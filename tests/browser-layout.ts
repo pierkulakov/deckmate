@@ -1,5 +1,12 @@
 type Evaluate = (expression: string) => Promise<any>;
 
+/**
+ * The smallest touch target, as a measured box reports it. A box under a fractional offset — a popup placed by its
+ * anchor, a dialog in its entrance — is read back from single-precision quads and can come out a few
+ * hundred-thousandths of a pixel short of the 44 px it is laid out at (2026-12-08).
+ */
+export const touchTargetPx = 44 - .001;
+
 export async function waitForLayout(evaluate: Evaluate, selector: string, timeoutMs = 5000): Promise<void> {
   // 2026-11-10: fonts, ResizeObserver work and finite animations must settle before measuring geometry;
   // a fixed sleep both wastes fast frames and samples an unfinished layout under load.

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { touchTargetPx, waitForLayout } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -288,8 +288,8 @@ describe.skipIf(!browserPath)('small dialogs share the Decks-home dialog grammar
           expect(part.top).toBeGreaterThanOrEqual(before.panel.top);
           expect(part.bottom).toBeLessThanOrEqual(before.panel.bottom);
         }
-        expect(before.close.width).toBeGreaterThanOrEqual(44);
-        expect(before.close.height).toBeGreaterThanOrEqual(44);
+        expect(before.close.width).toBeGreaterThanOrEqual(touchTargetPx);
+        expect(before.close.height).toBeGreaterThanOrEqual(touchTargetPx);
         expect(before.body.top).toBeGreaterThanOrEqual(before.head.bottom);
         expect(before.body.bottom).toBeLessThanOrEqual(before.foot.top);
         expect(before.body.scrollHeight).toBeGreaterThan(before.body.clientHeight);

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { shortReference } from '../src/references.ts';
+import { touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -211,7 +212,7 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
       })()`);
       expect(geometry).toMatchObject({ chip: '2 Sub Cards', headerAligned: true, centered: true, protrudes: true, zones: true, actions: true, id: shortReference('c', 'card:preview'), progress: ['accepted', 'working'], overflow: false });
       expect(geometry.bandHeight).toBeGreaterThanOrEqual(52);
-      expect(geometry.ownerSize).toBeGreaterThanOrEqual(44);
+      expect(geometry.ownerSize).toBeGreaterThanOrEqual(touchTargetPx);
       await click('.card-preview-subcards-toggle');
       expect(await evaluate(`document.querySelector('.card-preview-subcards-toggle').getAttribute('aria-pressed')`)).toBe('true');
       await click('.card-preview-subcards-toggle');
@@ -340,7 +341,7 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
           const row = document.querySelector('.card-preview-scroll > .card-preview-subcards-bar, .card-preview-scroll > .card-preview-state-actions');
           const boxes = [...row.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => button.getBoundingClientRect());
           return { aligned: boxes.every(box => Math.abs(box.top - boxes[0].top) < 5), fits: boxes.every(box => box.left >= 0 && box.right <= innerWidth),
-            targets: boxes.every(box => box.width >= 44 && box.height >= 44) };
+            targets: boxes.every(box => box.width >= ${touchTargetPx} && box.height >= ${touchTargetPx}) };
         })()`);
         expect(layout).toEqual({ aligned: true, fits: true, targets: true });
       }
@@ -534,7 +535,7 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
           height: name.parentElement.getBoundingClientRect().height };
       }))()`);
       expect(names.map((item: { text: string }) => item.text)).toEqual(titles);
-      for (const item of names) { expect(item.lines).toBeGreaterThan(1); expect(item.contained).toBe(true); expect(item.height).toBeGreaterThanOrEqual(44); }
+      for (const item of names) { expect(item.lines).toBeGreaterThan(1); expect(item.contained).toBe(true); expect(item.height).toBeGreaterThanOrEqual(touchTargetPx); }
       await key('Escape');
     } finally {
       await send('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -706,7 +707,7 @@ describe.skipIf(!browserPath)('CardPreview Quick Settings (browser)', () => {
     })()`);
     expect(geometry.gap).toBeLessThanOrEqual(1);
     expect(geometry.name).toBe(lang === 'en' ? 'confirm' : 'подтвердить');
-    expect(geometry.width).toBeGreaterThanOrEqual(44);
+    expect(geometry.width).toBeGreaterThanOrEqual(touchTargetPx);
     await click('.deck-choice-confirm');
     await until(`!document.querySelector('.deck-picker-popover')`);
     await evaluate(`history.replaceState(null, '', location.pathname); window.dispatchEvent(new PopStateEvent('popstate'));`);

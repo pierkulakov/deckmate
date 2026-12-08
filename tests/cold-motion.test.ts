@@ -49,7 +49,10 @@ function expectDeckPath(sample: MotionSample, rate: number) {
   }
   const late = lateReveals(sample);
   expect(motionMetrics(withoutClocks(sample, late)).clockErrorMs).toBeLessThanOrEqual(.01);
-  for (const id of late) expect(lateRevealError(sample, id)).toBeLessThanOrEqual(.01);
+  // 2026-12-08: a late fade takes its start from the frame in which the compositor first draws it, while its bounds
+  // here are frame times read on the main thread. The two clocks have differed by a tenth of a millisecond; a fade
+  // held back or cut short loses a frame, 16.7 ms or more.
+  for (const id of late) expect(lateRevealError(sample, id)).toBeLessThanOrEqual(1);
   // 2026-11-26: the frozen, already painted row doesn't depend on any document-wide font or decode barrier.
   expect(sample.frames.some(frame => frame.clocks.some(clock => clock.playState === 'paused'))).toBe(false);
   for (const frame of moving) {

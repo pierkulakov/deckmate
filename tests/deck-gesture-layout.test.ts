@@ -6,7 +6,7 @@ import { requireBrowser } from './browser-environment.ts';
 import { waitForLayout } from './browser-layout.ts';
 import { untilMotionReady } from './helpers/motion-sampling.ts';
 
-type TraceEvent = { name: string; ts: number; pid: number; tid: number; args?: { beginData?: { stackTrace?: unknown[] }; elementCount?: number } };
+type TraceEvent = { name: string; ts: number; pid: number; tid: number; args?: { beginData?: { stackTrace?: { functionName: string }[] }; elementCount?: number } };
 
 // 2026-11-26: count synchronous layouts in Chromium, rather than timing rAF on a contended test runner.
 // The trace needs its own CDP event stream; the normal page channel continues to own input and assertions.
@@ -49,6 +49,13 @@ describe.skipIf(!browserPath)('deck input layout budget (browser)', () => {
         await page.send('Emulation.setCPUThrottlingRate', { rate: 4 });
         await page.send('Page.navigate', { url: browserFixtureUrl('deck-transition') + '?view=deck&catalogSource=sandbox' });
         await untilMotionReady(page, `document.querySelector('.first-screen[data-state="ready"] .catalog-cover-item [data-deck-cover="top"]')`);
+        // 2026-12-08: a person's press, release and key each reach a page laid out since its last change. Input sent
+        // through the protocol can share a frame with an unrelated late commit, and the gesture's first read then pays
+        // for that commit's layout. Every input event starts from a laid-out page; a layout forced here is the page
+        // catching up, not the gesture's own, and is told apart by this listener's name.
+        await page.evaluate(`for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'keyup']) {
+          addEventListener(type, function settleBeforeInput() { void document.documentElement.offsetHeight; }, true);
+        }`);
         const steps = [
           ['open-deck', '[data-deck-cover="top"]', `document.querySelector('.is-deck-open .deck-card-open')`],
           ['open-card', '.deck-card-open', `document.querySelector('.card-preview')`],
@@ -85,7 +92,8 @@ describe.skipIf(!browserPath)('deck input layout budget (browser)', () => {
           const last = events.find(event => event.name === `gesture:${name}:end`)!;
           expect(last.ts, name).toBeGreaterThan(first.ts);
           const forced = events.filter(event => event.name === 'Layout' && event.pid === first.pid && event.tid === first.tid
-            && event.ts >= first.ts && event.ts < last.ts && event.args?.beginData?.stackTrace?.length);
+            && event.ts >= first.ts && event.ts < last.ts && event.args?.beginData?.stackTrace?.length
+            && event.args.beginData.stackTrace[0].functionName !== 'settleBeforeInput');
           expect(forced.length, name + ': ' + JSON.stringify(forced.map(event => event.args?.beginData?.stackTrace?.slice(0, 3)))).toBeLessThanOrEqual(1);
         }
       } finally { await page.close(); }

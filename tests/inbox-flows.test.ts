@@ -157,7 +157,9 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     await click('.space-preset-option input[value="custom"]');
     await type('.space-custom-fields input', 'Unsaved space');
     await key('Escape', 27);
-    await delay(100);
+    // 2026-12-08: a popover that closes keeps showing its fields through its exit, so the draft is read throughout the
+    // window together with the popover's own open state.
+    await expectPageStateDuring(evaluate, `document.querySelector('.space-form-popover')?.dataset.state === 'open' && document.querySelector('.space-custom-fields input')?.value === 'Unsaved space'`, 100);
     expect(await evaluate(`document.querySelector('.space-custom-fields input')?.value`)).toBe('Unsaved space');
     expect(await evaluate(dimensions)).toEqual({ width, height });
   });
@@ -232,7 +234,8 @@ describe.skipIf(!browserPath)('Inbox flows (browser)', () => {
     await until(`document.querySelector('.catalog-cover-title')?.textContent === 'Trips'`);
     await key('Tab', 9);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    await expectPageStateDuring(evaluate, `!document.querySelector('[role="tooltip"]')`, 450);
+    // 2026-12-08: the absence of a hint counts only while the pointer is over the cover.
+    await expectPageStateDuring(evaluate, `document.querySelector('.catalog-deck-cover').matches(':hover') && !document.querySelector('[role="tooltip"]')`, 450);
     expect(await evaluate(`Boolean(document.querySelector('[role="tooltip"]'))`)).toBe(false);
   });
 

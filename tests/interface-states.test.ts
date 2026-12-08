@@ -584,8 +584,7 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
       expect(await page.evaluate(`document.querySelector('.global-search input').dispatchEvent(new KeyboardEvent('keydown',{key:'й',code:'KeyQ',bubbles:true,cancelable:true}))`)).toBe(true);
       expect(await page.evaluate(`document.querySelector('.global-search input').value`)).toBe(query);
     }
-    await page.evaluate(`statesTest.input('.global-search input','');document.querySelector('.global-search input').blur();window.dispatchEvent(new CustomEvent('deckmate:current-member',{detail:'missing-member'}))`);
-    await delay(30);
+    await page.evaluate(`statesTest.input('.global-search input','');document.querySelector('.global-search input').blur();statesTest.setMember('missing-member')`);
     await page.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'q',code:'KeyQ',bubbles:true,cancelable:true}))`);
     expect(await page.evaluate(`document.querySelector('.global-search input').value`)).toBe('');
   });
@@ -683,6 +682,9 @@ describe.skipIf(!browserPath)('shared interface states and recovery (browser)', 
       await page.evaluate(`statesTest.input('.tag-editor fieldset > label input','Проверка тега');document.querySelectorAll('.tag-icon-tabs [role="radio"]')[2].click()`);
       await until(`Boolean(document.querySelector('.tag-symbol-choice'))`);
       await page.evaluate(`document.querySelector('.tag-symbol-choice').click()`);
+      // 2026-12-08: the dialog drops 50 px into place over 260 ms and re-centres whenever its content changes height;
+      // Save is measured and pressed once it stands still.
+      await waitForLayout(page.evaluate, '.tag-picker-dialog, .tag-picker-dialog button[type="submit"]');
       const controls = await page.evaluate(`(() => {
         const panel = document.querySelector('.tag-picker-dialog'), body = panel.querySelector('.dialog-body');
         const save = panel.querySelector('button[type="submit"]'), r = save.getBoundingClientRect();

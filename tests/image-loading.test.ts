@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { browserFixtureUrl } from './browser-fixture.ts';
+import { browserFixtureUrl, forwardToFixture } from './browser-fixture.ts';
 
 const browserPath = requireBrowser();
 const matrix = [
@@ -35,11 +35,7 @@ describe.skipIf(!browserPath)('decoded image continuity (browser)', () => {
           const [width, height] = file.includes('wide') ? [800, 100] : [100, 800];
           response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path fill="#607d98" d="M0 0H${width}V${height}H0Z"/></svg>`);
         } else response.end(file.includes('missing') ? '' : art);
-      } else {
-        const upstream = await fetch(url);
-        response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'text/plain' });
-        response.end(Buffer.from(await upstream.arrayBuffer()));
-      }
+      } else await forwardToFixture(fixture, url, response);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;

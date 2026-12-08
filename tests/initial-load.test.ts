@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
-import { browserFixtureUrl } from './browser-fixture.ts';
+import { browserFixtureUrl, forwardToFixture } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 
 const browserPath = requireBrowser();
@@ -117,17 +117,6 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     proxy = undefined;
   });
 
-  // 2026-12-07: only the path and query come from the request; the origin stays the fixture's, so a request line
-  // with an absolute URL cannot send a test proxy to another host.
-  async function forward(fixture: URL, url: URL, response: ServerResponse) {
-    const target = new URL(fixture.origin);
-    target.pathname = url.pathname;
-    target.search = url.search;
-    const upstream = await fetch(target);
-    response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'text/plain' });
-    response.end(Buffer.from(await upstream.arrayBuffer()));
-  }
-
   async function openBeforeDeck(empty = true) {
     const fixture = new URL(browserFixtureUrl('initial-load'));
     const deckGate = new Promise<void>(resolve => { releaseDeck = resolve; });
@@ -135,7 +124,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     proxy = createServer(async (request, response) => {
       const url = new URL(request.url!, fixture);
       if (/\/Deck-[^/]+\.js$/u.test(url.pathname)) { deckRequested = true; await deckGate; }
-      await forward(fixture, url, response);
+      await forwardToFixture(fixture, url, response);
     });
     await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;
@@ -256,7 +245,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
         response.end('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="indigo"/></svg>');
         return;
       }
-      await forward(fixture, url, response);
+      await forwardToFixture(fixture, url, response);
     });
     await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;

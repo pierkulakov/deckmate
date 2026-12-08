@@ -103,7 +103,14 @@ describe.skipIf(!browserPath)('Vision popover dismissal (browser)', () => {
               requestAnimationFrame(() => requestAnimationFrame(() => { window.fontPickerClosed = true; }));
             }, { once: true });
           }`);
-          await click(`.properties-content button[value="${font}"]`);
+          // 2026-12-08: the list sends a hover and a choice through one batch, and each write replaces the one before.
+          // A press in the same moment as the pointer's arrival is applied before the hover's own effect, which then
+          // clears the choice: the list stays open on the old font. The pointer rests on the font until the list shows
+          // it hovered, as it does under a hand, and only then presses.
+          const item = `.properties-content button[value="${font}"]`;
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await restingPoint(page.evaluate, item), button: 'none' });
+          await until(`document.querySelector('${item}').classList.contains('dropdown-menu-item--hovered')`);
+          await click(item);
           await until(`window.fontPickerClosed && !document.querySelector('${content}')`);
           await click(trigger);
           await until(`Boolean(document.querySelector('.properties-content button[value="${font}"].dropdown-menu-item--selected'))`);

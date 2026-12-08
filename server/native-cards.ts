@@ -14,7 +14,7 @@ import { canonicalDataPath } from '../src/brand-compat.ts';
 import { resolveDataPath } from './data-paths.ts';
 import { cardStates, cardStateWords, readCardState, writeCardState, type CardState, type FormatLanguage } from '../src/format-vocabulary.ts';
 import { checkDirectories as checkGuard, checkGuardedFile, guardedDirectory as walkGuardedDirectory,
-  removeGuardedFile, renameChecked, sameIdentity, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
+  removeGuardedFile, renameChecked, sameIdentity, withinRoot, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
 
 const messages = defineText({
   explicitYamlRequired: (field: string) => `The ${field} field must have an explicit YAML value.`,
@@ -193,6 +193,13 @@ async function guardedDirectory(root: string, relative: string, create: boolean)
   });
 }
 
+/** 2026-12-08: the name every open, rename and unlink below receives, refused by name when it leaves the guarded directory. */
+function managedFile(guard: DirectoryGuard, filename: string): string {
+  const contained = withinRoot(guard.directory, filename);
+  if (contained === null) throw new Error(serverText(messages).fileOutsideManagedDirectory);
+  return contained;
+}
+
 async function checkFile(guard: DirectoryGuard, filename: string, expected?: BigIntStats): Promise<BigIntStats> {
   return checkGuardedFile(guard, filename, {
     expected, outsideDirectory: () => serverText(messages).fileOutsideManagedDirectory,
@@ -200,7 +207,8 @@ async function checkFile(guard: DirectoryGuard, filename: string, expected?: Big
   });
 }
 
-async function readBytes(guard: DirectoryGuard, filename: string): Promise<Buffer> {
+async function readBytes(guard: DirectoryGuard, requested: string): Promise<Buffer> {
+  const filename = managedFile(guard, requested);
   const expected = await checkFile(guard, filename);
   const handle = await open(filename, 'r');
   try {
@@ -234,7 +242,8 @@ async function readingGuard(root: string, relative: string): Promise<DirectoryGu
  * 2026-11-04: scans and preliminary reads use readBytes checks without repeating guard walks after reading.
  * Bytes come from the open descriptor; publishing rechecks the file before writing (publishBytes -> readBytes).
  */
-async function readBytesOnce(guard: DirectoryGuard, filename: string): Promise<Buffer> {
+async function readBytesOnce(guard: DirectoryGuard, requested: string): Promise<Buffer> {
+  const filename = managedFile(guard, requested);
   const expected = await checkGuardedFile(guard, filename, {
     checkAfter: false, outsideDirectory: () => serverText(messages).fileOutsideManagedDirectory,
     invalidFile: () => serverText(messages).markdownFileChanged,
@@ -567,7 +576,7 @@ interface PublicationOptions { conflict?: string; retryWindowsRename?: boolean }
 export async function removeManagedFile(root: string, relativePath: string, sourceHash: string, beforeRemove?: () => Promise<void>): Promise<void> {
   const guard = await managedDirectory(root, checkedPath(relativePath).directory, false);
   if (!guard) return;
-  const filename = path.join(guard.root, relativePath);
+  const filename = managedFile(guard, path.join(guard.root, relativePath));
   await beforeRemove?.();
   try {
     if (digest(await readBytes(guard, filename)) !== sourceHash) throw new Error('JOURNEY_CONFLICT');
@@ -583,7 +592,8 @@ export async function replaceProjectMarkdown(root: string, relativePath: string,
   await publishBytes(guard, path.join(guard.root, relativePath), sourceHash, bytes, beforePublish, options);
 }
 
-async function publishBytes(guard: DirectoryGuard, filename: string, sourceHash: string, bytes: Buffer, beforePublish?: () => Promise<void>, options: PublicationOptions = {}): Promise<void> {
+async function publishBytes(guard: DirectoryGuard, requested: string, sourceHash: string, bytes: Buffer, beforePublish?: () => Promise<void>, options: PublicationOptions = {}): Promise<void> {
+  const filename = managedFile(guard, requested);
   const temporary = await writeTemporary(guard, bytes);
   let saved = false;
   let failure: unknown;

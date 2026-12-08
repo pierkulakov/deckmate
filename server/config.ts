@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { environmentValue } from './environment.ts';
+import { withinRoot } from './guarded-files.ts';
 import type { DataSource, EditMode } from '../src/workspace-contracts.ts';
 
 const messages = defineText({
@@ -91,13 +92,33 @@ export async function assertSandboxBranch(root: string): Promise<void> {
   if (!['deckmate/sandbox', 'freetion/sandbox'].includes(branch.stdout.trim())) throw new Error(serverText(messages).sandboxBranch);
 }
 
+function outsideProject(): Error {
+  // 2026-11-06: a code lets HTTP handlers answer 404 instead of 500 when a request path escapes the root.
+  return Object.assign(new Error(serverText(messages).outsideProject), { code: 'OUTSIDE_PROJECT' });
+}
+
+async function canonicalFile(resolvedRoot: string, filename: string): Promise<string> {
+  const resolved = await realpath(filename);
+  const within = path.relative(resolvedRoot, resolved);
+  if (!within || within.startsWith('..') || path.isAbsolute(within)) throw outsideProject();
+  return resolved;
+}
+
+/** The canonical path of an existing file named relative to the root: neither the name nor a link may leave the root. */
 export async function containedFile(root: string, relative: string): Promise<string> {
   const resolvedRoot = await realpath(root);
-  const resolved = await realpath(path.resolve(resolvedRoot, relative));
-  const within = path.relative(resolvedRoot, resolved);
-  // 2026-11-06: a code lets HTTP handlers answer 404 instead of 500 when a request path escapes the root.
-  if (!within || within.startsWith('..') || path.isAbsolute(within)) {
-    throw Object.assign(new Error(serverText(messages).outsideProject), { code: 'OUTSIDE_PROJECT' });
-  }
-  return resolved;
+  // 2026-12-08: a name that climbs out is refused before realpath looks it up, so the answer for it never depends on
+  // what exists outside the project; the check after realpath covers links and junctions.
+  const candidate = withinRoot(resolvedRoot, path.resolve(resolvedRoot, relative));
+  if (candidate === null) throw outsideProject();
+  return canonicalFile(resolvedRoot, candidate);
+}
+
+/**
+ * 2026-12-08: a file that a person or an agent names on their own machine may be spelled absolutely, through a link to
+ * the project or in another letter case, so it is accepted by where it resolves and not by how it is written.
+ */
+export async function resolvedContainedFile(root: string, filename: string): Promise<string> {
+  const resolvedRoot = await realpath(root);
+  return canonicalFile(resolvedRoot, path.resolve(resolvedRoot, filename));
 }

@@ -9,7 +9,7 @@ import { projectLanguage } from './project-language.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
 import { boardAccessOf, boardCardIdOf, type BoardAccess, type BoardDocument, type BoardScene, type BoardSummary } from '../src/board-contracts.ts';
 import { assertCatalogCoverFile, decodeCatalogCover, storeCatalogCover } from './catalog-covers.ts';
-import { writeDurably } from './guarded-files.ts';
+import { withinRoot, writeDurably } from './guarded-files.ts';
 import { BoardSceneSafetyError, boardImageMimeTypes, boardSafetyText, maximumBoardBytes, maximumBoardImageBytes, sanitizeBoardScene, type BoardSafetyIssue } from '../src/board-scene-safety.ts';
 
 const messages = defineText({
@@ -78,8 +78,10 @@ export class Boards {
   async read(source: DataSource, id: string): Promise<BoardDocument> {
     if (!identifier.test(id)) throw new CatalogError(400, serverText(messages).invalidBoardId);
     await this.directory(source);
+    const requested = withinRoot(this.root(source), path.join(this.root(source), `boards/${id}.excalidraw`));
+    if (requested === null) throw new CatalogError(400, serverText(messages).invalidBoardId);
     const filename = await containedFile(this.root(source), `boards/${id}.excalidraw`);
-    if ((await lstat(path.join(this.root(source), `boards/${id}.excalidraw`))).isSymbolicLink()) throw new CatalogError(422, serverText(messages).boardFileLink);
+    if ((await lstat(requested)).isSymbolicLink()) throw new CatalogError(422, serverText(messages).boardFileLink);
     if ((await lstat(filename)).size > maximumBoardBytes) throw new CatalogError(422, serverText(messages).boardTooLarge);
     const bytes = await readFile(filename);
     const stored = JSON.parse(bytes.toString('utf8')) as StoredBoard;
@@ -139,10 +141,10 @@ export class Boards {
       const id = input.id ?? randomUUID();
       if (!identifier.test(id)) throw new CatalogError(400, serverText(messages).invalidBoardId);
       const directory = await this.directory(source, true);
-      const filename = path.resolve(directory, `${id}.excalidraw`);
       // 2026-12-07: the identifier check above already excludes separators; the board file and its temporary sibling
       // are written here, so containment in the boards directory is checked on the final path as well.
-      if (!filename.startsWith(path.join(directory, path.sep))) throw new CatalogError(400, serverText(messages).invalidBoardId);
+      const filename = withinRoot(directory, path.resolve(directory, `${id}.excalidraw`));
+      if (filename === null) throw new CatalogError(400, serverText(messages).invalidBoardId);
       let current: Buffer | null = null;
       try {
         if ((await lstat(filename)).isSymbolicLink()) throw new CatalogError(422, serverText(messages).boardFileLink);

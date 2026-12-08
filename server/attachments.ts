@@ -11,7 +11,7 @@ import { assertWritable, containedFile, type ServerConfig } from './config.ts';
 import { projectLanguage } from './project-language.ts';
 import { resolveDataPath } from './data-paths.ts';
 import { decodeAssetDataUrl } from './asset-data-url.ts';
-import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, writeDurably, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
+import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, withinRoot, writeDurably, writeGuardedNewFile, type DirectoryGuard } from './guarded-files.ts';
 import { isPlainRecord } from './yaml-front-matter.ts';
 import { checkedProjectFile, isProjectFilePath, projectFileOpenPolicy } from './project-file-links.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
@@ -548,6 +548,8 @@ async function removeAttachment(root: string, edit: Extract<AttachmentEditAction
   if (typeof edit.file !== 'string' || !isCardAttachmentPath(edit.file, key)) throw new Error(serverText(messages).invalidAttachmentPath);
   const guard = await attachmentDirectory(root, key, false);
   if (!guard) throw new Error(serverText(messages).attachmentNotFound);
+  const filename = withinRoot(guard.root, path.join(guard.root, edit.file));
+  if (filename === null) throw new Error(serverText(messages).invalidAttachmentPath);
   const registry = await readRegistry(guard, edit.cardId);
   if (!registry || digest(registry.bytes) !== edit.attachmentsHash) throw new Error('ATTACHMENTS_CONFLICT');
   const entry = registry.parsed.data.files.find(file => file.file === edit.file);
@@ -555,7 +557,7 @@ async function removeAttachment(root: string, edit: Extract<AttachmentEditAction
   const data = { ...registry.parsed.data, files: registry.parsed.data.files.filter(file => file.file !== edit.file) };
   await publishRegistry(guard, edit.cardId, edit.attachmentsHash, data, registry.parsed);
   // 2026-11-09: only confirmed publication permits deleting the file; leftovers are unused data, not data loss.
-  try { await checkedAttachmentFile(guard, edit.file); await unlink(path.join(guard.root, edit.file)); }
+  try { await checkedAttachmentFile(guard, edit.file); await unlink(filename); }
   catch {
     throw Object.assign(new Error(serverText(messages).attachmentFileBusy), { saved: true });
   }

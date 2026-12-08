@@ -11,7 +11,7 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe.skipIf(!browserPath)('application shell (browser)', () => {
   const session = createBrowserSession({ attempts: 150 });
-  const { send, evaluate, until } = session;
+  const { send, evaluate, callFunction, until } = session;
   const shortcutProjects = Array.from({ length: 10 }, (_, index) => ({
     path: `C:\\Work\\Проект_${index + 1}`, name: `Длинное русское название проекта номер ${index + 1}`,
     current: index === 2, missing: false,
@@ -59,29 +59,29 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
   }
   async function search(query: string) {
     await evaluate(`(()=>{const trigger=document.querySelector('.global-search-trigger');if(trigger?.getBoundingClientRect().width && trigger.getAttribute('aria-expanded')==='false')trigger.click()})()`);
-    await evaluate(`(()=>{const input=document.querySelector('.global-search input');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(query)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await callFunction(`query=>{const input=document.querySelector('.global-search input');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,query);input.dispatchEvent(new Event('input',{bubbles:true}))}`, query);
     await until(`Boolean(document.querySelector('.global-search-pop'))`);
   }
   async function waitForSearchResult(selector: string) {
     // 2026-11-13: the popover commits before deferred results; Enter needs the focused combobox's active option.
-    await until(`(() => {
+    await until(() => callFunction(`selector => {
       const input = document.querySelector('.global-search input');
       const option = document.getElementById(input.getAttribute('aria-activedescendant'));
       return document.activeElement === input && option?.getAttribute('aria-selected') === 'true'
-        && option.matches(${JSON.stringify(selector)});
-    })()`);
+        && option.matches(selector);
+    }`, selector));
   }
   async function expectSearchClosed(width: number, query: string) {
     const target = width === 375 ? '.global-search-trigger' : '.global-search input';
     await until(`!document.querySelector('.global-search-pop:not([data-state=closed])')`);
-    expect(await evaluate(`(() => {
+    expect(await callFunction(`target => {
       const input = document.querySelector('.global-search input');
       const active = document.activeElement;
       return { query: input.value, expanded: input.getAttribute('aria-expanded'),
         triggerExpanded: document.querySelector('.global-search-trigger').getAttribute('aria-expanded'),
-        focusReturned: active.matches(${JSON.stringify(target)}), visible: active.getBoundingClientRect().width > 0,
+        focusReturned: active.matches(target), visible: active.getBoundingClientRect().width > 0,
         tabFocus: document.documentElement.hasAttribute('data-tab-focus') };
-    })()`)).toEqual({ query, expanded: 'false', triggerExpanded: 'false', focusReturned: true, visible: true, tabFocus: false });
+    }`, target)).toEqual({ query, expanded: 'false', triggerExpanded: 'false', focusReturned: true, visible: true, tabFocus: false });
     await expectPageStateDuring(evaluate, `!document.querySelector('.global-search-pop:not([data-state=closed])') && document.activeElement.matches(${JSON.stringify(target)})`, 200);
   }
   async function workspaceLayoutFailures() {
@@ -122,7 +122,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await until(`Boolean(document.activeElement.closest('.mission-control-workspace-menu'))`);
   }
   async function menuItem(label: string) {
-    await evaluate(`[...document.querySelectorAll('.mission-control-workspace-menu [role="menuitem"]')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    await callFunction(`label => [...document.querySelectorAll('.mission-control-workspace-menu [role="menuitem"]')].find(e => e.textContent.trim() === label).click()`, label);
     await delay(100);
   }
   async function altMove(direction: 'ArrowUp' | 'ArrowDown') {
@@ -592,7 +592,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
 
   it.each(['change', 'close', 'no matches'])('search cancels pending Enter on %s', async action => {
     await render('app', {}, 1280);
-    await evaluate(`(() => {
+    await callFunction(`(query, action) => {
       const input = document.querySelector('.global-search input');
       const type = value => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -600,11 +600,11 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       };
       const press = key => input.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
       input.focus();
-      type(${JSON.stringify(action === 'no matches' ? 'Unmatched search query' : 'Task 2')});
+      type(query);
       press('Enter');
-      if (${JSON.stringify(action)} === 'change') { type('Task 3'); type('Task 2'); }
-      if (${JSON.stringify(action)} === 'close') press('Escape');
-    })()`);
+      if (action === 'change') { type('Task 3'); type('Task 2'); }
+      if (action === 'close') press('Escape');
+    }`, action === 'no matches' ? 'Unmatched search query' : 'Task 2', action);
     if (action === 'change') await waitForSearchResult('.global-search-row[title$=": Task 2"]');
     else if (action === 'close') {
       await expectSearchClosed(1280, 'Task 2');
@@ -1220,9 +1220,9 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
           const baseline = process.env.DECKMATE_PROJECT_BASELINE;
           expect(layout).toEqual(JSON.parse(readFileSync(path.join(baseline, name + '.json'), 'utf8')));
           const before = readFileSync(path.join(baseline, name + '.png')).toString('base64');
-          const diff = await evaluate(`(async () => {
+          const diff = await callFunction(`async (before, after) => {
             const load = data => new Promise(resolve => { const image = new Image(); image.onload = () => resolve(image); image.src = 'data:image/png;base64,' + data; });
-            const images = await Promise.all([load(${JSON.stringify(before)}), load(${JSON.stringify(image.data)})]);
+            const images = await Promise.all([load(before), load(after)]);
             const canvas = document.createElement('canvas');
             canvas.width = document.querySelector('.mission-control').clientWidth; canvas.height = innerHeight;
             const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -1233,7 +1233,7 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
               if (delta) changed++; maxDelta = Math.max(maxDelta, delta);
             }
             return { changed, maxDelta };
-          })()`);
+          }`, before, image.data);
           writeFileSync(path.join(output, name + '-diff.json'), JSON.stringify(diff));
           expect.soft(diff, name).toEqual({ changed: 0, maxDelta: 0 });
         }
@@ -1986,22 +1986,22 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
       await click(`.deck-action-rail button[aria-label="${lang === 'ru' ? 'Новая карточка' : 'New card'}"]`);
       await until(`Boolean(document.querySelector('.card-composer-again label'))`);
       await waitForLayout(evaluate, '.card-composer, .card-edit-footer, .card-composer-again');
-      expect(await evaluate(`(() => {
+      expect(await callFunction(`saveLabel => {
         const save = document.querySelector('.card-composer .card-edit-save');
         const footer = save.closest('.card-edit-footer').getBoundingClientRect();
         const button = save.getBoundingClientRect(), text = document.createRange();
         text.selectNodeContents(save); const ink = text.getBoundingClientRect();
-        return save.textContent.trim() === ${JSON.stringify(lang === 'ru' ? 'Сохранить' : 'Save')}
+        return save.textContent.trim() === saveLabel
           && button.left >= footer.left && button.right <= footer.right
           && ink.left >= button.left && ink.right <= button.right && ink.top >= button.top && ink.bottom <= button.bottom;
-      })()`)).toBe(true);
-      expect(await evaluate(`(() => {
+      }`, lang === 'ru' ? 'Сохранить' : 'Save')).toBe(true);
+      expect(await callFunction(`againLabel => {
         const label = document.querySelector('.card-composer-again label'), box = label.getBoundingClientRect();
         const range = document.createRange(); range.selectNodeContents(label);
         const style = getComputedStyle(label), left = box.left + parseFloat(style.paddingLeft), right = box.right - parseFloat(style.paddingRight);
-        return label.textContent.trim() === ${JSON.stringify(lang === 'ru' ? 'Создать ещё одну' : 'Create another')}
+        return label.textContent.trim() === againLabel
           && box.height >= 24 && [...range.getClientRects()].every(r => r.left >= left - 1 && r.right <= right + 1 && r.top >= box.top && r.bottom <= box.bottom);
-      })()`)).toBe(true);
+      }`, lang === 'ru' ? 'Создать ещё одну' : 'Create another')).toBe(true);
       const target = await evaluate(`(() => {
         const label = document.querySelector('.card-composer-again label'), r = label.getBoundingClientRect();
         const x = r.left + 5, y = r.top + 1;
@@ -2089,11 +2089,11 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
         return { top: box.top, height: box.height, searchTop: input.top };
       })()`);
       for (const query of ['neighbors', 'no matching deck', '']) {
-        await evaluate(`(() => {
+        await callFunction(`query => {
           const input = document.querySelector('.deck-choice-search');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
           input.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`);
+        }`, query);
         await delay(80);
         const after = await evaluate(`(() => {
           const box = document.querySelector('.deck-picker-popover').getBoundingClientRect();
@@ -2137,11 +2137,11 @@ describe.skipIf(!browserPath)('application shell (browser)', () => {
     await send('Animation.enable');
     await send('Animation.setPlaybackRate', { playbackRate: .1 });
     const filter = async (query: string) => {
-      await evaluate(`(() => {
+      await callFunction(`query => {
         const input = document.querySelector('.deck-toolbar-search input');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
         input.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
+      }`, query);
     };
     const copies = `document.querySelectorAll('[data-card-motion-root] [inert][aria-hidden="true"]').length`;
     try {

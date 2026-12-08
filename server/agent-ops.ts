@@ -5,7 +5,7 @@ import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Root } from 'mdast';
-import { containedFile, loadConfig, type ServerConfig } from './config.ts';
+import { loadConfig, resolvedContainedFile, type ServerConfig } from './config.ts';
 import { resolveDataPath } from './data-paths.ts';
 import { adoptLegacyEnvironment, environmentValue } from './environment.ts';
 import { readProjectCatalog } from './catalog.ts';
@@ -176,7 +176,7 @@ async function reportMarkdown(options: { text?: string; file?: string; source?: 
           || localName.split(/[\\/]/u).some(part => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(part))) {
           throw new Error('Invalid report path');
         }
-        const resolved = await containedFile(root, filename);
+        const resolved = await resolvedContainedFile(root, filename);
         if (/^[\\/]{2}/u.test(resolved)) throw new Error('Invalid report path');
         const before = await stat(resolved);
         if (!before.isFile() || before.size > reportFileByteLimit) throw new Error('Not a regular report file within the size limit');
@@ -184,7 +184,7 @@ async function reportMarkdown(options: { text?: string; file?: string; source?: 
         try {
           const info = await file.stat();
           if (!info.isFile() || info.size > reportFileByteLimit || info.dev !== before.dev || info.ino !== before.ino
-            || await containedFile(root, resolved) !== resolved) throw new Error('Report file changed or exceeds the limit');
+            || await resolvedContainedFile(root, resolved) !== resolved) throw new Error('Report file changed or exceeds the limit');
           // 2026-11-12: a bounded read also caps files that grow after the size check.
           const buffer = Buffer.alloc(reportFileByteLimit + 1);
           let length = 0;

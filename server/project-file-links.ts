@@ -2,7 +2,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity } from './guarded-files.ts';
+import { checkDirectories, checkGuardedFile, guardedDirectory, sameIdentity, withinRoot } from './guarded-files.ts';
 import { defineText, serverText } from './i18n.ts';
 import { resolveSystemFileLauncher } from './launch-process.ts';
 
@@ -53,10 +53,10 @@ export async function checkedProjectFile(root: string, relative: string) {
       pathChanged: serverText(text).unsafePath, directoryLink: serverText(text).unsafePath }),
   });
   if (!guard) throw new Error(serverText(text).invalidFile);
-  const filename = path.resolve(guard.root, relative);
   // 2026-12-07: the segment check above keeps the path inside the root; every file system call below receives this
   // name, so the same containment is checked on the final path before the first of them.
-  if (!filename.startsWith(path.join(guard.root, path.sep))) throw new Error(serverText(text).invalidPath);
+  const filename = withinRoot(guard.root, path.resolve(guard.root, relative));
+  if (filename === null) throw new Error(serverText(text).invalidPath);
   let stat: BigIntStats;
   let canonical: string;
   try {

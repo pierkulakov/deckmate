@@ -65,6 +65,7 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 - **Filtered cards fade where they stood.** When the row of active filters appears above the cards, the cards that leave fade in their own places and the rest slide from where they were; before, the fade was cut short after a frame.
 - **A steady button in question forms.** Pressing Save or Ask no longer moves the button: its label keeps one width while it reads Saving…, so the row under the pointer does not re-wrap, and the button keeps the face it was pressed with until the write ends.
 - **Server status keeps its place on a language switch.** The capsule beside the logo has one width in both languages, so its right end glides to the new label instead of jumping there.
+- **Tidier small controls.** Create space takes the width of its own label instead of standing half empty in English; Effort and Priority on a tile light up as one clear plate on every card material, where the pale ones used to turn grey; and the Priority control of an open card sits centred in its plate.
 
 ### Planning and Hand
 
@@ -119,6 +120,7 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 - **Errors that say what happened.** A read-only folder, a file held by another program and a full disk are named as such, without system codes or absolute paths. A link to a project file is stored by its real path, so one file is not attached twice under different spellings. When part of a change is already saved, the message still says so and adds the cause.
 - **Questions and import.** The member a question is addressed to is notified when it is asked, reassigned or raised, and their open questions are listed once per card. CSV import records who imported and marks owners who are not project members.
 - **A card that leaves the index stays open.** An editor opened by a link, a reload or Back keeps its text and what was typed when the card's file disappears, and says that the source is missing.
+- **Paths are checked by name first.** A request that names a file outside the project is refused before the file system is asked about it, so the answer no longer depends on whether such a file exists, and the directory guard no longer follows a part of a path that climbs out of its folder.
 
 ## [0.8.2] - 2026-11-14
 

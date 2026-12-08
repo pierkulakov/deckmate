@@ -7,11 +7,13 @@ import { lateRevealError, lateReveals, motionMetrics, replayPathError, sampleMot
 import { handSlotDrag } from './helpers/cold-motion-actions.ts';
 
 const browserPath = requireBrowser();
-const click = (selector: string) => `(() => {
-  const element = document.querySelector(${JSON.stringify(selector)});
-  if (!element || element.matches(':disabled')) throw Error('Motion action is not ready: ' + ${JSON.stringify(selector)});
+// 2026-12-08: actions are page code that also runs inside sampled frames, so the page owns one click helper and every
+// action names its target as constant text; a missing or disabled target throws instead of sampling a page that did not move.
+const installMotionClick = `window.motionClick = selector => {
+  const element = document.querySelector(selector);
+  if (!element || element.matches(':disabled')) throw Error('Motion action is not ready: ' + selector);
   element.click();
-})()`;
+}`;
 const cover = '.deck-transition-ghost [data-deck-cover="top"] || .deck-view [data-deck-cover="top"] .catalog-deck-cover || .deck-view [data-deck-cover="top"]';
 
 async function coldPage(rate: number, query = '') {
@@ -21,6 +23,7 @@ async function coldPage(rate: number, query = '') {
   await page.send('Emulation.setCPUThrottlingRate', { rate });
   await page.send('Page.navigate', { url: browserFixtureUrl('cold-motion') + '?view=deck&catalogSource=sandbox' + query });
   await untilMotionReady(page, `document.querySelector('${query.includes('entrance') ? '#show' : '.first-screen[data-state="ready"] [data-deck-cover]'}')`);
+  await page.evaluate(installMotionClick);
   return page;
 }
 
@@ -65,7 +68,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
       await page.evaluate(`document.documentElement.style.setProperty('--motion-feedback', '.15s')`);
       const opening: MotionSample[] = [], closing: MotionSample[] = [];
       for (let replay = 0; replay < 2; replay++) {
-        const opened = await sampleMotion(page, cover, click('.catalog-cover-item [data-deck-cover="top"]'), 800,
+        const opened = await sampleMotion(page, cover, `motionClick('.catalog-cover-item [data-deck-cover="top"]')`, 800,
           { synchronized: { clip: '.deck-transition-layer', reveal: '.catalog-workbench' } });
         opening.push(opened);
         const reveals = opened.frames.flatMap(frame => frame.clocks.filter(clock => clock.role === 'reveal'));
@@ -76,7 +79,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
           expect(reveal.delay).toBe(Math.round(travel.duration * .8));
           if (reveal.currentTime! <= reveal.delay) expect(reveal.progress).toBe(0);
         }
-        closing.push(await sampleMotion(page, cover, click('.deck-open-toolbar button'), 800, { synchronized: { clip: '.deck-transition-layer' } }));
+        closing.push(await sampleMotion(page, cover, `motionClick('.deck-open-toolbar button')`, 800, { synchronized: { clip: '.deck-transition-layer' } }));
       }
       for (const sample of [...opening, ...closing]) expectDeckPath(sample, rate);
       expectSameLanding(...opening as [MotionSample, MotionSample]);
@@ -100,7 +103,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         return sample;
       }
       for (let replay = 0; replay < 2; replay++) {
-        const preview = await record('preview', '.card-preview-panel[data-panel="content"]', click('[data-card-id="card:0"] .deck-card-open'));
+        const preview = await record('preview', '.card-preview-panel[data-panel="content"]', `motionClick('[data-card-id="card:0"] .deck-card-open')`);
         const frames = preview.frames.filter(frame => frame.box);
         const landing = frames.at(-1)!.box!;
         for (const frame of frames) {
@@ -110,8 +113,13 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         }
         expect(await page.evaluate(`document.querySelector('section.card-preview-panel').hasAttribute('data-entrance')`)).toBe(false);
         await untilMotionReady(page, `document.querySelector('.card-title-edit:not(:disabled)')`);
-        for (const panel of ['properties', 'attachments', 'dependencies', 'questions', 'history']) {
-          const action = click(`.card-preview-action-rail button[aria-controls$="-${panel}"]`);
+        for (const [panel, action] of [
+          ['properties', `motionClick('.card-preview-action-rail button[aria-controls$="-properties"]')`],
+          ['attachments', `motionClick('.card-preview-action-rail button[aria-controls$="-attachments"]')`],
+          ['dependencies', `motionClick('.card-preview-action-rail button[aria-controls$="-dependencies"]')`],
+          ['questions', `motionClick('.card-preview-action-rail button[aria-controls$="-questions"]')`],
+          ['history', `motionClick('.card-preview-action-rail button[aria-controls$="-history"]')`],
+        ]) {
           const sample = await record(panel, '.card-properties-slot:not([hidden])', action);
           const boxes = sample.frames.flatMap(frame => frame.box ? [frame.box] : []);
           for (const box of boxes) expect(Math.max(...box.map((value, index) => Math.abs(value - boxes.at(-1)![index])))).toBeLessThanOrEqual(2);
@@ -119,10 +127,10 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
         }
         // 2026-11-13: the shell jumps by the parent strip; the content panel owns the entrance and comparable progress.
         await page.evaluate(`void (window.readerShell = document.querySelector('aside.card-preview'))`);
-        const child = await record('child', '.card-preview-panel[data-entrance]', click('[data-journey-card-id="card:1"]'),
+        const child = await record('child', '.card-preview-panel[data-entrance]', `motionClick('[data-journey-card-id="card:1"]')`,
           `document.querySelector('.card-preview-task')`);
         expect(await page.evaluate(`document.querySelector('aside.card-preview') === window.readerShell`)).toBe(true);
-        const returned = await record('return', '.card-preview-panel[data-entrance]', click('.card-preview-parent'),
+        const returned = await record('return', '.card-preview-panel[data-entrance]', `motionClick('.card-preview-parent')`,
           `document.querySelector('.card-preview-hero')`);
         for (const [name, sample] of [['child', child], ['return', returned]] as const) {
           expect(sample.frames.flatMap(frame => frame.clocks).every(clock => clock.duration === 150)).toBe(true);
@@ -130,15 +138,15 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
             `${name}: ${JSON.stringify(sample.frames.filter(frame => frame.clocks.length))}`).toBeGreaterThanOrEqual(5);
         }
         await page.evaluate(`Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async () => {}}})`);
-        const toast = await record('toast', '.card-id-feedback:not(:empty)', click('.card-id-chip'));
+        const toast = await record('toast', '.card-id-feedback:not(:empty)', `motionClick('.card-id-chip')`);
         expect(toast.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1).length).toBeGreaterThanOrEqual(5);
         expect(motionMetrics(toast).clockErrorMs).toBeLessThanOrEqual(.01);
         // 2026-11-26: the very same Sub Card reached through its tile is a plain switch, even just after a Hero return.
-        const switched = await record('tile', '.card-preview-panel[data-panel="content"]', click('[data-card-id="card:1"] .deck-card-open'),
+        const switched = await record('tile', '.card-preview-panel[data-panel="content"]', `motionClick('[data-card-id="card:1"] .deck-card-open')`,
           `document.querySelector('.card-preview-task')`);
         expect(switched.frames.every(frame => frame.progress === null)).toBe(true);
         expect(await page.evaluate(`document.querySelector('section.card-preview-panel').hasAttribute('data-entrance')`)).toBe(false);
-        await page.evaluate(click('.card-preview-tools button'));
+        await page.evaluate(`motionClick('.card-preview-tools button')`);
         await waitForLayout(page.evaluate, '.catalog-results');
       }
       expect(page.consoleErrors).toEqual([]);
@@ -149,7 +157,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
     const page = await coldPage(4, '&entrance');
     try {
       await page.send('Network.emulateNetworkConditions', { offline: false, latency: 25, downloadThroughput: 50_000_000, uploadThroughput: 1_000_000 });
-      const sample = await sampleMotion(page, '#entrance-target', click('#show'), 1200);
+      const sample = await sampleMotion(page, '#entrance-target', `motionClick('#show')`, 1200);
       expect(sample.frames.some(frame => frame.box && !frame.fontsReady)).toBe(true);
       const moving = sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1);
       expect(moving.length).toBeGreaterThan(5);
@@ -168,7 +176,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
       await page.evaluate(`window.decoded = []; const decode = HTMLImageElement.prototype.decode;
         HTMLImageElement.prototype.decode = function () { if (!this.dataset.probeImage) return decode.call(this);
           decoded.push(this.dataset.probeImage); return new Promise(() => {}); }`);
-      const sample = await sampleMotion(page, '#entrance-target', click('#show'), 1000);
+      const sample = await sampleMotion(page, '#entrance-target', `motionClick('#show')`, 1000);
       const moving = sample.frames.filter(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1);
       expect(moving.some(frame => !frame.fontsReady)).toBe(true);
       expect(moving[0].time).toBeLessThan(250);
@@ -180,11 +188,11 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
   it('keeps sampling a retained panel until its replacement commits and animates', async () => {
     const page = await coldPage(1, '&entrance');
     try {
-      await page.evaluate(click('#show'));
+      await page.evaluate(`motionClick('#show')`);
       await waitForLayout(page.evaluate, '#entrance-target');
       const sample = await sampleMotion(page, '#entrance-target', `
         window.previousEntrance = document.querySelector('#entrance-target');
-        setTimeout(() => { ${click('#hide')}; requestAnimationFrame(() => { ${click('#show')}; }); }, 200);
+        setTimeout(() => { motionClick('#hide'); requestAnimationFrame(() => { motionClick('#show'); }); }, 200);
       `, 50, { ready: `document.querySelector('#entrance-target') && document.querySelector('#entrance-target') !== window.previousEntrance` });
       expect(sample.frames.some(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1)).toBe(true);
       expect(motionMetrics(sample).clockErrorMs).toBeLessThanOrEqual(.01);
@@ -195,13 +203,13 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
   it.each([1, 4])('replays the Hand lift and expansion without a new path, CPU ×%s', async rate => {
     const page = await coldPage(rate);
     try {
-      await page.evaluate(click('.global-tabs button:first-child'));
+      await page.evaluate(`motionClick('.global-tabs button:first-child')`);
       await untilMotionReady(page, `document.querySelector('.hand-slot.is-filled')`);
       await waitForLayout(page.evaluate, '.hand-panel');
       const lift: MotionSample[] = [], expansion: MotionSample[] = [];
       for (let replay = 0; replay < 2; replay++) {
-        expansion.push(await sampleMotion(page, '.hand-done-list', click('.hand-slot-done')));
-        await page.evaluate(click('.hand-slot-done'));
+        expansion.push(await sampleMotion(page, '.hand-done-list', `motionClick('.hand-slot-done')`));
+        await page.evaluate(`motionClick('.hand-slot-done')`);
         lift.push(await sampleMotion(page, '.hand-slot.is-filled .deck-card', `
           const element = document.querySelector('.hand-slot.is-filled .deck-card-space'), box = element.getBoundingClientRect();
           element.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, pointerType:'mouse', clientX:box.right - 10, clientY:box.top + 10}));`));
@@ -219,14 +227,14 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
     const page = await coldPage(1, '&entrance');
     try {
       await page.send('Network.emulateNetworkConditions', { offline: false, latency: 350, downloadThroughput: 1_000_000, uploadThroughput: 1_000_000 });
-      await page.evaluate(click('#show'));
+      await page.evaluate(`motionClick('#show')`);
       await untilMotionReady(page, `document.querySelector('#entrance-target')`);
-      await page.evaluate(`window.removedEntrance = document.querySelector('#entrance-target'); ${click('#hide')}`);
+      await page.evaluate(`window.removedEntrance = document.querySelector('#entrance-target'); motionClick('#hide')`);
       await untilMotionReady(page, `!document.querySelector('#entrance-target') && document.fonts.status === 'loaded'`);
       expect(await page.evaluate(`window.removedEntrance.style.willChange`)).toBe('');
       expect(await page.evaluate(`window.removedEntrance.getAnimations().some(a => a.playState === 'running')`)).toBe(false);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      const sample = await sampleMotion(page, '#entrance-target', click('#show'));
+      const sample = await sampleMotion(page, '#entrance-target', `motionClick('#show')`);
       expect(sample.frames.some(frame => frame.progress !== null && frame.progress > 0 && frame.progress < 1)).toBe(false);
       expect(await page.evaluate(`document.querySelector('#entrance-target').style.willChange`)).toBe('');
       expect(page.consoleErrors).toEqual([]);
@@ -236,7 +244,7 @@ describe.skipIf(!browserPath)('cold motion matches replay (browser)', () => {
   it.each([1, 4])('keeps the first Hand drag/drop on its replay path, CPU ×%s', async rate => {
     const page = await coldPage(rate);
     try {
-      await page.evaluate(click('.global-tabs button:first-child'));
+      await page.evaluate(`motionClick('.global-tabs button:first-child')`);
       await untilMotionReady(page, `document.querySelector('.hand-slot.is-filled')`);
       await waitForLayout(page.evaluate, '.hand-panel');
       const samples: MotionSample[] = [];

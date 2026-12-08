@@ -582,8 +582,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
         cardLive: !document.querySelector('.card-preview-sheet').inert };
     })()`);
     // The column appears without motion; this also waits out any running animation before measuring.
-    const settled = (selector: string) => until(`(() => { const layer = document.querySelector(${JSON.stringify(selector)});
-      return Boolean(layer) && layer.getAnimations().every(animation => animation.playState === 'finished'); })()`);
+    const settled = (selector: string) => session.until(() => callFunction(`selector => { const layer = document.querySelector(selector);
+      return Boolean(layer) && layer.getAnimations().every(animation => animation.playState === 'finished'); }`, selector));
     const pressDeck = async () => {
       const point = await evaluate(`(() => { const box = document.querySelector('.catalog-results').getBoundingClientRect(); return { x: box.right - 24, y: box.top + 120 }; })()`) as { x: number; y: number };
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });

@@ -5,6 +5,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { launcherReadmeFrame } from '../tools/launcher-capture.ts';
+import { tagsNamed } from './helpers/visible-text.ts';
 
 const channels = (hex: string) => hex.slice(1).match(/../gu)!.map(value => parseInt(value, 16) / 255);
 function contrast(first: string | number[], second: string | number[]) {
@@ -35,13 +36,14 @@ describe('desktop frontend build', () => {
     const policy = (value: string) => value.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/u)?.[1];
     expect(policy(html)).toBe(policy(original));
     expect(html).not.toMatch(/<link rel="stylesheet" crossorigin\b/u);
-    const scripts = (value: string) => [...value.matchAll(/<script\b[^>]*>/gu)].map(match => match[0].replace(/\s+/gu, ' '));
+    const scripts = (value: string) => tagsNamed(value, 'script').map(tag => `<${tag.name}${tag.attributes}>`.replace(/\s+/gu, ' '));
     const classic = (value: string) => scripts(value).filter(script => !script.includes('type="module"'));
     expect(classic(html)).toEqual(classic(original));
-    expect(html).not.toMatch(/<script(?![^>]*src=)[^>]*>/u);
+    expect(scripts(html).filter(script => !script.includes('src='))).toEqual([]);
     if (entry !== 'whats-new.html') expect(scripts(html).find(script => script.includes('type="module"'))).toContain('src="./assets/');
     expect(html.indexOf('src="theme.js"')).toBeLessThan(html.indexOf('rel="stylesheet"'));
-    const assets = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/gu)].map(match => match[1]);
+    const assets = [...tagsNamed(html, 'script'), ...tagsNamed(html, 'link')]
+      .flatMap(tag => tag.attributes.match(/^[^>]*(?:src|href)="([^"]+)"/u)?.[1] ?? []);
     for (const asset of assets) {
       expect(asset).not.toMatch(/^(?:https?:|data:|\/)|\.\./u);
       expect((await stat(path.join(directory, asset))).size, asset).toBeGreaterThan(0);

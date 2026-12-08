@@ -30,8 +30,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }
 
   async function center(selector: string) {
-    return page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`) as Promise<{ x: number; y: number }>;
+    return page.callFunction(`selector => { const r = document.querySelector(selector).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }`, selector) as Promise<{ x: number; y: number }>;
   }
 
   async function hover(selector: string) {
@@ -66,8 +66,8 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
   }
 
   function styleOf(selector: string) {
-    return page.evaluate(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
+    return page.callFunction(`selector => {
+      const el = document.querySelector(selector);
       const probe = document.createElement('div');
       document.body.append(probe);
       const token = name => { probe.style.color = name; return getComputedStyle(probe).color; };
@@ -80,7 +80,7 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         field: token('var(--control-field)'), danger: token('var(--danger)') };
       probe.remove();
       return result;
-    })()`) as Promise<Record<string, any>>;
+    }`, selector) as Promise<Record<string, any>>;
   }
 
   beforeAll(async () => {
@@ -263,14 +263,14 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
         await hover('#first');
         await until(`!document.querySelector(${JSON.stringify(first)}).matches(':hover')`);
         const idle = await styleOf(first);
-        const geometry = await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(first)}); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return [r.x, r.y, r.width, r.height, s.fontWeight, s.borderTopWidth]; })()`);
+        const geometry = await page.callFunction(`selector => { const e = document.querySelector(selector); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return [r.x, r.y, r.width, r.height, s.fontWeight, s.borderTopWidth]; }`, first);
         await hover(first);
         await delay(150);
         const hovered = await styleOf(first);
         expect(hovered.face, first).not.toBe(idle.face);
         await hover(second);
         await delay(45);
-        const result = await page.evaluate(`(() => { const a = document.querySelector(${JSON.stringify(first)}); const b = document.querySelector(${JSON.stringify(second)}); const x = getComputedStyle(a); const y = getComputedStyle(b); const r = a.getBoundingClientRect(); return { old: x.backgroundColor, next: y.backgroundColor, oldDuration: x.transitionDuration, transition: y.transition, geometry: [r.x, r.y, r.width, r.height, x.fontWeight, x.borderTopWidth] }; })()`);
+        const result = await page.callFunction(`(left, entered) => { const a = document.querySelector(left); const b = document.querySelector(entered); const x = getComputedStyle(a); const y = getComputedStyle(b); const r = a.getBoundingClientRect(); return { old: x.backgroundColor, next: y.backgroundColor, oldDuration: x.transitionDuration, transition: y.transition, geometry: [r.x, r.y, r.width, r.height, x.fontWeight, x.borderTopWidth] }; }`, first, second);
         expect(result.old, first).toBe(idle.face);
         expect(result.next, second).not.toBe(idle.face);
         expect(result.transition).toContain('0.1s');
@@ -291,8 +291,9 @@ describe.skipIf(!browserPath)('hairline controls and keyboard-only focus (browse
 
   it('keeps the delayed busy dim without delaying hover or reduced-motion changes', async () => {
     await open();
-    for (const [selector, disable] of [['#button-outline', `e.disabled = true`], ['#busy-retry', `e.setAttribute('aria-disabled', 'true')`]]) {
-      await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); ${disable}; })()`);
+    for (const [selector, disable] of [['#button-outline', `selector => { document.querySelector(selector).disabled = true; }`],
+      ['#busy-retry', `selector => { document.querySelector(selector).setAttribute('aria-disabled', 'true'); }`]]) {
+      await page.callFunction(disable, selector);
       await delay(100);
       expect(Number(await page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).opacity`))).toBe(1);
       await delay(450);

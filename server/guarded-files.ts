@@ -37,6 +37,17 @@ export async function renameChecked(temporary: string, filename: string,
   }
 }
 
+/**
+ * filename when it lies under root or is root, otherwise null. Compares names only and reads no disk (2026-12-08):
+ * a name built from request data is refused before any file system call sees it, so a lookup outside the root never
+ * happens and its outcome never tells a caller whether a file exists there.
+ */
+export function withinRoot(root: string, filename: string): string | null {
+  const relative = path.relative(root, filename);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return null;
+  return filename;
+}
+
 function samePath(first: string, second: string): boolean {
   return path.relative(first, second) === '';
 }
@@ -82,7 +93,9 @@ export async function guardedDirectory(root: string, relativeDirectory: string, 
     directories: [{ filename: guardedRoot, stat: rootStat }], messages: options.messages };
   for (const part of relativeDirectory.split('/')) {
     await checkDirectories(guard);
-    const directory = path.join(guard.directory, part);
+    // 2026-12-08: each part descends from the previous directory; '..' or a separator inside a part must not climb.
+    const directory = withinRoot(guard.directory, path.join(guard.directory, part));
+    if (directory === null) throw new Error(options.messages().directoryLink);
     let stat: BigIntStats;
     try { stat = await lstat(directory, { bigint: true }); }
     catch (error) {
@@ -119,8 +132,10 @@ interface FileOptions {
 export async function checkGuardedFile(guard: DirectoryGuard, filename: string, options: FileOptions): Promise<BigIntStats> {
   if (options.checkBefore !== false) await checkDirectories(guard);
   if (options.outsideDirectory && !samePath(path.dirname(filename), guard.directory)) throw new Error(options.outsideDirectory());
-  const stat = await lstat(filename, { bigint: true });
-  if (!stat.isFile() || stat.isSymbolicLink() || !samePath(await (options.resolvePath?.() ?? realpath(filename)), filename)
+  const contained = withinRoot(guard.root, filename);
+  if (contained === null) throw new Error(options.invalidFile());
+  const stat = await lstat(contained, { bigint: true });
+  if (!stat.isFile() || stat.isSymbolicLink() || !samePath(await (options.resolvePath?.() ?? realpath(contained)), contained)
     || (options.expected && !sameIdentity(stat, options.expected))) throw new Error(options.invalidFile());
   if (options.checkAfter !== false) await checkDirectories(guard);
   return stat;

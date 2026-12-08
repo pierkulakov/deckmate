@@ -1,9 +1,13 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalDataPath, legacyDataPath } from '../src/brand-compat.ts';
+import { withinRoot } from './guarded-files.ts';
 
 async function exists(root: string, relative: string): Promise<boolean> {
-  try { await lstat(path.join(root, relative)); return true; }
+  // 2026-12-08: a name that leaves the root selects nothing and is never looked up; the caller rejects it.
+  const filename = withinRoot(root, path.join(root, relative));
+  if (filename === null) return false;
+  try { await lstat(filename); return true; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
 }
 

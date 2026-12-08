@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as filesystem from 'node:fs/promises';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyAttachmentEdit, attachmentKey, decodeAttachment, maximumAttachmentBytes, readCardAttachments } from '../server/attachments.ts';
 import { assertCatalogCoverFile, decodeCatalogCover, storeCatalogCover } from '../server/catalog-covers.ts';
 import { createManagedBytes, readManagedMarkdown } from '../server/native-cards.ts';
-import { checkDirectories, checkGuardedFile, guardedDirectory, removeGuardedFile, renameChecked, type DirectoryGuard } from '../server/guarded-files.ts';
+import { checkDirectories, checkGuardedFile, guardedDirectory, removeGuardedFile, renameChecked, withinRoot, type DirectoryGuard } from '../server/guarded-files.ts';
+import { containedFile, resolvedContainedFile } from '../server/config.ts';
+import { resolveDataPath } from '../server/data-paths.ts';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof filesystem>();
@@ -439,4 +441,82 @@ it('retains native read guards, rechecks them and rebuilds them after ancestor r
   await writeFile(filename, second);
   expect((await readManagedMarkdown(root, 'tasks/deckmate.md'))!.bytes).toEqual(second);
   expect(await readFile(path.join(root, 'kept-tasks/deckmate.md'))).toEqual(first);
+});
+
+it('states containment by name without reading the disk', () => {
+  const root = path.resolve(tmpdir(), 'deckmate-guarded-names', 'project');
+  expect(withinRoot(root, root)).toBe(root);
+  expect(withinRoot(root, path.join(root, 'tasks', 'deckmate.md'))).toBe(path.join(root, 'tasks', 'deckmate.md'));
+  expect(withinRoot(root, path.join(root, '..project', 'a.md'))).toBe(path.join(root, '..project', 'a.md'));
+  expect(withinRoot(root, path.join(root, 'tasks', '..', '..'))).toBeNull();
+  expect(withinRoot(root, path.join(root, '..', 'project-other', 'a.md'))).toBeNull();
+  expect(withinRoot(root, path.parse(root).root)).toBeNull();
+});
+
+it('refuses a directory part that climbs out before visiting or creating anything outside', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(path.join(root, 'a'), { recursive: true });
+  const options = { create: true, missing: 'null' as const, rootReference: 'absolute' as const, messages: guardMessages };
+  expect((await guardedDirectory(root, '.', options))!.directory).toBe(root);
+  expect((await guardedDirectory(root, '', options))!.directory).toBe(root);
+  vi.mocked(filesystem.lstat).mockClear();
+  vi.mocked(filesystem.mkdir).mockClear();
+  // A separator inside one part climbs on Windows; elsewhere the same text splits into '..' parts.
+  for (const relative of ['../outside', ['a', '..', '..', 'outside'].join(path.sep)]) {
+    await expect(guardedDirectory(root, relative, options)).rejects.toThrow('directory link');
+  }
+  const visited = vi.mocked(filesystem.lstat).mock.calls.map(([name]) => String(name));
+  expect(visited.filter(name => withinRoot(root, name) === null)).toEqual([]);
+  expect(vi.mocked(filesystem.mkdir)).not.toHaveBeenCalled();
+  expect(await readdir(parent)).toEqual(['project']);
+});
+
+it('refuses a guarded file outside the root by name with the caller error', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  const outside = path.join(parent, 'outside.txt');
+  await writeFile(outside, 'Outside');
+  const checked = (await guardedDirectory(root, '.', { create: false, missing: 'null', rootReference: 'absolute', messages: guardMessages }))!;
+  vi.mocked(filesystem.lstat).mockClear();
+  await expect(checkGuardedFile(checked, outside, { invalidFile: () => 'invalid file' })).rejects.toThrow('invalid file');
+  expect(vi.mocked(filesystem.lstat)).not.toHaveBeenCalledWith(outside, expect.anything());
+});
+
+it('answers OUTSIDE_PROJECT for a climbing name whether or not the file outside exists', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  await writeFile(path.join(parent, 'present.md'), 'Outside');
+  await expect(containedFile(root, '../missing.md')).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+  await expect(containedFile(root, '../present.md')).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+});
+
+it('accepts a file named absolutely through a link to the project by where it resolves', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  await writeFile(path.join(root, 'report.md'), 'Report');
+  await writeFile(path.join(parent, 'outside.md'), 'Outside');
+  const link = path.join(parent, 'link');
+  await symlink(root, link, 'junction');
+  const canonical = await realpath(path.join(root, 'report.md'));
+  expect(await resolvedContainedFile(link, path.join(link, 'report.md'))).toBe(canonical);
+  expect(await resolvedContainedFile(link, 'report.md')).toBe(canonical);
+  expect(await containedFile(link, 'report.md')).toBe(canonical);
+  await expect(resolvedContainedFile(link, path.join(parent, 'outside.md'))).rejects.toMatchObject({ code: 'OUTSIDE_PROJECT' });
+});
+
+it('selects a data path without looking outside its root', async () => {
+  const parent = await fixture();
+  const root = path.join(parent, 'project');
+  await mkdir(root);
+  const outside = path.join(parent, 'outside.md');
+  await writeFile(outside, 'Outside');
+  vi.mocked(filesystem.lstat).mockClear();
+  const relative = 'tasks/freetion-activity/../../../outside.md';
+  expect(await resolveDataPath(root, relative)).toBe('tasks/deckmate-activity/../../../outside.md');
+  const visited = vi.mocked(filesystem.lstat).mock.calls.map(([name]) => String(name));
+  expect(visited.filter(name => withinRoot(root, name) === null)).toEqual([]);
 });

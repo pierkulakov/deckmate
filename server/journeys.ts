@@ -8,6 +8,7 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import type { CatalogDocument, CatalogEdit, CatalogJourney, CatalogJourneyStep, CatalogJourneyZone, CatalogView } from '../src/catalog-contracts.ts';
 import { containedFile } from './config.ts';
+import { withinRoot } from './guarded-files.ts';
 import { rebaseMarkdownLinks } from './markdown-links.ts';
 import { readCardOptions } from './card-options.ts';
 import { appendJourneyLesson } from '../src/journey-lessons.ts';
@@ -435,7 +436,9 @@ function validOperationBytes(value: OperationBytes | null): boolean {
 
 async function readOperation(root: string, id: string): Promise<{ operation: JourneyOperation | null; hash: string } | null> {
   const relative = servicePath(id);
-  try { await lstat(path.join(root, relative)); }
+  const filename = withinRoot(root, path.join(root, relative));
+  if (filename === null) throw new Error(serverText(messages).invalidJourneyId);
+  try { await lstat(filename); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   const bytes = await readManagedBytes(root, relative);
   if (!bytes) return null;

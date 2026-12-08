@@ -5,7 +5,6 @@ import { requireBrowser } from './browser-environment.ts';
 import { expectPageStateDuring } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe.skipIf(!browserPath)('attachment registry events on the shared socket (browser)', () => {
   const session = createBrowserSession({ attempts: 200, intervalMs: 25 });
@@ -52,7 +51,7 @@ describe.skipIf(!browserPath)('attachment registry events on the shared socket (
     await evaluate(`document.querySelector('.attachments-confirm .destructive').click()`);
     await until(`document.querySelector('.attachments-panel').getAttribute('aria-busy') === 'true'`);
     await evaluate(`refreshTest.state.files=[];refreshTest.change(refreshTest.base+'attachments.md')`);
-    await delay(100);
+    await expectPageStateDuring(evaluate, `refreshTest.state.reads === ${reads}`, 100);
     expect(await evaluate('refreshTest.state.reads')).toBe(reads);
     await evaluate('refreshTest.state.releaseEdit()');
     await until(`document.querySelectorAll('.attachments-row').length === 0 && document.querySelector('.attachments-panel').getAttribute('aria-busy') === 'false'`);
@@ -63,7 +62,7 @@ describe.skipIf(!browserPath)('attachment registry events on the shared socket (
     await evaluate(`refreshTest.state.holdEdit=true;const input=document.querySelector('input[type=file]');const data=new DataTransfer();data.items.add(new File(['pdf'],'New.pdf',{type:'application/pdf'}));input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}))`);
     await until('refreshTest.state.actions.length === 1');
     await evaluate(`refreshTest.state.files=[{...refreshTest.file,name:'Uploaded.pdf'}];refreshTest.change(refreshTest.base+'attachments.md')`);
-    await delay(100);
+    await expectPageStateDuring(evaluate, `refreshTest.state.reads === ${reads}`, 100);
     expect(await evaluate('refreshTest.state.reads')).toBe(reads);
     await evaluate('refreshTest.state.releaseEdit()');
     await until(`document.querySelector('.attachments-file')?.textContent === 'Uploaded.pdf' && document.querySelector('.attachments-panel').getAttribute('aria-busy') === 'false'`);
@@ -103,7 +102,7 @@ describe.skipIf(!browserPath)('attachment registry events on the shared socket (
     await evaluate(`refreshTest.state.holdRead=false;refreshTest.state.files=[{...refreshTest.file,name:'Latest.pdf'}];refreshTest.change(refreshTest.base+'attachments.md')`);
     await until(`document.querySelector('.attachments-file')?.textContent === 'Latest.pdf'`);
     await evaluate('refreshTest.state.releaseRead()');
-    await delay(100);
+    await expectPageStateDuring(evaluate, `document.querySelector('.attachments-file').textContent === 'Latest.pdf'`, 100);
     expect(await evaluate(`document.querySelector('.attachments-file').textContent`)).toBe('Latest.pdf');
   });
 });

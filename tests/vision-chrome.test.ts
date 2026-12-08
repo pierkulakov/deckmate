@@ -224,6 +224,8 @@ describe.skipIf(!browserPath)('Vision tab chrome (browser)', () => {
     expect(await page.evaluate(`document.activeElement.getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
     await page.evaluate(`document.querySelector('[data-vision-viewport="overview"]').scrollIntoView({block:'start'}); document.querySelector('[data-vision-viewport="overview"]').click()`);
     await until(`document.querySelector('.deckmate-vision-card').getBoundingClientRect().width < 100`);
+    // 2026-12-08: the width says the zoom has applied, not that the card overlay has taken its place for it.
+    await waitForLayout(page.evaluate, '.deckmate-vision-card');
     const point = await page.evaluate(`(() => { const r=document.querySelector('.deckmate-vision-card').getBoundingClientRect(); return {x:r.left+5,y:r.top+5}; })()`);
     await page.send('Input.dispatchMouseEvent', { type:'mousePressed', button:'left', clickCount:1, ...point });
     await page.send('Input.dispatchMouseEvent', { type:'mouseReleased', button:'left', clickCount:1, ...point });

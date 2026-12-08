@@ -11,13 +11,14 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { freePort } from './free-port.ts';
-import { touchTargetPx } from './browser-layout.ts';
+import { expectPageStateDuring, touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const saveButton = '.members-editor-footer button:last-child';
 const mayaInput = '.members-editor-name input';
 const visibleError = '.members-editor .ui-error[role="alert"]';
+const pageReadyMs = 15000;
 
 function gate() {
   let release!: () => void;
@@ -41,13 +42,23 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
   let savedStatus: 200 | 409 | 503 | undefined;
   const savedMessage = 'Реестр записан, но подтверждение индекса не получено. Перечитайте данные перед продолжением.';
 
-  async function until(expression: string) {
-    const deadline = Date.now() + 10000;
+  async function until(expression: string, timeoutMs = 10000) {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (await page.evaluate(expression)) return;
       await delay(25);
     }
     throw new Error('Timed out: ' + expression + '\n' + page.consoleErrors.join('\n'));
+  }
+
+  // 2026-12-08: a write the page should not make would still be on its way to the server in the moment after the
+  // press. The page is watched for a pending write through this window before the server's record is read.
+  const noWrite = () => expectPageStateDuring(page.evaluate, '!membersStatesTest.state().pending', 200);
+  // 2026-12-08: the page marks a request as under way before the server has received it; the server's own count is
+  // read once the request has arrived.
+  async function arrived(count: () => number, expected: number) {
+    const deadline = Date.now() + 10000;
+    while (count() < expected && Date.now() < deadline) await delay(25);
   }
 
   async function click(selector: string) {
@@ -157,8 +168,12 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await page.send('Page.navigate', { url: origin + fixture.pathname + '?' + new URLSearchParams({
       lang: options.lang ?? 'en', theme: options.theme ?? 'dark', catalogSource: options.mode === 'sandbox' ? 'live' : 'sandbox',
     }) });
-    await until(`Boolean(document.querySelector('.members-editor')) && document.querySelector('[data-connection]')?.dataset.connection === 'live'`);
-    if (!options.holdRead) await until(`Boolean(membersStatesTest.state().catalog) && !membersStatesTest.state().loading`);
+    // 2026-12-08: a project created a moment ago is read for the first time here, and on a small machine that read has
+    // taken close to the 10 s every other wait of this suite allows. The page's readiness gets one longer deadline,
+    // inside the 20 s limit of a test.
+    const connected = `Boolean(document.querySelector('.members-editor')) && document.querySelector('[data-connection]')?.dataset.connection === 'live'`;
+    const read = `Boolean(membersStatesTest.state().catalog) && !membersStatesTest.state().loading`;
+    await until(options.holdRead ? connected : `${connected} && ${read}`, pageReadyMs);
     await page.evaluate('document.fonts.ready');
   }
 
@@ -265,6 +280,7 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await until(`Boolean(document.querySelector('.members-editor-conflict'))`);
     expect(await names()).toEqual(['Local Maya', 'Leo Park']);
     await click(saveButton);
+    await noWrite();
     expect(posts).toHaveLength(0);
   });
 
@@ -328,6 +344,7 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
       selection: [document.activeElement.selectionStart, document.activeElement.selectionEnd] })`))
       .toEqual({ name: 'Member name maya', selection: [2, 5] });
     await click(saveButton);
+    await noWrite();
     expect(posts).toEqual([]);
     expect(await readFile(manifestPath, 'utf8')).toBe(external);
     expect((await catalog()).members?.map(member => member.label)).toEqual(['Maya Chen', 'External Leo']);
@@ -397,6 +414,8 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await key('Enter', 13);
     await key('Enter', 13);
     await until(`document.querySelector('.members-editor .ui-error[role="alert"] button')?.getAttribute('aria-disabled') === 'true'`);
+    await arrived(() => getCount, reads + 1);
+    await expectPageStateDuring(page.evaluate, `document.querySelector('.members-editor .ui-error[role="alert"] button')?.getAttribute('aria-disabled') === 'true'`, 200);
     expect(getCount).toBe(reads + 1);
     expect(await page.evaluate(`document.activeElement?.matches('.ui-error button')`)).toBe(true);
     readGate.release();
@@ -430,6 +449,7 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await until(`!membersStatesTest.state().loading`);
     expect(await page.evaluate(`document.querySelector('.members-editor-warning')?.innerText`)).toContain(savedMessage);
     await click(saveButton);
+    await noWrite();
     expect(posts).toHaveLength(1);
     expect(await readFile(manifestPath, 'utf8')).toBe(after);
     await focus('.members-editor-notice button');
@@ -464,6 +484,8 @@ describe.skipIf(!browserPath)('Members registry states (browser + disk/API)', ()
     await key('Enter', 13);
     await key('Enter', 13);
     await until(`membersStatesTest.state().pending`);
+    await arrived(() => posts.length, 1);
+    await expectPageStateDuring(page.evaluate, 'membersStatesTest.state().pending', 200);
     expect(posts).toHaveLength(1);
     expect(await page.evaluate(`document.activeElement?.matches('.ui-error button')`)).toBe(true);
     writeGate.release();

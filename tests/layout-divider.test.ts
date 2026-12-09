@@ -101,6 +101,8 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
           if (geometry.panel) {
             expect.soft(Math.abs(geometry.line.top - geometry.panel.top), name + ': panel top').toBeLessThanOrEqual(1);
             expect.soft(Math.abs(geometry.line.bottom - geometry.panel.bottom), name + ': panel bottom').toBeLessThanOrEqual(1);
+            // 2026-12-09: the column draws no left edge of its own; the divider's line is that edge and touches it.
+            expect.soft(Math.abs(geometry.line.right - geometry.panel.left), name + ': panel on the divider').toBeLessThanOrEqual(.5);
           }
           const bottom = geometry.sheet?.bottom ?? geometry.workspace.bottom;
           expect.soft(Math.abs(Math.min(geometry.line.bottom, geometry.workspace.bottom) - bottom), name + ': bottom').toBeLessThanOrEqual(1);

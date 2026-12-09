@@ -4,6 +4,10 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Interface
+
+- **A clean edge on the card's section column.** Properties, Sub Cards, Attachments, Dependencies, Questions and History open in a column that stands on the divider beside the card. The divider's line is now the column's left edge, without a second line beside it, and the corners that meet the header and the divider are square; the corner that curved into a hook next to the straight line is gone.
+
 ## [1.0.0] - 2026-12-07
 
 ### Cards

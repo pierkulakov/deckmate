@@ -439,7 +439,11 @@
      formula ran the column past the window while the deck shelf above was still in view. */
   height: calc(var(--preview-height, calc(var(--catalog-scroll-height, 100dvh) - var(--catalog-content-offset, 0px) - 12px)) + var(--card-panel-lift, 8px)); padding: calc(12px + var(--card-panel-lift, 8px)) 16px 32px;
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-  border: 0; border-inline: 1px solid var(--line); border-radius: var(--glass-radius); background: var(--canvas); color: var(--ink); box-shadow: var(--card-panel-shadow);
+  /* 2026-12-09: the column stands on the divider between the card and the deck and rises to meet the header. The
+     divider's line is its left edge, so it draws none of its own there, and its corners on those two sides are square:
+     a rounded corner beside the divider's straight line, edged on one side only, tapered into a hook. The free end
+     carries the hairline round the panel radius. */
+  border: solid var(--line); border-width: 0 1px 1px 0; border-radius: 0 0 var(--glass-radius) 0; background: var(--canvas); color: var(--ink); box-shadow: var(--card-panel-shadow);
 }
 /* Every section's column stands 12px off the rail, the same gap the sheet keeps on the rail's other side (2026-11-10: flush
    against the rail its pressed button touched the edge), and rises over the gap above the card column to meet the header (--card-panel-lift); its content steps down the same

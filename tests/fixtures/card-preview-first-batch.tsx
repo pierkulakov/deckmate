@@ -96,10 +96,12 @@ function Fixture({ options }: { options: Options }) {
   if (options.journey) catalog.journeys = [{ id: 'pipeline', title: 'Pipeline', version: 1, deckId: 'assets', path: 'tasks/journeys/pipeline/index.md', fileHash: 'journey-hash',
     steps: [{ id: 'step', title: 'Step', markdown: '', deckId: 'work', owner: null, dependsOn: [] }] }];
   refreshCard = () => setCard(previous => ({ ...previous, sourceHash: previous.sourceHash + '-refreshed' }));
-  refreshCatalog = () => setManifestRevision(previous => previous + 1);
-  updateCard = changes => setCard(previous => ({ ...previous, ...changes, sourceHash: previous.sourceHash + '-refreshed' }));
-  removeQuestion = () => setCard(previous => ({ ...previous, openQuestions: [], sourceHash: previous.sourceHash + '-refreshed' }));
-  updateQuestions = questions => setCard(previous => ({ ...previous, openQuestions: questions, sourceHash: previous.sourceHash + '-refreshed' }));
+  // 2026-12-08: the test drives these from outside React and acts in its very next message, so they commit before
+  // returning; refreshCard runs inside the save flow and stays scheduled like a store update.
+  refreshCatalog = () => flushSync(() => setManifestRevision(previous => previous + 1));
+  updateCard = changes => flushSync(() => setCard(previous => ({ ...previous, ...changes, sourceHash: previous.sourceHash + '-refreshed' })));
+  removeQuestion = () => flushSync(() => setCard(previous => ({ ...previous, openQuestions: [], sourceHash: previous.sourceHash + '-refreshed' })));
+  updateQuestions = questions => flushSync(() => setCard(previous => ({ ...previous, openQuestions: questions, sourceHash: previous.sourceHash + '-refreshed' })));
   async function edit(action: CatalogAction) {
     await fetch('/api/catalog', { method: 'POST', body: JSON.stringify(action) });
     if (holdEdit) await new Promise<void>(resolve => { finishEdit = resolve; });

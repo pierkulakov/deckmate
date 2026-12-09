@@ -93,7 +93,9 @@ Object.assign(window, { watcherTest: {
   get connected() { return sockets.size > 0; },
   stop(source: DataSource = 'sandbox') {
     failedSources.add(source);
-    for (const socket of sockets) socket.fail(source);
+    // 2026-12-08: commit the warning state before the call returns, so a reading that the warning is absent is taken
+    // after the page has handled the failure and not before React rendered it.
+    flushSync(() => { for (const socket of sockets) socket.fail(source); });
   },
   hold: (route: string) => holds.add(route),
   release,

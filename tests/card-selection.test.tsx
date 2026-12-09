@@ -6,6 +6,7 @@ import { buildCatalogLookups } from '../client/catalog-lookups.ts';
 import { CatalogCardTile } from '../client/components/CatalogCardTile.tsx';
 import { setLang } from '../client/i18n.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { waitForLayout } from './browser-layout.ts';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 
 vi.hoisted(() => { vi.stubGlobal('document', { documentElement: { lang: '' }, cookie: '' }); });
@@ -32,6 +33,9 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
   let page: HeadlessPage;
   let cardNode: number;
   let checkboxNode: number;
+  // 2026-12-08: the checkbox styles are read once its transitions have ended; a fixed pause stood in for that and
+  // could end first on a slowed machine.
+  const settled = () => waitForLayout(page.evaluate, '.catalog-card-checkbox');
   const move = (x: number, y: number) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0, pointerType: 'mouse' });
   const styles = () => page.evaluate(`(() => {
     const box = document.querySelector('.catalog-card-checkbox'), style = getComputedStyle(box);
@@ -84,17 +88,17 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
       return { card: { x: card.x, y: card.y }, parent: { x: parent.x + .5, y: parent.y + 3 }, title: { x: title.x + .5, y: title.y + 3 } };
     })()`);
     await move(points.card.x + 60, points.card.y + 70);
-    await delay(450);
+    await settled();
     expect((await styles()).opacity).toBe(1);
     for (const [name, point] of [['parent', points.parent], ['title', points.title]] as const) {
       expect(await page.callFunction(`function(x, y) { return document.elementFromPoint(x, y).closest('button')?.className; }`, point.x, point.y), name)
         .toContain(name === 'parent' ? 'card-family-trigger' : 'deck-card-open');
     }
     await move(points.card.x - 5, points.card.y - 5);
-    await delay(200);
+    await settled();
     expect(await styles()).toMatchObject({ opacity: 1, outline: 'none', checkWidth: '10px' });
     await move(5, 5);
-    await delay(300);
+    await settled();
     expect((await styles()).opacity).toBe(0);
   });
 
@@ -140,7 +144,7 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
       await page.evaluate(`document.getAnimations().forEach(animation => animation.play())`);
       await move(5, 5);
       await page.evaluate(`document.querySelector('.deck-card').style.setProperty('--tilt-x', '0deg'); document.querySelector('.deck-card').style.setProperty('--tilt-y', '0deg')`);
-      await delay(300);
+      await settled();
     }
   });
 
@@ -148,15 +152,15 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
     for (const dark of [true, false]) {
       await page.callFunction('function(dark) { document.documentElement.classList.toggle("dark", dark); }', dark);
       await page.evaluate(`document.querySelector('.catalog-card-checkbox').setAttribute('data-selection-active', 'true')`);
-      await delay(200);
+      await settled();
       expect((await styles()).opacity).toBeCloseTo(.55, 2);
       await page.evaluate(`document.querySelector('.catalog-card-checkbox').checked = true`);
-      await delay(200);
+      await settled();
       expect(await styles()).toMatchObject({ opacity: 1, checked: true });
       await page.evaluate(`document.querySelector('.catalog-card-checkbox').checked = false; document.querySelector('.catalog-card-checkbox').removeAttribute('data-selection-active'); document.body.tabIndex = -1; document.body.focus()`);
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-      await delay(200);
+      await settled();
       expect(await page.evaluate(`document.activeElement.outerHTML`)).toMatch(/class="catalog-card-checkbox"/);
       expect(await page.evaluate(`document.activeElement.matches(':focus-visible')`)).toBe(true);
       expect(await styles()).toMatchObject({ opacity: 1, outline: 'solid' });
@@ -164,7 +168,7 @@ describe.skipIf(!browserPath)('tile selection corner (browser)', () => {
     }
     await page.evaluate(`document.querySelector('.catalog-card-checkbox').setAttribute('data-selection-active', 'true')`);
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-    await delay(200);
+    await settled();
     expect(await page.evaluate(`matchMedia('(hover: none)').matches`)).toBe(true);
     expect((await styles()).opacity).toBe(1);
     expect(page.consoleErrors).toEqual([]);

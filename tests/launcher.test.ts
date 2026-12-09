@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserSession } from './browser-session.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, waitForLayout } from './browser-layout.ts';
 import { desktopErrorText } from '../client/desktop-errors.ts';
 
 const browserPath = requireBrowser();
@@ -36,6 +36,9 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
   const reply = (method: string, value: unknown) => evaluate(`window.launcherTest.reply(${JSON.stringify(method)}, ${JSON.stringify(value)})`);
   const emit = (value: unknown) => evaluate(`window.launcherTest.emit(${JSON.stringify(value)})`);
   const status = (phase: string) => until(`document.querySelector('#status').dataset.phase === '${phase}'`);
+  // 2026-12-08: a stale or cancelled reply reaches the screen through a promise and a scheduled render, both after the
+  // call that delivers it has returned; a reading that nothing changed holds for this window instead of one instant.
+  const ignored = (expression: string) => expectPageStateDuring(evaluate, expression, 200);
   async function key(name: string, modifiers = 0) {
     const codes: Record<string, number> = { ArrowUp: 38, ArrowDown: 40, Home: 36, End: 35, Delete: 46, Backspace: 8, Enter: 13, Escape: 27, Tab: 9 };
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, modifiers,
@@ -154,8 +157,9 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     expect(await calls('createProject')).toEqual([[{ folder: path('New project') }]]);
     expect(await text('#status-retry')).toBe('Choose folder…');
     await click('#status-retry'); await until(`!document.querySelector('#create-panel').hidden`);
-    await click('#create-back');
+    await click('#create-back'); await until(`document.querySelector('#create-panel').hidden`);
     await reply('chooseFolder', null); await click('#create-project');
+    await ignored(`document.querySelector('#create-panel').hidden`);
     expect(await evaluate(`document.querySelector('#create-panel').hidden`)).toBe(true);
     expect(await calls('createProject')).toEqual([[{ folder: path('New project') }]]);
     await reply('chooseFolder', { throw: 'dialog failure' }); await click('#open-folder'); await status('error');
@@ -212,7 +216,8 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
       expect(await evaluate(`document.querySelector('#status-retry').hidden`)).toBe(true);
       expect(await calls('openProject')).toEqual([]);
       await click('#workspace-list .project-list-remove'); await status('success');
-      await click('#workspace-add'); await status('success');
+      // The status still reads success from the removal; the addition is awaited by its own result.
+      await click('#workspace-add'); await until(`document.querySelectorAll('#workspace-list li').length !== 29`); await status('success');
       expect((await calls('addToWorkspace')).length).toBe(2);
       expect(await evaluate(`document.querySelectorAll('#workspace-list li').length`)).toBe(30);
     }
@@ -248,6 +253,7 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     expect(await evaluate(`!document.querySelector('#open-folder').disabled && document.querySelector('#create-project').disabled && document.querySelector('#last-list ${row}').getAttribute('aria-busy') === 'true'`)).toBe(true);
     await click(`#recent-list ${row}`);
     await evaluate(`window.launcherTest.resolve('openProject',{ok:false,code:'missing'}); window.launcherTest.emit({phase:'error',code:'missing',path:${JSON.stringify(path('Last'))}})`);
+    await ignored(`document.querySelector('#status').dataset.phase === 'starting' && document.querySelector('#status-text').textContent.includes('Other')`);
     expect(await text('#status-text')).toContain('Other'); await status('starting');
     await evaluate(`window.launcherTest.resolve('openProject',{ok:false,code:'timeout'})`); await status('error');
     expect(await text('#status-text')).toContain('20 seconds');
@@ -264,6 +270,8 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     await evaluate(`window.launcherTest.resolve('openProject', ${JSON.stringify({ ok: false, code })})`);
     for (const phase of ['ready', 'error']) await emit({ phase, path: path('Last'), code: phase === 'error' ? 'missing' : undefined });
     await status('starting');
+    await ignored(`document.querySelector('#status').dataset.phase === 'starting' && document.querySelector('#status-text').textContent.includes('Starting Pinned')
+      && document.querySelector('#workspace-list ${row}').getAttribute('aria-busy') === 'true' && !document.querySelector('#last-list li').classList.contains('is-missing')`);
     expect(await text('#status-text')).toContain('Starting Pinned');
     expect(await evaluate(`document.querySelector('#create-project').disabled && document.querySelector('#workspace-add').disabled
       && document.querySelector('#workspace-list ${row}').getAttribute('aria-busy') === 'true'
@@ -284,6 +292,8 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     await emit({ phase: 'starting', path: path('Other') });
     await evaluate(`window.launcherTest.resolve('createProject', {ok:false,code:'superseded'})`);
     await status('starting');
+    await ignored(`document.querySelector('#status').dataset.phase === 'starting' && document.querySelector('#status-text').textContent.includes('Starting Other')
+      && document.querySelector('#create-project').disabled`);
     expect(await text('#status-text')).toContain('Starting Other');
     expect(await text('#status-text')).not.toContain('Creating');
     expect(await evaluate(`document.querySelector('#create-project').disabled`)).toBe(true);
@@ -357,6 +367,7 @@ describe.skipIf(!browserPath)('React desktop start screen', () => {
     expect((await calls('getState')).length).toBe(2);
     await click(`#recent-list ${row}`); await status('error');
     await evaluate(`window.launcherTest.resolve('getState',window.launcherTest.initial)`);
+    await ignored(`document.querySelector('#recent-list li').classList.contains('is-missing') && document.querySelector('#status-text').textContent.includes('Reconnect')`);
     expect(await evaluate(`document.querySelector('#recent-list li').classList.contains('is-missing')`)).toBe(true);
     expect(await text('#status-text')).toContain('Reconnect');
   });

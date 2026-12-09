@@ -162,6 +162,9 @@ describe.skipIf(!browserPath)('card drag layout (browser)', () => {
     // A Task, then a Sub Card whose face sits under its affiliation strip.
     for (const id of ['card:scale-2', 'card:scale-1']) {
       const opener = `document.querySelector('[data-card-id="${id}"] .deck-card-open')`;
+      // 2026-12-08: aria-pressed flips while the opened tile is still settling and the preview it brings in can give the
+      // grid new columns; the band of the next tile is measured once the grid has come to rest.
+      await waitForLayout(evaluate, '.catalog-results');
       const point = await evaluate(`(() => { const band = document.querySelector('[data-card-id="${id}"] .deck-card-band').getBoundingClientRect(); return { x: band.x + band.width / 2, y: band.bottom - 4 }; })()`);
       expect(await evaluate(`document.elementFromPoint(${point.x}, ${point.y}) === ${opener}`)).toBe(true);
       await click(point);
@@ -194,7 +197,9 @@ describe.skipIf(!browserPath)('card drag layout (browser)', () => {
           await delay(16);
         }
         await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await delay(300);
+        // 2026-12-08: a swipe can leave a fling running; the next touch is aimed at a tile measured after the page stops,
+        // and a touch that stops a fling is taken as the stop rather than as a tap.
+        await waitForLayout(evaluate, '.workspace-main');
       }
       expect(await evaluate(scrollTop)).toBeGreaterThan(before + 200);
       expect(await evaluate('window.liftedByTouch')).toBe(false);

@@ -382,9 +382,13 @@ describe.skipIf(!browserPath)('card preview loading (real browser)', () => {
       await resume();
       await page.evaluate(`window.firstBatch.holdEdit(); window.firstBatch.failEdit('conflict')`);
       await click('.card-edit-save');
+      // 2026-12-08: the file changes while the save is held, and the store renders that change before it answers the
+      // refused write; the answer then finds a newer revision and the changed body becomes the conflict.
+      await until('window.firstBatch.requests.length === 1');
       await page.evaluate(`window.firstBatch.updateCard({ markdown: 'Changed elsewhere.' })`);
       await page.evaluate('window.firstBatch.finishEdit()');
       await until(`Boolean(document.querySelector('.card-content-conflict'))`);
+      expect(await page.evaluate(`document.querySelector('.card-content-notice')?.textContent.includes('not confirmed') ?? false`)).toBe(false);
       expect(await page.evaluate('window.firstBatch.requests[0].sourceHash')).toBe(copy.baseline.sourceHash);
       expect(await page.evaluate(`document.querySelector('.card-edit-save').disabled`)).toBe(true);
       expect(await stored()).toEqual(copy);

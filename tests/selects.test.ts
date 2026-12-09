@@ -3,7 +3,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { contrastRatio } from '../client/color-contrast.ts';
-import { touchTargetPx } from './browser-layout.ts';
+import { restingPoint, touchTargetPx } from './browser-layout.ts';
 
 const browserPath = requireBrowser();
 
@@ -76,10 +76,13 @@ describe.skipIf(!browserPath)('native select styling (browser)', () => {
         await tap(bounds.select.x + 12, bounds.select.y + 22);
         if (bounds.base) {
           expect(await page.evaluate(`document.querySelector('#touch-select').matches(':open')`)).toBe(true);
-          const option = await page.evaluate(`(() => { const r=document.querySelector('#touch-select option[value="second"]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}; })()`);
+          // 2026-12-08: the picker drops 20 px into place over 300 ms after the tap that opens it; a row measured in that
+          // entrance is short by a fraction of a pixel and lies above where the next tap arrives.
+          const point = await restingPoint(page.evaluate, '#touch-select option[value="second"]');
+          const option = await page.evaluate(`(() => { const r=document.querySelector('#touch-select option[value="second"]').getBoundingClientRect();return {width:r.width,height:r.height}; })()`);
           expect(option.height).toBeGreaterThanOrEqual(touchTargetPx);
           expect(option.width).toBeLessThanOrEqual(375);
-          await tap(option.x + option.width / 2, option.y + option.height / 2);
+          await tap(point.x, point.y);
           expect(await page.evaluate(`document.querySelector('#touch-select').value`)).toBe('second');
         } else {
           for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });

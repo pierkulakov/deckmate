@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { touchTargetPx, waitForLayout } from './browser-layout.ts';
+import { expectPageStateDuring, restingPoint, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { shortReference } from '../src/references.ts';
 import { recordDecision } from '../src/open-questions.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -18,19 +18,29 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     while (Date.now() < deadline) { if (await page.evaluate(expression)) return; await delay(40); }
     throw new Error('Timed out: ' + expression + '\n' + page.consoleErrors.join('\n'));
   }
+  async function pressAt(point: { x: number; y: number }) {
+    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+  }
+  // 2026-12-08: the reader saves its place in its scroll listener, and a scroll set from script is reported in the
+  // next rendering step, before that step's frame callbacks; two frames later the listener has run.
+  const scrollSeen = () => page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   async function click(selector: string) {
-    const point = await page.callFunction(`selector => {
+    const menuTrigger = await page.callFunction(`selector => {
       const button = document.querySelector(selector);
       button.focus();
-      if (button.matches('button[aria-haspopup="menu"]')) {
-        const rect = button.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      }
-      button.click(); return null;
+      if (button.matches('button[aria-haspopup="menu"]')) return true;
+      button.click(); return false;
     }`, selector);
-    if (point) {
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
-    }
+    if (menuTrigger) await pressAt(await restingPoint(page.evaluate, selector));
     await delay(70);
+  }
+  /** A point near the start of the index-th matching block, taken once the reading column has settled. */
+  async function blockPoint(selector: string, index = 0) {
+    await waitForLayout(page.evaluate, '.card-preview-sheet, .card-preview-document');
+    return page.callFunction(`(selector, index) => {
+      const box = document.querySelectorAll(selector)[index].getBoundingClientRect();
+      return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 };
+    }`, selector, index);
   }
   async function key(key: string, code = key, modifiers = 0) {
     const virtualKey = { Escape: 27, Enter: 13, Tab: 9, Space: 32, ArrowDown: 40, ArrowRight: 39, KeyW: 87 }[code];
@@ -39,7 +49,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await delay(100);
   }
   async function tap(selector: string) {
-    const point = await page.callFunction(`selector => { const b = document.querySelector(selector).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }`, selector);
+    const point = await restingPoint(page.evaluate, selector);
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
@@ -70,7 +80,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.callFunction('function(options) { window.firstBatch.render(options); }', options);
     if ('pending' in options && options.pending) await until(`Boolean(document.querySelector('.card-preview-state-actions'))`);
     else await until(`Boolean(document.querySelector('.card-content-edit-action') && !document.querySelector('.card-content-edit-action').disabled || document.querySelector('.card-content-readonly') || document.querySelector('.card-preview-lifecycle'))`);
-    await delay(80);
+    // 2026-12-08: the sheet takes its fitted height a frame after it mounts and the rail moves when a parent strip
+    // mounts; the next step measures or presses, so it starts once the open card has settled.
+    await waitForLayout(page.evaluate, '.card-preview-sheet, .card-preview-action-rail');
   }
   beforeAll(async () => {
     // 2026-11-10: these interactions need no HMR; reuse the single fixture build instead of a cold optimizer.
@@ -668,7 +680,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     for (const position of ['half', 'end']) {
       await page.evaluate(`(() => { const scroller = document.querySelector('.card-preview-panels');
         scroller.scrollTop = ${JSON.stringify(position)} === 'half' ? (scroller.scrollHeight - scroller.clientHeight) / 2 : scroller.scrollHeight; })()`);
-      await delay(60);
+      await waitForLayout(page.evaluate, '.card-preview-panels, .card-preview-dock');
       const scrolled = await measure();
       expect(scrolled.dockTop).toBe(top.dockTop);
       expect(scrolled.shown).toEqual(top.shown);
@@ -686,7 +698,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       // a return to the top forgets it, so this card opens as a fresh one would.
       await render({ markdown, tags: 1, dependencies: true, journey: true });
       await page.evaluate(`(() => { const reader = document.querySelector('.card-preview-scroll'); reader.dispatchEvent(new WheelEvent('wheel')); reader.scrollTop = 0; })()`);
-      await delay(60);
+      await scrollSeen();
       await render({ markdown, tags: 1, dependencies: true, journey: true });
       await waitForLayout(page.evaluate, '.card-preview-sheet');
       const measure = () => page.evaluate(`(() => {
@@ -737,7 +749,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await click('.dependency-warning-actions button:first-child');
       // The next case opens this card as a fresh one: a reader wheel ends the restore and the top forgets the place.
       await page.evaluate(`(() => { const reader = document.querySelector('.card-preview-scroll'); reader.dispatchEvent(new WheelEvent('wheel')); reader.scrollTop = 0; })()`);
-      await delay(60);
+      await scrollSeen();
     } finally {
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     }
@@ -981,12 +993,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
   it('opens the text with the caret after the clicked block, never in the title', async () => {
     await render({ markdown: 'Keep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget.' });
     async function press(selector: string, index: number) {
-      const point = await page.callFunction(`(selector, index) => {
-        const box = document.querySelectorAll(selector)[index].getBoundingClientRect();
-        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 };
-      }`, selector, index);
+      const point = await blockPoint(selector, index);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await pressAt(point);
       await until(`document.activeElement.matches('.card-edit-text')`);
     }
     const typed = async () => {
@@ -1014,10 +1023,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     const markdown = 'Run the Check before release; nothing is Done yet.\n\n## Check\n\n- Done';
     await render({ markdown });
     for (const [selector, expected] of [['.card-preview-document h2', markdown.replace('## Check', '## Check +')], ['.card-preview-document li', markdown + ' +']] as const) {
-      const point = await page.callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
-        return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; }`, selector);
+      const point = await blockPoint(selector);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await pressAt(point);
       await until(`document.activeElement.matches('.card-edit-text')`);
       await page.send('Input.insertText', { text: ' +' });
       expect(await page.evaluate(`document.activeElement.value`)).toBe('Review the work\n\n' + expected);
@@ -1030,10 +1038,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
 
   it('counts the caret after a clicked block in a file with two-character line breaks', async () => {
     await render({ markdown: 'Keep it within budget.\r\n\r\n## Check\r\n\r\nThe **asset** must keep it within budget.' });
-    const point = await page.evaluate(`(() => { const box = document.querySelectorAll('.card-preview-document p')[1].getBoundingClientRect();
-      return { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 }; })()`);
+    const point = await blockPoint('.card-preview-document p', 1);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    await pressAt(point);
     await until(`document.activeElement.matches('.card-edit-text')`);
     await page.send('Input.insertText', { text: ' +' });
     expect(await page.evaluate(`document.activeElement.value`)).toBe('Review the work\n\nKeep it within budget.\n\n## Check\n\nThe **asset** must keep it within budget. +');
@@ -1120,10 +1127,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await key('Tab');
       expect(await page.evaluate(`document.activeElement.closest('.card-related-slot') !== null && document.activeElement.matches(':focus-visible')`)).toBe(true);
       await key('Escape');
-      const point = await page.evaluate(`(() => { const button = document.querySelector('.card-preview-open-questions');
-        button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        const box = button.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await pressAt(await restingPoint(page.evaluate, '.card-preview-open-questions'));
       await until(`document.activeElement === document.querySelector('.card-related-slot')`);
       expect(await page.evaluate(`(() => { const panel = document.querySelector('.card-related-slot'); return !panel.matches(':focus-visible') && getComputedStyle(panel).outlineStyle === 'none'; })()`)).toBe(true);
     } finally {
@@ -1387,10 +1391,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await click(form === 'answer' ? '.open-question-answer-action' : '.open-question-ask-action');
       await page.send('Input.insertText', { text: 'A draft' });
       const selector = `.open-question-${form} button[type="submit"]`;
-      const point = await page.callFunction(`selector => {
-        const button = document.querySelector(selector); button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        const rect = button.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      }`, selector);
+      const point = await restingPoint(page.evaluate, selector);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await delay(500);
       const before = await page.callFunction(`selector => {
@@ -1399,7 +1400,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
         return { background: style.backgroundColor, color: style.color, opacity: style.opacity, box: button.getBoundingClientRect().toJSON() };
       }`, selector);
       await page.evaluate('window.firstBatch.holdEdit()');
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await pressAt(point);
       await until(`document.querySelector('${selector}')?.getAttribute('aria-busy') === 'true' && window.firstBatch.requests.length === 1`);
       await page.callFunction(`form => {
         const element = document.querySelector('.open-question-' + form);
@@ -1460,13 +1461,10 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       await writeFile(path.join(directory, `${phase}-${name}.png`), Buffer.from(screenshot.result.data, 'base64'));
     };
     const pointerSubmit = async (selector: string) => {
-      const point = await page.callFunction(`selector => {
-        const button = document.querySelector(selector), rect = button.getBoundingClientRect();
-        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      }`, selector);
+      const point = await restingPoint(page.evaluate, selector);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await delay(150);
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await pressAt(point);
     };
     const frames = async (name: string, selector: string) => {
       const samples = [];
@@ -1658,12 +1656,18 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       const first = document.querySelector('.open-question:first-child').getBoundingClientRect();
       return document.querySelector('.open-question:nth-child(2)').getBoundingClientRect().top - first.top;
     })()`);
+    // Both readings are taken at rest: the panel may still be in its entrance when the opener's press returns.
+    await waitForLayout(page.evaluate, '.open-questions');
     const before = await spacing();
     await click('.open-question:first-child .open-question-discuss-action');
     await click('.open-question:nth-child(2) .open-question-discuss-action');
     await page.evaluate('window.copyWrites[1].resolve()');
     await until(`document.querySelector('.open-questions [aria-live="polite"]').textContent === 'Question ID copied. Paste it into a chat.'`);
     await page.evaluate('window.copyWrites[0].resolve()');
+    // 2026-12-08: the stale copy is answered by a promise reaction that renders a frame later; the feedback has to stay on
+    // the second question through those frames, not only in the message that resolved it.
+    await expectPageStateDuring(page.evaluate, `!document.querySelector('.open-question:first-child .open-question-discuss-action').hasAttribute('aria-describedby')
+      && document.querySelector('.open-question:nth-child(2) .open-question-discuss-action').hasAttribute('aria-describedby')`, 200);
     expect(await page.evaluate(`document.querySelector('.open-question:first-child .open-question-discuss-action').hasAttribute('aria-describedby')`)).toBe(false);
     expect(await page.evaluate(`document.querySelector('.open-question:nth-child(2) .open-question-discuss-action').hasAttribute('aria-describedby')`)).toBe(true);
     expect(await spacing()).toBe(before);
@@ -1726,6 +1730,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await page.evaluate('window.firstBatch.removeQuestion()');
     await until(`!document.querySelector('.open-question-discuss-action')`);
     await page.evaluate('window.finishQuestionCopy()');
+    // 2026-12-08: the late answer reaches the form through a promise and a scheduled render, so that nothing appears
+    // is read through this window and not in the moment the answer is released.
+    await expectPageStateDuring(page.evaluate, `document.querySelector('.open-questions [aria-live="polite"]').textContent === '' && !document.querySelector('.open-question-feedback')`, 200);
     expect(await page.evaluate(`document.querySelector('.open-questions [aria-live="polite"]').textContent`)).toBe('');
     expect(await page.evaluate(`Boolean(document.querySelector('.open-question-feedback'))`)).toBe(false);
   });
@@ -1913,7 +1920,7 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
 
   it('dismisses the empty Hand hint for a keyboard-opened menu until the pointer re-enters', async () => {
     await render();
-    const hand = await page.evaluate(`(() => { const r = document.querySelector('.card-preview-hand').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const hand = await restingPoint(page.evaluate, '.card-preview-hand');
     const move = (x: number, y: number) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await move(0, 0); await move(hand.x, hand.y);
     await until(`Boolean(document.querySelector('.card-hand-tooltip'))`);
@@ -1922,7 +1929,9 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
     await key('ArrowDown');
     await until(`document.activeElement?.getAttribute('role') === 'menuitem'`);
     expect(await page.evaluate(`document.querySelector('.card-hand-tooltip')`)).toBe(null);
-    await key('Escape'); await move(hand.x + 1, hand.y); await delay(320);
+    await key('Escape'); await move(hand.x + 1, hand.y);
+    // The hint opens 200 ms after the pointer rests; it must stay closed for that whole window, not only at its end.
+    await expectPageStateDuring(page.evaluate, `!document.querySelector('.card-hand-tooltip')`, 320);
     expect(await page.evaluate(`document.querySelector('.card-hand-tooltip')`)).toBe(null);
     await move(0, 0); await move(hand.x, hand.y);
     await until(`Boolean(document.querySelector('.card-hand-tooltip'))`);

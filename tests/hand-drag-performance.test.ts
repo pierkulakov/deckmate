@@ -9,7 +9,7 @@ import { initializeDemo } from '../server/demo.ts';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/layout-capture.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
-import { touchTargetPx, waitForLayout } from './browser-layout.ts';
+import { restingPoint, touchTargetPx, waitForLayout } from './browser-layout.ts';
 import { freePort } from './free-port.ts';
 import { readDurationMs } from '../client/motion.ts';
 
@@ -453,10 +453,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
   }
 
   async function pointOf(selector: string) {
-    return page!.callFunction(`function(selector) {
-      const rect = document.querySelector(selector).getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    }`, selector);
+    return restingPoint(page!.evaluate, selector);
   }
 
   async function waitFor(expression: string) {
@@ -640,7 +637,10 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await delay(250);
     await beforeRelease?.();
     await send('end', end);
-    await delay(350);
+    // 2026-12-08: a chained gesture presses where the slides set off by this drop come to rest, and the board takes no
+    // new reorder while the drop is still landing; the slides last a material motion, so a fixed pause races them.
+    await waitFor(`!document.querySelector('.card-drag-face, .is-drag-source')`);
+    await waitForLayout(page!.evaluate, '.hand-slots');
   }
 
   it.each([false, true])('makes room once per slow boundary crossing and stays still in the dead zone (reduced motion: %s)', async reducedMotion => {
@@ -781,7 +781,6 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     page = await openHand({ queue: true, reducedMotion: true, width: touch ? 375 : 1440 });
     if (touch) await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     async function activate(selector: string) {
-      await page!.callFunction(`selector => document.querySelector(selector).scrollIntoView({block:'nearest', behavior:'instant'})`, selector);
       const point = await pointOf(selector);
       if (touch) {
         await page!.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] });
@@ -820,7 +819,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     page = await openHand({ queue: true });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     const handle = '.hand-slots [data-card-id="card:hand-2"]';
-    await delay(350);
+    await waitForLayout(page.evaluate, '.hand-slots');
     const geometry = await page.evaluate(`(() => {
       const handle = document.querySelector('${handle}').closest('.hand-slot').querySelector('.hand-slot-handle');
       const rect = handle.getBoundingClientRect();
@@ -836,7 +835,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + 20, y: start.y, id: 1 }] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-    await delay(250);
+    await waitForLayout(page.evaluate, '.hand-slots');
     expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(1);
     expect(await page.evaluate(`Boolean(document.querySelector('.is-drag-source'))`)).toBe(false);
     await dragBetween(await pointOf(handleButton), await pointOf('.hand-queue li:last-child .hand-queue-handle'), true);
@@ -865,11 +864,11 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
 
   it('keeps Done Cards outside ordering and reorders across wrapped tile rows', async () => {
     page = await openHand({ width: 600 });
-    const start = await pointOf('.hand-slots [data-card-id="card:hand-2"] .deck-card-open');
-    await dragBetween(start, await pointOf('.hand-slot-done'));
+    const source = '.hand-slots [data-card-id="card:hand-2"] .deck-card-open';
+    await dragBetween(await pointOf(source), await pointOf('.hand-slot-done'));
     expect((await page.evaluate('window.handDragTest.result()')).writes).toBe(0);
     expect(await page.evaluate(`document.querySelector('.hand-slot-done-count').textContent`)).toBe('1');
-    await dragBetween(start, await pointOf('.hand-slots [data-card-id="card:hand-5"]'));
+    await dragBetween(await pointOf(source), await pointOf('.hand-slots [data-card-id="card:hand-5"]'));
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([0, 1, 3, 4, 5, 2, 6].map(index => `card:hand-${index}`));
     expect(await page.evaluate(`document.querySelectorAll('.hand-slots .hand-slot.is-filled').length`)).toBe(7);
   }, 15000);
@@ -879,13 +878,13 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await page.evaluate(`document.querySelector('.hand-slot-done').focus()`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await delay(100);
+    await waitFor(`document.querySelector('.hand-slot-done').getAttribute('aria-expanded') === 'true'`);
     expect(await page.evaluate(`document.querySelector('.hand-slot-done').getAttribute('aria-expanded')`)).toBe('true');
     expect(await page.evaluate(`document.querySelector('.hand-done-list:not([hidden])').innerText`)).toContain('Done card');
     await page.evaluate(`document.querySelector('.hand-done-list button').click()`);
     expect((await page.evaluate('window.handDragTest.result()')).opened).toEqual(['card:done']);
     await page.evaluate(`window.handDragTest.clearOpened(); const select = document.querySelector('.hand-member-picker select'); select.value = 'maya'; select.dispatchEvent(new Event('change', { bubbles: true }))`);
-    await delay(100);
+    await waitFor(`document.querySelector('.hand-slot-done').getAttribute('aria-expanded') === 'false'`);
     expect(await page.evaluate(`document.querySelector('.hand-slot-done').getAttribute('aria-expanded')`)).toBe('false');
     expect(await page.evaluate(`document.querySelector('.hand-member-picker select').value`)).toBe('maya');
   });
@@ -967,11 +966,13 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
   it('removes queue cards and cards owned by someone else, restoring focus after the save', async () => {
     page = await openHand({ queue: true });
     await page.evaluate(`document.querySelector('[data-hand-card="card:hand-8"] .hand-queue-remove').click()`);
-    await delay(300);
+    await waitFor(`!document.querySelector('[data-hand-card="card:hand-8"]')`);
+    await waitForLayout(page.evaluate, '.hand-slots');
     expect((await page.evaluate('window.handDragTest.result()')).bulkWrites).toBe(1);
     expect(await page.evaluate(`Boolean(document.querySelector('[data-hand-card="card:hand-8"]'))`)).toBe(false);
     await page.evaluate(`document.querySelector('[data-hand-card="card:hand-1"] .hand-slot-remove').click()`);
-    await delay(300);
+    await waitFor(`!document.querySelector('[data-hand-card="card:hand-1"]')`);
+    await waitForLayout(page.evaluate, '.hand-slots');
     expect((await page.evaluate('window.handDragTest.result()')).bulkWrites).toBe(2);
     expect(await page.evaluate(`Boolean(document.querySelector('[data-hand-card="card:hand-1"]'))`)).toBe(false);
     expect(await page.evaluate(`document.activeElement.closest('[data-hand-card]')?.dataset.handCard`)).toBe('card:hand-2');
@@ -980,7 +981,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
   it.each([500, 409])('keeps a failed removal visible with an explicitly named data refresh action (status %i)', async status => {
     page = await openHand({ queue: true, width: 375 });
     await page.evaluate(`window.handDragTest.failWrites(${status}); document.querySelector('[data-hand-card="card:hand-8"] .hand-queue-remove').scrollIntoView(); document.querySelector('[data-hand-card="card:hand-8"] .hand-queue-remove').click()`);
-    await delay(300);
+    await waitFor(`document.querySelector('.hand-error')`);
     expect(await page.evaluate(`Boolean(document.querySelector('[data-hand-card="card:hand-8"]'))`)).toBe(true);
     expect(await page.evaluate(`document.querySelector('.hand-error button')?.textContent`)).toBe('Refresh data');
     expect(await page.evaluate(`(() => { const rect = document.querySelector('.hand-error').getBoundingClientRect(); return rect.bottom > 0 && rect.top < innerHeight })()`)).toBe(true);
@@ -1006,7 +1007,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     expect(await page.evaluate(`document.querySelector('#hand-tab-due .hand-tab-count').textContent`)).toBe('6');
     expect(await page.evaluate(`document.querySelectorAll('.hand-section .hand-section-row').length`)).toBe(6);
     await page.evaluate(`document.querySelector('.hand-show-all').click()`);
-    await delay(100);
+    await waitFor(`document.querySelector('#hand-tab-due .hand-tab-count').textContent === '7'`);
     expect(await page.evaluate(`document.querySelector('#hand-tab-due .hand-tab-count').textContent`)).toBe('7');
     expect(await page.evaluate(`document.querySelectorAll('.hand-section .hand-section-row').length`)).toBe(7);
     expect(await page.evaluate(`document.querySelector('#hand-tab-due').getAttribute('aria-label')`)).toBe('Team due cards, 7 cards');
@@ -1019,14 +1020,14 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
   it('shows a Done pile in All Hands even when the member has no open cards', async () => {
     page = await openHand();
     await page.evaluate(`document.querySelector('.hand-all-toggle input').click()`);
-    await delay(100);
+    await waitFor(`document.querySelector('[aria-label="Hand: Maya"] .hand-slot-done-count')`);
     expect(await page.evaluate(`document.querySelector('[aria-label="Hand: Maya"] .hand-slot-done-count')?.textContent`)).toBe('1');
   });
 
   it('scrolls the mobile page from a card face without starting a touch reorder', async () => {
     page = await openHand({ width: 375 });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-    await delay(350);
+    await waitForLayout(page.evaluate, '.hand-slots');
     const point = await pointOf('.hand-slots [data-card-id="card:hand-1"] .deck-card-open');
     const before = await page.evaluate('document.scrollingElement.scrollTop');
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] });
@@ -1051,7 +1052,7 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points.start });
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...points.start, button: 'left', buttons: 1, clickCount: 1 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: points.start.x + 12, y: points.start.y, buttons: 1 });
-    await delay(150);
+    await waitFor(`document.querySelector('.hand-slot.is-drag-source')`);
     expect(await page.evaluate(`Boolean(document.querySelector('.hand-slot.is-drag-source'))`)).toBe(true);
     await page.evaluate('window.handDragTest.reset()');
     for (let step = 1; step <= 30; step++) {
@@ -1065,7 +1066,8 @@ describe.skipIf(!browserPath)('Hand pointer drag work (browser)', () => {
     // A deterministic work budget avoids frame-time limits dependent on other builds on the host.
     expect(during.dateFormats, JSON.stringify(during)).toBeLessThanOrEqual(16);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...points.end, button: 'left', buttons: 0, clickCount: 1 });
-    await delay(250);
+    await waitFor(`!document.querySelector('.card-drag-face, .is-drag-source')`);
+    await waitForLayout(page.evaluate, '.hand-slots');
     expect((await page.evaluate('window.handDragTest.result()')).reorder).toEqual([1, 2, 3, 4, 5, 0, 6].map(index => `card:hand-${index}`));
   }, 30000);
 });

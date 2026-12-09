@@ -135,6 +135,9 @@ function input(selector: string, value: string) {
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
-Object.assign(window, { statesTest: { state, render, setLang, input, changeAttachments: () => publishWorkspaceFileChange({ source: 'sandbox' }),
+// 2026-12-08: a member change reaches its listeners outside a React event, so the render it asks for is scheduled; the
+// hook commits it before it returns, because a test presses its next key in the following protocol message.
+const setMember = (id: string) => flushSync(() => { window.dispatchEvent(new CustomEvent('deckmate:current-member', { detail: id })); });
+Object.assign(window, { statesTest: { state, render, setLang, input, setMember, changeAttachments: () => publishWorkspaceFileChange({ source: 'sandbox' }),
   sourceAccess: { readOnlyAccess, readOnlyDescription } } });
 render('components');

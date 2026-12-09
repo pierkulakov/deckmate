@@ -1,4 +1,5 @@
-import { startTransition, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { startTransition, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { failureMessage } from '../failure-message.ts';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -317,7 +318,8 @@ interface CardPreviewProps {
   onShowTagCards?: (tag: string) => void;
   /** Open is available only when the card is shown outside its own deck. */
   onOpenDeck?: () => void;
-  familyVisible?: boolean;
+  /** The open card's Sub Cards, built by the deck that owns their state; present while Sub Cards is shown. */
+  familyPanel?: ReactNode;
   reviewRequest?: CardReviewRequest;
   onReviewRequestHandled?: (sequence: number) => void;
 }
@@ -449,7 +451,7 @@ function PreviewAttachments({ source, open, onUnavailable, ...props }: Omit<Comp
   return open ? <AttachmentsPanel {...props} resource={resource} /> : null;
 }
 
-export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwitch, lookups, handPositions: sharedPositions, snapshot, writable, pending, onClose, onCancelEdit, onSelect, onOpenSubCard, onReturnToHero, onEdit, onDirtyChange, onShowFamily, onToggleFamily, onManageJourney, onShowTagCards, onOpenDeck, familyVisible, reviewRequest, onReviewRequestHandled }: CardPreviewProps) {
+export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwitch, lookups, handPositions: sharedPositions, snapshot, writable, pending, onClose, onCancelEdit, onSelect, onOpenSubCard, onReturnToHero, onEdit, onDirtyChange, onShowFamily, onToggleFamily, onManageJourney, onShowTagCards, onOpenDeck, familyPanel, reviewRequest, onReviewRequestHandled }: CardPreviewProps) {
   // 2026-11-11: choose the shell on entry; resizing must not remount an editor with an unsaved draft.
   const [mobile] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [readerReady, setReaderReady] = useState(!initialHeight || mobile);
@@ -475,16 +477,21 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
   const [panelTarget, setPanelTarget] = useState(initialPanel);
   const activePanel = panelTarget.panel;
   const panelOpen = activePanel !== 'content';
+  const familyOpen = Boolean(familyPanel);
+  // 2026-12-09: a card panel and Sub Cards open in the same column; a card panel lies over Sub Cards when both are set.
+  let section: 'panel' | 'family' | null = null;
+  if (panelOpen) section = 'panel';
+  else if (familyOpen) section = 'family';
   const layout = useRef<HTMLDivElement>(null);
-  // 2026-11-28: the cards beside an open panel are veiled by a rule on the workbench layout. As a :has() on that layout
+  // 2026-11-28: the cards beside an open section are veiled by a rule on the workbench layout. As a :has() on that layout
   // the rule was re-evaluated at every insertion under it and restyled each control in the deck, so the sheet states
-  // the fact on the layout itself.
+  // the fact on the layout itself. The value names the kind: in a narrow window the cards step aside for Sub Cards only.
   useLayoutEffect(() => {
     const workbench = layout.current?.closest('.catalog-content-layout');
-    if (!workbench || !panelOpen) return;
-    workbench.setAttribute('data-card-panel-veil', '');
+    if (!workbench || !section) return;
+    workbench.setAttribute('data-card-panel-veil', section);
     return () => workbench.removeAttribute('data-card-panel-veil');
-  }, [panelOpen]);
+  }, [section]);
   const [stateNotice, setStateNotice] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreRevision, setMoreRevision] = useState('');
@@ -534,6 +541,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
   const parentGlare = useCardTilt<HTMLButtonElement>(0);
   const propertiesContainer = useRef<HTMLDivElement>(null);
   const relatedContainer = useRef<HTMLDivElement>(null);
+  const familySlot = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
   const panelId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -594,8 +602,6 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
   const disabled = !exists || !writable || pending || saving || quickSaving || journeySaving || contentEditing || openQuestionsActive;
   const questionsDisabled = !exists || pending || saving || quickSaving || journeySaving || contentEditing || propertiesActive || editorOpen;
   const navigationLocked = saving || quickSaving || pending || journeySaving || contentEditing || propertiesActive || openQuestionsActive;
-  const latestNavigationLocked = useRef(navigationLocked);
-  latestNavigationLocked.current = navigationLocked;
   const quickDisabled = !exists || !writable || navigationLocked;
   const panelSwitchDisabled = pending || saving || quickSaving || journeySaving || openQuestionsActive;
   const journeyDisabled = panelSwitchDisabled || !exists || contentEditing;
@@ -750,28 +756,40 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     window.addEventListener('keydown', closeOnEscape);
     return () => { window.removeEventListener('keydown', duringExit, true); window.removeEventListener('keydown', closeOnEscape); };
   }, [activePanel, navigationLocked]);
-  // 2026-11-10: on the desktop an open panel lies over the deck's cards beside the open card, gently dimming them instead
-  // of pushing them aside. Those cards are dimmed (card-preview.css) and inert while it is open, and
-  // a click on them closes it; the open card itself stays live. Pop-ups of the panel are portals outside the deck, so
+  // 2026-11-10: on the desktop an open section lies over the deck's cards beside the open card, gently dimming them
+  // instead of pushing them aside. Those cards are dimmed (card-preview.css) and inert while it is open, and
+  // a click on them closes it; the open card itself stays live. Pop-ups of the section are portals outside the deck, so
   // only a press inside the deck's content row, outside the card column and the divider, counts.
+  // 2026-12-09: the press reads the current section and locks when it happens; a draft can start after the listener
+  // was installed, and a card panel can replace Sub Cards without reinstalling it.
+  const closeOnVeilPress = useEffectEvent((event: PointerEvent) => {
+    event.preventDefault();
+    if (navigationLocked) return;
+    if (section === 'panel') closePanel();
+    else closeFamilyColumn(() => onToggleFamily?.());
+  });
+  const sectionOpen = section !== null;
   useEffect(() => {
     const host = layout.current?.closest<HTMLElement>('.catalog-content-layout');
-    if (!panelOpen || !host || window.matchMedia('(max-width: 760px)').matches) return;
+    if (!sectionOpen || !host || window.matchMedia('(max-width: 760px)').matches) return;
     const results = host.querySelector<HTMLElement>(':scope > .catalog-results');
     results?.setAttribute('inert', '');
-    function closeOnDimmedPress(event: PointerEvent) {
+    function pressOutside(event: PointerEvent) {
       const target = event.target instanceof Element ? event.target : null;
       if (!target || !host?.contains(target) || layout.current?.contains(target) || target.closest('.catalog-resize-handle')) return;
-      event.preventDefault();
-      // 2026-11-12: a draft can start after this panel's pointer listener was installed.
-      if (!latestNavigationLocked.current) closePanel();
+      closeOnVeilPress(event);
     }
-    document.addEventListener('pointerdown', closeOnDimmedPress, true);
-    return () => {
-      results?.removeAttribute('inert');
-      document.removeEventListener('pointerdown', closeOnDimmedPress, true);
-    };
-  }, [panelOpen]);
+    document.addEventListener('pointerdown', pressOutside, true);
+    return () => document.removeEventListener('pointerdown', pressOutside, true);
+  }, [sectionOpen]);
+  // 2026-12-09: the cards enter inert after paint, so the frame that shows the column does not restyle them, but they
+  // leave it in the commit that closes the section or the card: the deck's layout effects in that commit return focus
+  // to a tile, which an inert ancestor refuses.
+  useLayoutEffect(() => {
+    if (!sectionOpen) return;
+    const workbench = layout.current?.closest('.catalog-content-layout');
+    return () => workbench?.querySelector(':scope > .catalog-results')?.removeAttribute('inert');
+  }, [sectionOpen]);
   useEffect(() => { onDirtyChange(saving || quickSaving || journeySaving || contentEditing || propertiesActive || openQuestionsActive); }, [saving, quickSaving, journeySaving, contentEditing, propertiesActive, openQuestionsActive, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   // 2026-11-26: only the document and its dialogs are card-scoped. Keep the sheet, rail and their subscriptions.
@@ -1063,7 +1081,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     if (panel !== 'content') panelOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuickSettings(null);
     closeJourney();
-    if (panel !== 'content' && familyVisible) onToggleFamily?.();
+    if (panel !== 'content' && familyOpen) onToggleFamily?.();
     setPanelTarget({ panel, property });
   }
 
@@ -1082,6 +1100,14 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     else restore();
   }
 
+  // 2026-12-09: the deck can refuse to close Sub Cards while a Sub Card draft is open, so the close is committed first
+  // and focus goes to the rail button only once the column has gone.
+  function closeFamilyColumn(close: () => void) {
+    const active = document.activeElement;
+    const focusInside = active === document.body || Boolean(active && familySlot.current?.contains(active));
+    flushSync(close);
+    if (focusInside && !familySlot.current) moveFocus(rail.current?.querySelector<HTMLElement>('[data-card-family]'), { preventScroll: true });
+  }
   function toggleFamily() {
     if (navigationLocked) return;
     cancelPanelReturn();
@@ -1185,7 +1211,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     const open = activePanel === panel;
     // 2026-11-26: keep stable rail targets without mounting closed panels. Only the attachments list status stays live.
     return <div id={panelId + '-' + panel} ref={open ? relatedContainer : undefined} hidden={!open} tabIndex={-1} aria-label={label}
-      className={'card-properties-slot' + (open && panel !== 'attachments' ? ' card-related-slot' : '')}>{(open || panel === 'attachments') && render()}</div>;
+      className={'card-section-column card-properties-slot' + (open && panel !== 'attachments' ? ' card-related-slot' : '')}>{(open || panel === 'attachments') && render()}</div>;
   }
   const titleToggle = longTitle && <Button type="button" variant="ghost" size="sm" className="card-preview-title-toggle" aria-expanded={titleExpanded} onClick={toggleTitle}>{titleExpanded ? t.collapseTitle : t.fullTitle}</Button>;
   // 2026-12-07: a Hero that follows its Task Sub Cards keeps the mark focusable and names why it cannot be pressed.
@@ -1297,7 +1323,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
       <Crown size={18} /><span>{parent.title}</span><progress value={parentAccepted} max={Math.max(siblingTasks.length, 1)} aria-label={t.parentProgress(parentAccepted, siblingTasks.length)} />
       {onReturnToHero && <Keys combo={{ key: 'Escape' }} />}
     </button>}
-    <div ref={finishGlare.element} className={'card-preview-sheet' + (justDone ? ' is-just-done' : '')} inert={mobile && Boolean(panelOpen || familyVisible)} data-state={card.kind === 'task' ? card.state ?? undefined : undefined} data-family-done={familyDone || undefined}
+    <div ref={finishGlare.element} className={'card-preview-sheet' + (justDone ? ' is-just-done' : '')} inert={mobile && Boolean(section)} data-state={card.kind === 'task' ? card.state ?? undefined : undefined} data-family-done={familyDone || undefined}
       onPointerEnter={familyDone ? finishGlare.tilt : undefined} onPointerMove={familyDone ? finishGlare.tilt : undefined} onPointerLeave={familyDone ? finishGlare.reset : undefined}>
       {/* 2026-12-07: every row above the band; a low window scrolls them together while the band stays below as the
           sheet's own last row (card-preview.css). */}
@@ -1305,7 +1331,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
       {card.kind !== 'task' && <div className="card-preview-subcards-bar">
         {card.kind === 'doc' && <span className="card-preview-kind"><NotebookText size={18} aria-hidden="true" /><span>{t.docCard}</span></span>}
         {card.kind === 'hero' && <div className="card-preview-family-actions">
-          {supportsChildren && onShowFamily && <Button type="button" variant="outline" size="sm" className="card-preview-subcards-toggle" disabled={navigationLocked} aria-pressed={Boolean(familyVisible)} onClick={toggleFamily}><Crown size={20} aria-hidden="true" /><span>{t.subCardsCount(children.length)}</span></Button>}
+          {supportsChildren && onShowFamily && <Button type="button" variant="outline" size="sm" className="card-preview-subcards-toggle" disabled={navigationLocked} aria-pressed={familyOpen} onClick={toggleFamily}><Crown size={20} aria-hidden="true" /><span>{t.subCardsCount(children.length)}</span></Button>}
           {heroMarkActions}
         </div>}
         <div className="card-preview-subcards-actions">{handAction}{focusAction}{moreAction}</div>
@@ -1397,7 +1423,7 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     </div>
     <nav ref={rail} className={'card-preview-action-rail' + (editorOpen ? '' : ' card-reader-rail')} aria-label={t.panels}>
       <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled} aria-label={t.propertiesPanel} title={t.propertiesPanel} aria-pressed={activePanel === 'properties'} aria-controls={panelId + '-properties'} className={propertiesActive ? 'has-draft' : ''} onClick={() => showPanel(activePanel === 'properties' ? 'content' : 'properties')}><SlidersHorizontal size={17} /><span className="card-rail-label">{t.propertiesPanel}</span></Button>
-      {onShowFamily && <Button type="button" variant="ghost" size="icon" disabled={navigationLocked} data-card-family aria-label={t.family} title={t.family} aria-pressed={familyVisible} onClick={toggleFamily}><Crown size={18} /><span className="card-rail-label">{t.family}</span></Button>}
+      {onShowFamily && <Button type="button" variant="ghost" size="icon" disabled={navigationLocked} data-card-family aria-label={t.family} title={t.family} aria-pressed={familyOpen} onClick={toggleFamily}><Crown size={18} /><span className="card-rail-label">{t.family}</span></Button>}
       <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.attachmentsPanel} title={attachmentsUnavailable ? t.attachmentsUnavailable : t.attachmentsPanel} aria-pressed={activePanel === 'attachments'} aria-controls={panelId + '-attachments'} aria-describedby={attachmentsUnavailable ? panelId + '-attachments-status' : undefined} onClick={() => showPanel(activePanel === 'attachments' ? 'content' : 'attachments')}><Paperclip size={18} /><span className="card-rail-label">{t.attachmentsPanel}</span>{attachmentsUnavailable && <span className="card-panel-error" aria-hidden="true">!</span>}</Button>
       <span id={panelId + '-attachments-status'} className="visually-hidden" role="status">{attachmentsUnavailable ? t.attachmentsUnavailable : ''}</span>
       <Button type="button" variant="ghost" size="icon" disabled={panelSwitchDisabled || !exists} aria-label={t.dependenciesPanel} title={t.dependenciesPanel} aria-pressed={activePanel === 'dependencies'} aria-controls={panelId + '-dependencies'} onClick={() => showPanel(activePanel === 'dependencies' ? 'content' : 'dependencies')}><Link2 size={18} /><span className="card-rail-label">{t.dependenciesPanel}</span></Button>
@@ -1464,7 +1490,12 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
     {quickSettings?.cardId === card.id && <CardQuickSettings key={card.id} card={currentCard ?? card} catalog={catalog} source={snapshot.source} projectName={snapshot.projectName}
       anchor={quickSettings.anchor} tab={quickSettings.tab} onTabChange={tab => setQuickSettings(previous => previous && { ...previous, tab })}
       disabled={quickDisabled} onEdit={onEdit} onSavingChange={setQuickSaving} onClose={() => setQuickSettings(null)} />}
-    <div ref={propertiesContainer} id={panelId + '-properties'} className="card-properties-slot" hidden={activePanel !== 'properties'} tabIndex={-1} aria-label={t.propertiesPanel}>
+    {/* 2026-12-09: Sub Cards hangs from the card column like every card panel; it comes first, so a card panel opened over it lies on top. */}
+    {familyOpen && <div ref={familySlot} className="card-section-column card-family-slot">
+      {mobile && panelHead(t.family, () => closeFamilyColumn(toggleFamily))}
+      {familyPanel}
+    </div>}
+    <div ref={propertiesContainer} id={panelId + '-properties'} className="card-section-column card-properties-slot" hidden={activePanel !== 'properties'} tabIndex={-1} aria-label={t.propertiesPanel}>
       {(activePanel === 'properties' || propertiesActive) && <>{panelHead(t.propertiesPanel, closePanel)}
       <CardPropertiesPanel id={panelId + '-property-fields'} card={currentCard ?? card} catalog={catalog} handHolders={handHolders} disabled={disabled} visible={activePanel === 'properties'} onEdit={onEdit} onActiveChange={setPropertiesActive} onQuickSettings={openQuickSettings} /></>}
     </div>
@@ -1476,10 +1507,6 @@ export function CardPreview({ card, catalog, entrance, initialHeight, beforeSwit
       {backlinks.length > 0 && <section className="card-preview-backlinks" aria-label={t.backlinks}><h3>{t.backlinks}</h3><ul>{backlinks.map(candidate => <li key={candidate.id}><button type="button" disabled={navigationLocked} onClick={() => selectCard(candidate)}>{candidate.title}</button></li>)}</ul></section>}
     </>)}
     {panelSlot('history', t.historyPanel, () => <CardHistorySection key={`${card.id}:${lang}`} card={currentCard ?? card} catalog={catalog} source={snapshot.source} refreshKey={catalog.indexedAt} disabled={navigationLocked} onOpenById={id => { const next = cardsById.get(id); if (next) selectCard(next); }} onClose={closePanel} />)}
-    {mobile && <div className="card-preview-mobile-family-slot" hidden={!familyVisible}>
-      {panelHead(t.family, toggleFamily)}
-      <div className="card-preview-mobile-family-content" />
-    </div>}
   </div>;
-  return mobile ? <CardFocusMode title={card.title} cardLayout onBack={() => { if (navigationLocked) return; if (panelOpen) closePanel(); else if (familyVisible) toggleFamily(); else closePreview(); }}>{content}</CardFocusMode> : content;
+  return mobile ? <CardFocusMode title={card.title} cardLayout onBack={() => { if (navigationLocked) return; if (panelOpen) closePanel(); else if (familyOpen) toggleFamily(); else closePreview(); }}>{content}</CardFocusMode> : content;
 }

@@ -711,8 +711,6 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
   onReorder?: (cardIds: string[]) => Promise<boolean>;
   onRefresh?: () => Promise<void>;
 }) {
-  const [mobileTarget, setMobileTarget] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { setMobileTarget(document.querySelector('.card-preview-mobile-family-content')); }, [openedId]);
   const [search, setSearch] = useState('');
   const t = useText(text);
   const lang = useLang();
@@ -936,7 +934,7 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
       </DropdownMenu.RadioItem>)}
     </DropdownMenu.RadioGroup></>;
 
-  const content = <aside ref={panel} className="card-family-panel" aria-label={t.panel}>
+  return <aside ref={panel} className="card-family-panel" aria-label={t.panel}>
     <div className="card-family-parent-heading"><h2>{familyParent.kind === 'doc' ? t.parentDoc : t.heroCardHeading}</h2>
       {writable && onChooseParent && (!hero || hero.id !== card.id) && <div className="card-family-parent-actions">
         {parentPicker ? <Button type="button" variant="outline" size="sm" disabled={pending || !onCancelParentPicker} title={t.closeParent} onClick={onCancelParentPicker}>{t.cancel}</Button>
@@ -1051,7 +1049,6 @@ export function CardFamilyPanel({ hero, card, children, openedId, catalog, disab
     {ownerCard && onEdit && <CardQuickSettings key={ownerCard.id} card={catalog.cards.find(candidate => candidate.id === ownerCard.id) ?? ownerCard} catalog={catalog} source={source}
       tab={settingsTab} onTabChange={setSettingsTab} anchor={ownerTrigger.current} disabled={pending || !writable} onEdit={onEdit} onClose={closeOwner} />}
   </aside>;
-  return mobileTarget ? createPortal(content, mobileTarget) : content;
 }
 
 interface FamilyCardRowProps {

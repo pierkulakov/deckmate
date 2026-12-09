@@ -6,7 +6,7 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 ### Interface
 
-- **A clean edge on the card's section column.** Properties, Sub Cards, Attachments, Dependencies, Questions and History open in a column that stands on the divider beside the card. The divider's line is now the column's left edge, without a second line beside it, and the corners that meet the header and the divider are square; the corner that curved into a hook next to the straight line is gone.
+- **A clean edge on the card's section column.** Properties, Sub Cards, Attachments, Dependencies, Questions and History open in a column that stands on the divider beside the card. The divider's line is now the column's left edge, without a second line beside it, and the corners that meet the header and the divider are square; the corner that curved into a hook next to the straight line is gone. Sub Cards now hangs from the card like the other sections: its column reaches the header exactly as History does, where the header used to cover its top edge and the divider stuck out above it. A press on the dimmed cards closes it and returns focus to its button on the rail, as it does for the other sections; its column no longer shows a scroll bar of its own; and while New Card is open, S and Shift+C wait for the card to return.
 
 ## [1.0.0] - 2026-12-07
 

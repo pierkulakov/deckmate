@@ -426,15 +426,24 @@
 /* A narrow left panel drops the hint first, so Save always stays whole. */
 @container (max-width: 400px) { .card-edit-save-hint { display: none; } }
 
-/* 2026-11-10: the open card's sections — Properties, Sub Cards, Attachments, Dependencies, History — open in one place
-   in a full-height column right against the card's icon rail, lying over the deck's cards instead of
+/* 2026-11-10: the open card's sections — Properties, Sub Cards, Attachments, Dependencies, Questions, History — open in
+   one place in a full-height column right against the card's icon rail, lying over the deck's cards instead of
    pushing the deck aside or taking the card's place. The card stays live; the cards under the column take the page's
-   ground as a veil and are inert, and a press on them closes it (CardPreview, Deck). The column is the family panel's
-   379px wide, on the card's canvas, with a hairline edge and a soft shadow cast over the dimmed cards; it scrolls on its
-   own and appears at once, without motion (2026-11-10). */
+   ground as a veil and are inert, and a press on them closes it (CardPreview). The column is 379px wide, on the card's
+   canvas, with a hairline edge and a soft shadow cast over the dimmed cards; it scrolls on its own and appears at once,
+   without motion (2026-11-10).
+   2026-12-09: every section, Sub Cards included, is a .card-section-column that CardPreview places in the card's layout;
+   the deck only builds the Sub Cards panel. Hung from the deck's results instead, Sub Cards stayed inside the isolation
+   of the cards' layout motion, under the sticky header, whose underlay painted over its top 8px. */
 .card-preview-layout { position: relative; min-width: 0; }
-:is(.card-preview-layout > .card-properties-slot, .catalog-family-layer > .card-family-panel) {
-  position: absolute; z-index: 6; top: calc(-1 * var(--card-panel-lift, 8px)); width: 379px; min-width: 0; max-width: calc(100vw - var(--left-panel-width, 503px) - 120px);
+/* Every section's column stands 12px off the rail, the same gap the sheet keeps on the rail's other side (2026-11-10: flush
+   against the rail its pressed button touched the edge), and rises over the gap above the card column to meet the
+   header (--card-panel-lift); its content steps down the same amount, so headings stay on the line of the card's close
+   button, and starts 16px in, the sheet's reading inset — one padding on the column for every section. The column hangs
+   from the card column (the rail ends at its edge), which is sticky, so it stays level with the card while the deck
+   scrolls. */
+.card-preview-layout > .card-section-column {
+  position: absolute; z-index: 6; top: calc(-1 * var(--card-panel-lift, 8px)); left: calc(100% + var(--space-3)); width: 379px; min-width: 0; max-width: calc(100vw - var(--left-panel-width, 503px) - 120px);
   /* 2026-11-10: the open card's measured visible height (--preview-height, shared by CardContentEditor) — the pinned-offset
      formula ran the column past the window while the deck shelf above was still in view. */
   height: calc(var(--preview-height, calc(var(--catalog-scroll-height, 100dvh) - var(--catalog-content-offset, 0px) - 12px)) + var(--card-panel-lift, 8px)); padding: calc(12px + var(--card-panel-lift, 8px)) 16px 32px;
@@ -445,27 +454,19 @@
      carries the hairline round the panel radius. */
   border: solid var(--line); border-width: 0 1px 1px 0; border-radius: 0 0 var(--glass-radius) 0; background: var(--canvas); color: var(--ink); box-shadow: var(--card-panel-shadow);
 }
-/* Every section's column stands 12px off the rail, the same gap the sheet keeps on the rail's other side (2026-11-10: flush
-   against the rail its pressed button touched the edge), and rises over the gap above the card column to meet the header (--card-panel-lift); its content steps down the same
-   amount, so headings stay on the line of the card's close
-   button, and starts 16px in, the sheet's reading inset — one padding on the column for every section. The card panels hang from the card column (the rail ends
-   at its edge); Sub Cards from the top of the deck's column, back across the 8px gaps and the 8px divider between
-   them (24px), held by a zero-height sticky holder that keeps it level with the card while the deck scrolls. */
-.card-preview-layout > .card-properties-slot { left: calc(100% + var(--space-3)); }
-.catalog-family-layer { position: sticky; top: var(--catalog-content-offset, 0px); z-index: 40; height: 0; }
-.catalog-family-layer > .card-family-panel { left: calc(-24px + var(--space-3)); flex: none; min-height: 0; }
-/* Sub Cards' own sections fade in on other screens; in the column they appear with it, at once. */
-.catalog-family-layer :is(.card-family-parent-slot, .card-family-subcards-slot > *) { animation: none; }
-.card-properties-slot[hidden] { display: none; }
-.card-properties-slot:focus:not(:focus-visible) { outline: none; }
+/* Sub Cards' own sections fade in on other screens and in the phone's full-screen card; in the deck's column they
+   appear with it, at once. */
+.catalog-preview-slot .card-family-slot :is(.card-family-parent-slot, .card-family-subcards-slot > *) { animation: none; }
+.card-section-column[hidden] { display: none; }
+.card-section-column:focus:not(:focus-visible) { outline: none; }
 /* 2026-11-10: the column carries the one inset of every section; the panels inside
    drop their own insets and frames and lie on its surface at its width. */
-.card-properties-slot > :is(.card-properties-panel, .attachments-panel) { width: 100%; padding: 0; background: transparent; }
-/* The veil over the deck's cards, under the layer; the card column rises above it while a card panel is open. */
-.catalog-content-layout[data-card-panel-veil] > .catalog-results,
-.catalog-results:has(> .catalog-family-layer) { position: relative; }
-.catalog-content-layout[data-card-panel-veil] > .catalog-results::after,
-.catalog-results:has(> .catalog-family-layer)::after { content: ''; position: absolute; inset: 0; z-index: 30; background: var(--card-panel-veil); pointer-events: none; }
+.card-section-column > :is(.card-properties-panel, .attachments-panel, .card-family-panel) { width: 100%; padding: 0; background: transparent; }
+.card-section-column > .card-family-panel { min-height: 0; }
+/* The veil over the deck's cards, under the column; the card column rises above it, and above the sticky header, while
+   a section is open. */
+.catalog-content-layout[data-card-panel-veil] > .catalog-results { position: relative; }
+.catalog-content-layout[data-card-panel-veil] > .catalog-results::after { content: ''; position: absolute; inset: 0; z-index: 30; background: var(--card-panel-veil); pointer-events: none; }
 .catalog-content-layout[data-card-panel-veil] > .catalog-preview-slot { z-index: 40; }
 :root { --card-panel-veil: color-mix(in srgb, var(--ground) 58%, transparent); --card-panel-shadow: 14px 0 28px -16px rgb(48 36 56 / .3); }
 :root.dark { --card-panel-veil: color-mix(in srgb, var(--ground) 62%, transparent); --card-panel-shadow: 14px 0 28px -14px rgb(0 0 0 / .55); }
@@ -617,8 +618,8 @@
 .card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) { display: flex; align-items: center; gap: var(--space-2); min-height: var(--space-10); margin: -6px 0 var(--space-2); }
 .card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) > :is(h2, h3) { flex: 1; min-width: 0; margin: 0; }
 .card-properties-slot :is(.card-panel-head, .card-history-heading, .card-dependencies-heading, .attachments-heading) > .ui-button { flex: none; width: var(--space-10); height: var(--space-10); margin-inline-end: calc(-1 * var(--space-2)); color: var(--muted); }
-.card-preview-mobile-family-slot > .card-panel-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-target-touch); }
-.card-preview-mobile-family-slot > .card-panel-head > h2 { flex: 1; min-width: 0; }
+.card-family-slot > .card-panel-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-target-touch); }
+.card-family-slot > .card-panel-head > h2 { flex: 1; min-width: 0; }
 .card-review-return-dialog .journey-return { display: flex; flex-direction: column; align-items: stretch; margin: 0; padding: 0; border: 0; }
 .card-review-return-dialog .journey-return input:not([type="checkbox"]) { min-height: var(--space-10); }
 .card-review-return-dialog .journey-return-actions .ui-button { min-width: var(--space-10); min-height: var(--space-10); height: auto; white-space: normal; }
@@ -657,16 +658,15 @@
   .card-more-menu [role="menuitem"], .journey-track-menu-step { min-height: var(--control-target-touch); }
 }
 @media (max-width: 760px) {
-  /* 2026-11-10: on a phone there is no deck beside the card: a panel follows the card in the column, at full width and
-     its own height, and opening it scrolls its top just below the sticky deck toolbar (CardPreview); Sub Cards takes the
-     column and the cards step aside, as before. */
-  :is(.card-preview-layout > .card-properties-slot, .catalog-family-layer > .card-family-panel) {
+  /* 2026-11-10: on a phone there is no deck beside the card: a section follows the card in the column, at full width and
+     its own height. Opening a card panel scrolls its top just below the sticky deck toolbar (CardPreview); Sub Cards
+     follows the card without that scroll, and the deck's cards step aside for it. */
+  .card-preview-layout > .card-section-column {
     position: static; width: auto; max-width: none; height: auto; overflow: visible; margin-top: var(--space-3); padding: 12px 12px 32px;
     border: 1px solid var(--line); border-radius: var(--glass-radius); box-shadow: none;
     scroll-margin-top: calc(var(--deck-sticky-offset, 0px) + 8px);
   }
-  .catalog-family-layer { position: static; height: auto; }
-  .catalog-results-body[inert] { display: none; }
-  :is(.catalog-content-layout[data-card-panel-veil] > .catalog-results, .catalog-results:has(> .catalog-family-layer))::after { content: none; }
+  .catalog-content-layout[data-card-panel-veil="family"] > .catalog-results > .catalog-results-body { display: none; }
+  .catalog-content-layout[data-card-panel-veil] > .catalog-results::after { content: none; }
   .card-content-reading-actions { flex-wrap: wrap; }
 }

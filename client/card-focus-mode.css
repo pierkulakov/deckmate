@@ -60,10 +60,7 @@
 .card-focus-mode .card-preview .card-edit-save-hint, .card-focus-mode .card-preview .card-edit-link kbd { display: none; }
 .card-focus-mode .card-preview .card-edit-footer { flex-wrap: nowrap; gap: var(--space-1); }
 .card-focus-mode .card-preview .card-edit-link { padding-inline: var(--space-1); }
-.card-focus-mode .card-preview-layout > .card-properties-slot,
-.card-preview-mobile-family-slot { position: absolute; z-index: 8; inset: var(--card-mobile-panel-top, 88px) 0 0; width: 100%; max-width: none; height: auto; margin: 0; padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: var(--glass-radius); background: var(--canvas); box-shadow: none; }
-.card-preview-mobile-family-slot[hidden] { display: none; }
-.card-preview-mobile-family-content > .card-family-panel { width: 100%; max-width: none; padding: 0; border: 0; box-shadow: none; }
+.card-focus-mode .card-preview-layout > .card-section-column { position: absolute; z-index: 8; inset: var(--card-mobile-panel-top, 88px) 0 0; width: 100%; max-width: none; height: auto; margin: 0; padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: var(--glass-radius); background: var(--canvas); box-shadow: none; }
 
 @media (max-width: 760px) {
   /* New Card shares the same full-height sheet and editor; its own Properties swap stays inside it. */

@@ -1826,7 +1826,6 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const familyRoot = familyDraftParent ?? familyHero ?? selectedCard;
   const familyCards = familyRoot ? familyChildren(lookups, familyRoot.id) : emptyCards;
   const showFamily = Boolean((selectedCard || familyHero) && (familyVisible || composer?.parentId));
-  const familyShown = Boolean(showFamily && selectedCard && familyRoot);
   const hasPreview = Boolean(selectedCard || composer);
   let activeDeckPanel: 'info' | 'ordering' | 'tags' | 'activity' | null = null;
   if (selectedDeck && !panels.summaryCollapsed && !hasPreview) {
@@ -2218,7 +2217,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           return;
         }
         case 'toggle-subcards': {
-          if (navigationLocked || cardTransfer || transferBaseline.current || !selectedCard) return;
+          // 2026-12-09: Sub Cards hangs from the open card, which New Card replaces; like the card's other keys, the two
+          // Sub Cards keys wait for it.
+          if (navigationLocked || cardTransfer || transferBaseline.current || !selectedCard || composer) return;
           event.preventDefault();
           if (showFamily) resetFamilyContext(); else { setFamilyVisible(true); }
           return;
@@ -2231,7 +2232,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           return;
         }
         case 'new-sub-card': {
-          if (navigationLocked || cardTransfer || transferBaseline.current || !writable || !familyRoot) return;
+          if (navigationLocked || cardTransfer || transferBaseline.current || !writable || !familyRoot || composer) return;
           event.preventDefault();
           newCard(familyRoot.id);
           return;
@@ -2915,6 +2916,10 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
       source={snapshot.source} refreshKey={revision} onOpen={openById} disabled={navigationLocked}
       onCollapse={collapseSummary} onTrack={id => openCardView('all', id)} />;
   }
+  // 2026-12-09: Sub Cards is one of the open card's sections; the deck owns its state and the card hangs it in the
+  // section column beside the card, over the deck's cards.
+  const familyPanel = showFamily && catalog && selectedCard && familyRoot ? <CardFamilyPanel key={familyRoot.id} source={snapshot.source} createRequest={familyCreationRequest?.parentId === familyRoot.id ? familyCreationRequest.sequence : 0} card={selectedCard} hero={familyDraftParent ?? familyHero} children={familyCards} openedId={selectedCard.id} catalog={catalog} disabled={navigationLocked} writable={writable} onOpen={openCard} onOpenSubCard={card => openHeroSubCard(card, 'family')}
+    onCreate={newCard} onAttach={() => { closeInlinePanels(); setAttachmentHeroId(familyRoot.id); }} onChooseParent={chooseParent} onDetach={detachCard} onReorder={reorderSubCards} onRefresh={refresh} pending={pending} onCreateCard={edit} onCreated={familyCardCreated} onCreateDirtyChange={setFamilyDirty} onCreateSessionChange={setFamilyDraftParentId} onCreateRequestHandled={sequence => setFamilyCreationRequest(request => request?.sequence === sequence ? null : request)} onEdit={edit} onCancelParentPicker={() => setParentPicker(null)} parentPicker={parentPicker ? <CardParentPicker embedded card={parentPicker.card} catalog={catalog} pending={pending} onChoose={saveParent} onPromote={promoteParent} onClose={() => setParentPicker(null)} /> : undefined} /> : undefined;
   // Available Shortcuts shows only what works here: card lists, the open deck, the open card (CardPreview is not shown under New Card).
   const shortcutScreens: ShortcutScreen[] = ['app'];
   if (showCards) shortcutScreens.push('cards');
@@ -3073,19 +3078,13 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
           reviewRequest={reviewRequest?.cardId === selectedCard.id ? reviewRequest : undefined}
           onReviewRequestHandled={sequence => setReviewRequest(request => request?.sequence === sequence ? null : request)}
           onCancelEdit={!showFamily && lastOpenedButton.current?.isConnected ? restoreCardFocus : undefined}
-          onEdit={edit} onDirtyChange={setMembershipDirty} onShowTagCards={name => { openCardView('all'); setTagFilter(name); }} onOpenDeck={selectedCard.deckId && selectedCard.deckId !== deckScopeId ? () => showCardInDeck(selectedCard.id, selectedCard.deckId!) : undefined} onManageJourney={selectedCard.deckId ? opener => openJourney(selectedCard.deckId!, opener) : undefined} familyVisible={showFamily} onShowFamily={() => { if (navigationLocked) return; setFamilyVisible(true); }} onToggleFamily={() => { if (navigationLocked) return; if (showFamily) resetFamilyContext(); else setFamilyVisible(true); }} />}</LazySection></div>{hasPreview ? <PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /> : <>{showSummary && (narrowPanel ? <WorkbenchPanel className="deck-summary deck-narrow-panel">{activeDeckPanel === 'ordering'
+          onEdit={edit} onDirtyChange={setMembershipDirty} onShowTagCards={name => { openCardView('all'); setTagFilter(name); }} onOpenDeck={selectedCard.deckId && selectedCard.deckId !== deckScopeId ? () => showCardInDeck(selectedCard.id, selectedCard.deckId!) : undefined} onManageJourney={selectedCard.deckId ? opener => openJourney(selectedCard.deckId!, opener) : undefined} familyPanel={familyPanel} onShowFamily={() => { if (navigationLocked) return; setFamilyVisible(true); }} onToggleFamily={() => { if (navigationLocked) return; if (showFamily) resetFamilyContext(); else setFamilyVisible(true); }} />}</LazySection></div>{hasPreview ? <PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /> : <>{showSummary && (narrowPanel ? <WorkbenchPanel className="deck-summary deck-narrow-panel">{activeDeckPanel === 'ordering'
           ? <CardOrdering value={ordering} onChange={changeOrdering} disabled={navigationLocked} inDeck={Boolean(selectedDeck)} hideEmpty={hideEmptyZones} onHideEmpty={setHideEmptyZones} view={resolvedView} onViewChange={setCardView}
             defaultView={selectedDeck ? { canReset: orderingChoice !== null && orderDiffersFromDefault, canSave: writable && orderDiffersFromDefault, onReset: resetOrdering, onSave: () => void saveDefaultOrdering() } : undefined} />
           : <DeckTagsPanel cards={tagPickCards} projectTags={catalog.projectTags} pick={tagPick} active={tagPickActive} selectedCount={selection.selectedIds.size} disabled={navigationLocked} onPick={pickTags} />}</WorkbenchPanel>
           : selectedDeck && <>{widePanel}<PanelResize label={t.leftPanelWidth} value={panels.leftPanelWidth} minimum={420} maximum={800} direction={1} onChange={panels.setLeftPanelWidth} /></>)}</>}
-        <div className="catalog-results" ref={attachResults} role="region" aria-label={t.cards} tabIndex={-1} onPointerEnter={() => preload(previewResource)} onFocus={() => preload(previewResource)}
-          onPointerDown={event => { if (familyShown && !navigationLocked && event.target === event.currentTarget) resetFamilyContext(); }}>
-          {/* 2026-11-10: Sub Cards is one of the open card's panels: a layer beside the card over the deck's cards,
-            in the same place and frame as Properties or History; the cards stay under it, dimmed and inert, and a
-            press on them closes it. On a phone the panel takes the column and the cards step aside (card-family.css). */}
-          {showFamily && selectedCard && familyRoot && <div className="catalog-family-layer"><CardFamilyPanel key={familyRoot.id} source={snapshot.source} createRequest={familyCreationRequest?.parentId === familyRoot.id ? familyCreationRequest.sequence : 0} card={selectedCard} hero={familyDraftParent ?? familyHero} children={familyCards} openedId={selectedCard.id} catalog={catalog} disabled={navigationLocked} writable={writable} onOpen={openCard} onOpenSubCard={card => openHeroSubCard(card, 'family')}
-            onCreate={newCard} onAttach={() => { closeInlinePanels(); setAttachmentHeroId(familyRoot.id); }} onChooseParent={chooseParent} onDetach={detachCard} onReorder={reorderSubCards} onRefresh={refresh} pending={pending} onCreateCard={edit} onCreated={familyCardCreated} onCreateDirtyChange={setFamilyDirty} onCreateSessionChange={setFamilyDraftParentId} onCreateRequestHandled={sequence => setFamilyCreationRequest(request => request?.sequence === sequence ? null : request)} onEdit={edit} onCancelParentPicker={() => setParentPicker(null)} parentPicker={parentPicker ? <CardParentPicker embedded card={parentPicker.card} catalog={catalog} pending={pending} onChoose={saveParent} onPromote={promoteParent} onClose={() => setParentPicker(null)} /> : undefined} /></div>}
-          <div className="catalog-results-body" inert={familyShown || undefined}>
+        <div className="catalog-results" ref={attachResults} role="region" aria-label={t.cards} tabIndex={-1} onPointerEnter={() => preload(previewResource)} onFocus={() => preload(previewResource)}>
+          <div className="catalog-results-body">
           <CardFilterBar filters={activeFilters} shown={visibleCards.length} total={scopedCards.length} disabled={navigationLocked}
             onClear={clearCardFilters} onEmptyFocus={focusCardSearch} />
           {visibleCards.length === 0 && (!manualOrdering || emptyDeck || filteredEmpty) && (emptyDeck && selectedDeck

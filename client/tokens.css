@@ -146,5 +146,5 @@
   ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   /* Scrollports that hide their bar on purpose (tab strip, neighbour shelf, panels with their own fade) keep it hidden;
      a new hidden scrollport joins this list, or the reset above brings its bar back. */
-  :is(.global-tabs, .deck-neighbor-rail, .deck-choice-list, .card-properties-slot, .deck-summary.deck-narrow-panel) { scrollbar-width: none !important; }
+  :is(.global-tabs, .deck-neighbor-rail, .deck-choice-list, .card-section-column, .deck-summary.deck-narrow-panel) { scrollbar-width: none !important; }
 }

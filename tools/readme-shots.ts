@@ -209,7 +209,7 @@ async function captureDemo(): Promise<void> {
   const deckFrame = { width: 960, height: 684, dpr: 5 / 3, after: [scrollToTop] };
   await capture('deck', deckUrl, '.deck-card-space', [ready('.deck-overview'), 'click:Collapse summary'], deckFrame);
   // 2026-11-11: the resizable reading column fills the space beside the complete five-step family.
-  await capture('card', url({ view: 'deck', deck: buildTask.deckId, card: buildTask.id }), '.card-family-panel, .card-preview-sheet',
+  await capture('card', url({ view: 'deck', deck: buildTask.deckId, card: buildTask.id }), '.card-family-slot, .card-preview-sheet',
     [ready('.card-preview-tags'), 'click:Hero and Sub Cards',
       'eval:document.querySelector(".catalog-resize-handle").dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))'],
     { width: 1440, height: 1395, dpr: 10 / 9, after: [scrollToTop] });

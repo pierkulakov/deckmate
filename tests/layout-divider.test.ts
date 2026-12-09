@@ -37,13 +37,13 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
   }
 
   async function measure() {
-    await waitForLayout(page.evaluate, '.catalog-workbench, .catalog-resize-line, .card-preview, .card-family-panel, .card-properties-slot');
+    await waitForLayout(page.evaluate, '.catalog-workbench, .catalog-resize-line, .card-preview, .card-section-column');
     return page.evaluate(`(() => {
       const rect = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON() ?? null;
       const line = document.querySelector('.catalog-resize-line');
       const workspace = document.querySelector('.workspace-main');
       return { line: rect('.catalog-resize-line'), toolbar: rect('.deck-open-toolbar'), workspace: rect('.workspace-main'),
-        sheet: rect('.card-preview-sheet'), panel: rect('.catalog-family-layer > .card-family-panel, .card-properties-slot:not([hidden])'),
+        sheet: rect('.card-preview-sheet'), panel: rect('.card-section-column:not([hidden])'),
         color: line && getComputedStyle(line).backgroundColor, scroll: workspace.scrollTop,
         overflow: workspace.scrollWidth > workspace.clientWidth || document.documentElement.scrollWidth > innerWidth };
     })()`);
@@ -86,6 +86,33 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
     expect.soft(firstPixel, name + ': first painted divider pixel').toBeLessThanOrEqual(1);
   }
 
+  // 2026-12-09: DOM rectangles cannot see paint order. The header's underlay once covered the top of the Sub Cards column
+  // while the column's box still began at the header, and the underlay takes no pointer, so the point just inside the
+  // column's top is checked twice: the element hit there and the pixel painted there, which is the column's own ground.
+  async function columnTop() {
+    const probe = await page.evaluate(`(() => {
+      const column = document.querySelector('.card-section-column:not([hidden])'), box = column.getBoundingClientRect();
+      const x = Math.round(box.left + 20), y = Math.ceil(box.top + 2);
+      return { x, y, hit: column.contains(document.elementFromPoint(x, y)), color: getComputedStyle(column).backgroundColor };
+    })()`) as { x: number; y: number; hit: boolean; color: string };
+    const pixel = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: probe.x, y: probe.y, width: 1, height: 1, scale: 1 } });
+    const painted = await page.callFunction(`async (data, color) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1; canvas.height = 1;
+      const context = canvas.getContext('2d');
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const expected = context.getImageData(0, 0, 1, 1).data;
+      context.drawImage(image, 0, 0);
+      const actual = context.getImageData(0, 0, 1, 1).data;
+      return [0, 1, 2].every(channel => Math.abs(actual[channel] - expected[channel]) <= 1);
+    }`, pixel.data, probe.color);
+    return { hit: probe.hit, painted };
+  }
+
   for (const theme of ['dark', 'light']) for (const many of [false, true]) {
     it(`reaches the panel edges before and after scrolling a ${many ? 'long' : 'short'} deck in ${theme} at 1440px`, async () => {
       await open(1440, theme, many);
@@ -103,6 +130,7 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
             expect.soft(Math.abs(geometry.line.bottom - geometry.panel.bottom), name + ': panel bottom').toBeLessThanOrEqual(1);
             // 2026-12-09: the column draws no left edge of its own; the divider's line is that edge and touches it.
             expect.soft(Math.abs(geometry.line.right - geometry.panel.left), name + ': panel on the divider').toBeLessThanOrEqual(.5);
+            expect.soft(await columnTop(), name + ': column painted at its top').toEqual({ hit: true, painted: true });
           }
           const bottom = geometry.sheet?.bottom ?? geometry.workspace.bottom;
           expect.soft(Math.abs(Math.min(geometry.line.bottom, geometry.workspace.bottom) - bottom), name + ': bottom').toBeLessThanOrEqual(1);
@@ -114,7 +142,7 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
       await verify('summary');
       await selectHero();
       await verify('card');
-      const family = '.catalog-family-layer > .card-family-panel';
+      const family = '.card-section-column.card-family-slot';
       await toggle('[data-card-family]', family, true);
       await verify('hero');
       await toggle('[data-card-family]', family, false);
@@ -145,7 +173,7 @@ describe.skipIf(!browserPath)('visible workbench divider', () => {
       await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop = 400`);
       expect(await page.evaluate(`document.querySelector('.card-preview-scroll').scrollTop`)).toBeGreaterThan(0);
       await verify('card-scroll');
-      const family = '.card-preview-mobile-family-slot:not([hidden]) .card-family-panel';
+      const family = '.card-focus-mode .card-section-column.card-family-slot .card-family-panel';
       await toggle('[data-card-family]', family, true);
       await verify('hero');
       await toggle('[data-card-family]', family, false);

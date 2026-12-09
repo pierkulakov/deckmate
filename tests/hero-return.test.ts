@@ -572,12 +572,12 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await openHero();
     const state = () => evaluate(`(() => {
       const results = document.querySelector('.catalog-results');
-      const layer = document.querySelector('.card-properties-slot:not([hidden]), .catalog-family-layer > .card-family-panel');
+      const layer = document.querySelector('.card-section-column:not([hidden])');
       const rail = document.querySelector('.card-preview-action-rail').getBoundingClientRect();
       return { offset: layer ? Math.round(layer.getBoundingClientRect().left - rail.right) : null,
         top: layer ? Math.round(layer.getBoundingClientRect().top - document.querySelector('.card-preview-layout').getBoundingClientRect().top) : null,
         dimmed: getComputedStyle(results, '::after').content !== 'none',
-        inert: Boolean(results.inert || document.querySelector('.catalog-results-body')?.inert),
+        inert: results.inert,
         cardLive: !document.querySelector('.card-preview-sheet').inert };
     })()`);
     // The column appears without motion; this also waits out any running animation before measuring.
@@ -603,12 +603,14 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await state()).toEqual({ offset: null, top: null, dimmed: false, inert: false, cardLive: true });
     // Sub Cards opens in the same column.
     await click('.card-preview-action-rail [data-card-family]');
-    await until(`Boolean(document.querySelector('.catalog-family-layer > .card-family-panel'))`);
-    await settled('.catalog-family-layer > .card-family-panel');
+    await until(`Boolean(document.querySelector('.card-section-column.card-family-slot'))`);
+    await settled('.card-section-column.card-family-slot');
     expect(await state()).toEqual({ offset: railGap, top: -8, dimmed: true, inert: true, cardLive: true });
     await pressDeck();
     await until(`!document.querySelector('.card-family-panel')`);
     expect(await evaluate(selected('hero'))).toBe(true);
+    expect(await evaluate(`document.activeElement === document.querySelector('.card-preview-action-rail [data-card-family]')`)).toBe(true);
+    expect(await state()).toEqual({ offset: null, top: null, dimmed: false, inert: false, cardLive: true });
   });
 
   // 2026-11-10: the running Journey is pinned in the dock above the band, over the row with the reading footer.

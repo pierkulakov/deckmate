@@ -76,7 +76,7 @@ function paint() {
     {!options.familyOnly && <div style={{ width: 'min(496px, 100%)', margin: '40px auto' }}><CardPreview key={instance} card={selected} catalog={catalog}
     snapshot={snapshot}
     writable={options.writable ?? true} pending={options.pending ?? false} onClose={noop} onSelect={noop} onDirtyChange={noop}
-    onShowFamily={() => { familyVisible = true; paint(); }} onToggleFamily={() => { familyVisible = !familyVisible; paint(); }} familyVisible={familyVisible}
+    onShowFamily={() => { familyVisible = true; paint(); }} onToggleFamily={() => { familyVisible = !familyVisible; paint(); }} familyPanel={familyVisible ? <p>Sub Cards</p> : undefined}
     onEdit={async action => {
       actions.push(action);
       if (options.saveFailure === 'network') throw new TypeError('Offline');

@@ -1,5 +1,4 @@
 /* One compact card face; state stays on the strip and selection uses the deck tile's mint ring. */
-.catalog-results:has(> .card-family-panel) { align-self: stretch; }
 .card-family-panel { --family-tool-size: 30px; --family-row-tool-size: 24px; container: card-family / inline-size; flex: 0 1 379px; width: 379px; min-width: 0; min-height: 100%; padding: var(--space-3) var(--space-3) var(--space-6); background: var(--canvas); }
 .card-family-parent-heading h2, .card-family-heading h2 { margin: 0; color: var(--ink); font-size: var(--text-ui-size); font-weight: 600; line-height: var(--text-ui-leading); white-space: nowrap; }
 .card-family-parent-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--family-tool-size); margin-bottom: var(--space-2); }

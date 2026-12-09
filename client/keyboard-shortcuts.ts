@@ -196,6 +196,9 @@ const openCardSelector = '.card-preview:not(.card-composer)';
 const familyShortcutSelector = `${openCardSelector}, .card-focus-mode.has-card-layout:has(${openCardSelector})`;
 const miniCardSelector = '.deck-card-space[data-card-id], .deck-table-row[data-card-id]';
 const selectionToolbarSelector = '.card-selection-toolbar';
+// 2026-12-09: Sub Cards is a list of cards that hangs from the open card, outside the deck's results; the key that adds a
+// card answers from it as it does from the deck's own cards.
+const familyColumnSelector = '.card-family-slot';
 
 // Group order is General, screen-specific groups, then Search. Labels describe Deckmate behavior;
 // key combinations and contexts follow common board-tool shortcuts (2026-11-05).
@@ -223,7 +226,7 @@ const SHORTCUT_SPECS: readonly ShortcutGroupSpec[] = [
       { id: 'move-grid-focus', get label() { return textNow(text).moveGridFocus; }, codes: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], group: 'deck', screen: 'cards' },
       // O opens owner settings; Enter opens the card (2026-11-05).
       { id: 'open-focused-card-enter', get label() { return textNow(text).openFocusedCard; }, key: 'Enter', group: 'deck', screen: 'cards' },
-      { id: 'new-card', get label() { return textNow(text).addCard; }, code: 'KeyN', group: 'deck', screen: 'cards', edits: true, focusWithin: `${cardResultsSelector}, .deck-action-rail` },
+      { id: 'new-card', get label() { return textNow(text).addCard; }, code: 'KeyN', group: 'deck', screen: 'cards', edits: true, focusWithin: `${cardResultsSelector}, .deck-action-rail, ${familyColumnSelector}` },
       { id: 'toggle-select-focused', get label() { return textNow(text).selectFocusedCard; }, code: 'KeyX', group: 'deck', screen: 'cards', focusWithin: miniCardSelector },
       { id: 'open-order-panel', get label() { return textNow(text).toggleOrder; }, code: 'KeyO', shift: true, group: 'deck', screen: 'cards' },
       { id: 'open-tags-panel', get label() { return textNow(text).toggleTags; }, code: 'KeyT', shift: true, group: 'deck', screen: 'cards' },

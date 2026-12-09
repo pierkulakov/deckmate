@@ -322,7 +322,7 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
       await open('&theme=' + theme);
       await selectCard();
       const initial = await measure();
-      for (const [button, panel] of [['[aria-controls$="-properties"]', '.card-properties-slot:not([hidden])'], ['[data-card-family]', '.catalog-family-layer > .card-family-panel']]) {
+      for (const [button, panel] of [['[aria-controls$="-properties"]', '.card-properties-slot:not([hidden])'], ['[data-card-family]', '.card-section-column.card-family-slot']]) {
         await page.callFunction(`button => document.querySelector('.card-preview-action-rail button' + button).click()`, button);
         await page.until(`Boolean(document.querySelector(${JSON.stringify(panel)}))`);
         await waitForLayout(page.evaluate, panel + ', .card-preview-sheet, .catalog-resize-line');
@@ -355,14 +355,14 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
     await open('&many=1');
     await selectCard();
     expect(await page.evaluate(`getComputedStyle(document.querySelector('.catalog-resize-line')).position`)).toBe('sticky');
-    for (const [button, panel] of [[null, null], ['[aria-controls$="-properties"]', '.card-properties-slot:not([hidden])'], ['[data-card-family]', '.catalog-family-layer > .card-family-panel']]) {
+    for (const [button, panel] of [[null, null], ['[aria-controls$="-properties"]', '.card-properties-slot:not([hidden])'], ['[data-card-family]', '.card-section-column.card-family-slot']]) {
       if (button) {
         await page.callFunction(`button => document.querySelector('.card-preview-action-rail button' + button).click()`, button);
         await page.until(`Boolean(document.querySelector(${JSON.stringify(panel)}))`);
       }
       for (const offset of [0, 400]) {
         await page.callFunction(`offset => { document.querySelector('.workspace-main').scrollTop = offset; }`, offset);
-        await waitForLayout(page.evaluate, '.card-preview, .catalog-resize-line, .card-properties-slot, .card-family-panel');
+        await waitForLayout(page.evaluate, '.card-preview, .catalog-resize-line, .card-section-column');
         const current = await measure();
         const top = panel ? await page.callFunction(`selector => document.querySelector(selector).getBoundingClientRect().top`, panel) : current.toolbar.bottom;
         expect(current.divider.y).toBe(top);

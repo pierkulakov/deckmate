@@ -106,7 +106,7 @@ export function cardReadOnlyDescription(snapshot: WorkspaceSnapshot): string {
 
 // 2026-11-08: the reading column measures the card shell that carries it; in Focus Mode the portal has no shell.
 const cardPreviewShell = (from: HTMLElement) => from.closest<HTMLElement>('.card-preview');
-// 2026-11-10: the section column and the Sub Cards panel beside the card end at the card's visible bottom too.
+// 2026-11-10: the section columns beside the card end at the card's visible bottom too.
 const cardPreviewColumns = (shell: HTMLElement) => shell.closest<HTMLElement>('.catalog-content-layout');
 
 async function fetchCardContent(cardId: string, source: WorkspaceSnapshot['source'], signal?: AbortSignal): Promise<CardContent> {

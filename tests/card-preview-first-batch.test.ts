@@ -2069,13 +2069,18 @@ describe.skipIf(!browserPath)('open card first UX batch (real browser)', () => {
       const box = slot.getBoundingClientRect(), layout = document.querySelector('.card-preview-layout').getBoundingClientRect(), style = getComputedStyle(slot);
       // 2026-11-10: the column keeps the rail's 12px gap, the same as the sheet on the rail's other side.
       return { open: true, besideRail: Math.round(box.left - rail.right) === 12, fromTop: Math.round(box.top - layout.top),
-        cardInert: sheet.inert, focusInside: slot.contains(document.activeElement), frame: [style.position, style.borderTopLeftRadius, style.borderLeftStyle], width: Math.round(box.width) };
+        cardInert: sheet.inert, focusInside: slot.contains(document.activeElement), width: Math.round(box.width),
+        // 2026-12-09: the divider beside the card is the column's left edge and the header its top, so the column is
+        // square and unedged there; its free end carries the hairline round the panel radius.
+        attached: [style.borderLeftWidth, style.borderTopWidth, style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius],
+        free: [style.position, style.borderRightStyle, style.borderBottomStyle, style.borderBottomRightRadius] };
     })()`);
     await click(opener);
     await until(`Boolean(document.querySelector('.card-related-slot .card-dependencies'))`);
     // The column appears without motion; this also waits out any running animation before measuring.
     await until(`document.querySelector('.card-related-slot').getAnimations().every(animation => animation.playState === 'finished')`);
-    expect(await column()).toEqual({ open: true, besideRail: true, fromTop: -8, cardInert: false, focusInside: true, frame: ['absolute', '4px', 'solid'], width: 379 });
+    expect(await column()).toEqual({ open: true, besideRail: true, fromTop: -8, cardInert: false, focusInside: true, width: 379,
+      attached: ['0px', '0px', '0px', '0px', '0px'], free: ['absolute', 'solid', 'solid', '4px'] });
     await key('Escape');
     await until(`!document.querySelector('.card-related-slot')`);
     expect(await column()).toEqual({ open: false, cardInert: false });

@@ -7,7 +7,7 @@
 Read project or Track counts and bounded work queues.
 `deckmate project summary [track] [--track <id|title>] [--limit <0-100>] [--stale-hours <hours>] [--fields brief] --data <project>`
 - `counts` gives active totals by kind, Task state and owner; `track` records the selected filter.
-- `groups.doing/review/blocked/ready/planned/stale` and `dependencies` each contain `total`, `truncated` and at most `limit` `cards`; `--stale-hours` defaults to 24.
+- `groups.doing/review/blocked/ready/planned/stale` and `dependencies` each contain `total`, `truncated` and at most `limit` `cards`; `--limit` defaults to 5 and `--stale-hours` to 24.
 - `ready` holds only `in-iteration` Tasks with an iteration number and no blocking prerequisite; a `not-started` Task that is free to start appears under `planned`.
 - `--fields brief` adds the compact JSON estimate `tokens`. An invalid limit or stale-hours value is rejected.
 
@@ -23,20 +23,20 @@ Locate the manifest and enumerate structural IDs.
 ## find
 
 Search active cards by text and metadata.
-`deckmate project find [text] [--deck <id>] [--track <id>] [--kind <task|hero|doc>] [--state <state>] [--owner <stored-label>] [--limit <1-1000>] [--fields brief] --data <project>`
+`deckmate project find [text] [--deck <id>] [--track <id>] [--kind <task|hero|doc>] [--state <state>] [--owner <id|name>] [--limit <1-1000>] [--fields brief] --data <project>`
 - The default JSON is an array of cards with `id`, `ref`, `path`, `title`, `kind`, `state`, `sourceHash`, links and properties.
 - `range: { start, end }` uses zero-based byte offsets in the UTF-8 source file, end exclusive, not line numbers; Hero/Doc ranges are null. `show --lines` instead takes inclusive 1-based source-file lines.
 - `--fields brief` returns `{ cards, tokens }`, omits bodies and adds up to three `hits` per card with absolute 1-based source `line` and `text`.
-- `--owner` matches the entire stored Owner label, case-insensitively; it does not resolve member IDs or aliases. Use `map` for deck/Track IDs and its `manifest` path or card reads for the stored Owner label.
+- `--owner` takes a member's ID, label or alias, or the whole stored Owner of someone outside the roster; letter case is ignored. Use `map` for deck/Track IDs.
 - Invalid kind/state and limits outside 1–1000 fail. Unknown `--deck`, `--track` or `--owner` return `[]` with exit 0 (`cards: []` with `--fields brief`); an empty result is not proof that omitted archived or deleted cards do not exist.
 
 ## track
 
 Run the same bounded search within one Track.
-`deckmate project track <track-id> [--text <text>] [--deck <id>] [--kind <task|hero|doc>] [--state <state>] [--owner <stored-label>] [--limit <1-1000>] [--fields brief] --data <project>`
+`deckmate project track <track-id> [--text <text>] [--deck <id>] [--kind <task|hero|doc>] [--state <state>] [--owner <id|name>] [--limit <1-1000>] [--fields brief] --data <project>`
 - Output and `hits` have the same shapes as `find`; the positional ID must come from `map`.
 - Use this to inventory a theme across decks; Track membership does not include a Hero's children automatically.
-- An unknown positional Track ID, invalid kind/state or invalid limit fails. As with `find`, unknown `--deck`/`--owner` return `[]` with exit 0; Owner matches the stored label, not a registry ID/alias. Take deck/Track IDs from `map` before filtering.
+- An unknown positional Track ID, invalid kind/state or invalid limit fails. As with `find`, unknown `--deck`/`--owner` return `[]` with exit 0. Take deck/Track IDs from `map` before filtering.
 
 ## show
 
@@ -60,7 +60,7 @@ Reread a card and its history since a checkpoint.
 `deckmate project changes <c-ref> --since <ISO-with-timezone|sourceHash> --data <project>`
 - `sourceHash`, `previousSourceHash` and `changed` describe the file comparison; `eventScope`, `events`, `git` and `warnings` describe evidence and its limits.
 - An ISO checkpoint returns later events and `changed: null`; a full 64-digit hash compares bytes but returns all card events with `eventScope: all-card-events` and a warning because a hash has no date.
-- `--since` is required. Activity can miss external edits or a failed secondary journal write; reread source ranges when evidence is incomplete.
+- `--since` is required: a timestamp with seconds and a time zone (`2026-11-20T15:00:00Z`) or the full `sourceHash`; a 12-character rev is not accepted. Activity can miss external edits or a failed secondary journal write; reread source ranges when evidence is incomplete.
 
 ## hand
 
@@ -72,9 +72,9 @@ Inspect one registered member's explicit queue, or every Hand.
 
 ## next
 
-Return the first pending decision, otherwise the first eligible Task in a member's Hand without starting it.
+Return the project's first pending decision, on any card, otherwise the first eligible Task in the member's Hand without starting it.
 `deckmate project next <member> [--stale-hours <hours>] [--brief] --data <project>`
-- A pending decision is `{decision:{card,index,question,answer,by,target,next}}`; `target` is its exact `path:from-to`. Edit the target, then run `apply <card> <index>` (MCP `apply_decision`).
+- A pending decision is `{source,member,decision:{card,index,rev,question,answer,by,target,next}}`; `target` is its exact `path:from-to`. A long `question`, `answer` or `by` is cut with `…` to fit about 150 tokens: read the full text in the card's Decided section before editing. Edit the target, then run `apply <card> <index> --rev <rev>` (MCP `apply_decision`).
 - Otherwise JSON contains `source`, `member` and `card`; `card: null` means no ready card. A selected card has `ref`, `title`, `state`, `path`, `sourceHash` and `link`.
 - Only Tasks are selected: Heroes, Docs, `review`, `done`, `wont-do`, Tasks with any open question or unfinished active prerequisite, and stale started Tasks are excluded; stale defaults to 24 hours. `--brief` returns the selected card's brief Markdown instead of JSON.
 - An unknown member fails with the available registry IDs.
@@ -131,16 +131,16 @@ Rebuild the disposable search projection in memory.
 
 List or add starter decks and Journeys to an existing project.
 `deckmate project init [template-id] [--dry] [--samples] [--member <id>] --data <project>`
-- Without a template, JSON lists available `id`, `title`, `description`, `decks` and `journeys`; this differs from top-level `deckmate init <folder>`.
-- `--dry` returns `templateHash`, `manifestHash`, `items` with creation status, and `samples`; include `--samples` in preview if sample Heroes are intended.
-- Applying returns `warnings`, `via` and `remaining`; apply only after approval, and inspect `remaining` before retrying because application is additive, not a reset.
+- Without a template, JSON lists available `id`, `title`, `description` and the numbers of `decks` and `journeys`; this differs from top-level `deckmate init <folder>`.
+- `--dry` and `--samples` need a template ID. `--dry` returns `templateHash`, `manifestHash`, `items` with creation status, and `samples`; include `--samples` in preview if sample Heroes are intended.
+- Applying returns `warnings`, `via` and `remaining`, and exits 1 while `remaining` is not empty; apply only after approval, and inspect `remaining` before retrying because application is additive, not a reset.
 
 ## ask
 
 Append a blocking question to the card it concerns, with an optional addressee and an answer target.
 `deckmate project ask <c-ref> "<question>" --member <id> [--to <human-id>] [--target <c-ref[#section]>] --data <project>`
 - JSON contains `question`, `card`, `assignee`, `target`, `existing` and optional `warnings`. Text must be 1–900 characters. Without `--to`, the first registered human is selected, or the question is unaddressed if none is registered; without `--target`, the answer belongs on the same card.
-- The CLI/MCP wrapper deduplicates on normalized text, addressee and target together: repeating that triple returns the saved question as `existing` without writing, while a different addressee or target asks a new question. No separate Task is created; any unanswered open question excludes its Task from `next`, even without an addressee.
+- The CLI/MCP wrapper deduplicates on normalized text, addressee and target together: repeating that triple returns `existing: true` without writing, also when the question has already been answered (its answer is then in the card's Decided section), while a different addressee or target asks a new question. No separate Task is created; any unanswered open question excludes its Task from `next`, even without an addressee.
 
 ## question
 
@@ -164,8 +164,8 @@ Mark a decision applied only after editing its target.
 
 Read a bounded Markdown notification summary.
 `deckmate project inbox <member> [--since <ISO-with-timezone>] [--limit <0-100>] --data <project>`
-- Output groups `owned`, `watching` and `due` stacks with totals, hidden counts, card refs and recent changes; it is not a complete message log.
-- `--since` filters events strictly after the timestamp; the notification window is 30 days and at most 1000 events.
+- Output groups `owned`, `watching` and `due` stacks with totals, hidden counts, card refs and recent changes; it is not a complete message log. The limit, 10 cards by default, is shared by the three stacks, and a stack never lists more than 20: `--limit 60` shows all there is. If a hidden count remains, use `find` or `hand`.
+- `--since` filters events strictly after the timestamp, which needs seconds and a time zone; the notification window is 30 days and at most 1000 events.
 - Unknown members, invalid timestamps and limits outside 0–100 fail. Read the linked card or rule Doc before acting.
 
 ## report
@@ -182,22 +182,23 @@ Append a UTF-8 result report and optionally change a Task's state.
 Move a Task or set/clear a native Hero's manual done mark.
 `deckmate project state <c-ref> <state> --member <id> [--reason "<one-line reason>"] --data <project>`
 - JSON includes `id`, `ref`, previous `from`, requested `state`, `warnings` and `via`; repeating a state is a no-op without a new transition.
-- Leaving `review` for anything other than `review` or `done` requires a nonblank, one-line reason of at most 500 characters, including bulk HTTP changes. Prefer `not-started` for a return; `started` also puts the card first in the acting member's Hand.
-- A supplied reason is valid only for that departure; on any other transition `--reason` is rejected ("A reason can only be recorded when returning a card from review"). Docs have no state; Heroes accept only `done` or `not-started`; `accepted` and `blocked` are not state IDs. Deck guardians restrict who may accept; an agent that owns the card or wrote its report cannot set `done` (422, [acceptance policy](../workflows/review.md#acceptance-policy)).
+- Leaving `review` for anything other than `review` or `done` requires a nonblank, one-line reason of at most 500 characters, including bulk HTTP changes. Prefer `not-started` for a return; `started` also puts the card first in the acting member's Hand and makes that member its Owner if it has none.
+- A supplied reason is valid only for that departure; on any other transition `--reason` is rejected ("A reason can only be recorded when returning a card from review"). Docs have no state; Heroes accept only `done` or `not-started`; `accepted` and `blocked` are not state IDs. Deck guardians restrict who may accept; an agent that owns or owned the card, or wrote its report, cannot set `done` (422, [acceptance policy](../workflows/review.md#acceptance-policy)).
 
 ## create
 
 Create cards in one retry-safe batch; a repeat never duplicates.
-`deckmate project create "<title>" [--deck <id|title>] [--kind <task|hero|doc>] [--owner <label>] [--priority <high|medium|low>] [--effort <n>] [--tracks <a,b>] [--parent <c-ref>] [--key <key>] [--body-file <path>] [--member <id>] --data <project>`
+`deckmate project create "<title>" [--deck <id|title>] [--kind <task|hero|doc>] [--owner <id|name>] [--priority <high|medium|low>] [--effort <n>] [--tracks <a,b>] [--parent <c-ref>] [--key <key>] [--body-file <path>] --member <id> --data <project>`
 - JSON contains `created`, `existing` (the same key was already there; nothing was written for it) and `failed` entries with `index`, `error`, `next` and optional `saved`; inspect `warnings` too. Each created card's `ref` comes back in the response.
 - `--file <cards.json>` replaces the title form with an array of card objects — `title` required; optional `body`, `kind`, `deck`, `owner`, `priority`, `effort`, `parent`, `tracks`, `key` — up to 50 per call, and accepts only `--member` and the shared project options.
+- `--member`, the acting member, is required here and in `update` unless `DECKMATE_MEMBER` is set. `--owner` takes a member's ID, label or alias and stores the label; any other text is stored as written.
 - `--tracks <a,b>` sets the new card's Track IDs, comma-separated as in `update`; take the IDs from `map`, not titles.
 - The card ID is derived from `key`, or from kind, deck, title and body without one, so repeating the same call is safe. Without `--deck` the card goes to the project's Inbox when the Inbox accepts its kind, otherwise Unassigned.
 
 ## update
 
 Change one card's state or properties in a single call.
-`deckmate project update <c-ref> [--state <state>] [--reason "<one-line reason>"] [--owner <id>] [--priority <high|medium|low>] [--effort <n>] [--deck <id|title>] [--tracks <a,b>] [--parent <c-ref>] [--rev <rev>] [--member <id>] --data <project>`
+`deckmate project update <c-ref> [--state <state>] [--reason "<one-line reason>"] [--owner <id|name>] [--priority <high|medium|low>] [--effort <n>] [--deck <id|title>] [--tracks <a,b>] [--parent <c-ref>] [--rev <rev>] --member <id> --data <project>`
 - JSON contains the updated `card` with its new `rev` and `changed`, the applied fields in order (properties, deck, tracks, parent, then state); inspect `warnings` before retrying.
 - `--rev` takes the card's current rev and rejects the write when the card changed since; run `brief` again and retry with the fresh rev.
 - State and reason follow [state](#state), including the review-return reason rule. An empty `--owner` value clears the owner; card text and dependencies are not part of `update` ([HTTP](api.md)).
@@ -221,8 +222,8 @@ Remove one project-file link from a card; the linked file itself stays untouched
 
 Audit board layout or recommend where one new thing belongs; always read-only.
 `deckmate project organize [--about "<new thing>"] --data <project>`
-- Without `--about`, `table` contains compact `card`, `deck`, `hero`, `reason` rows with inclusive `at: path:from-to` pointers. Long audits disclose omitted findings in `warnings`.
-- With `--about`, the response includes `about`, `card`, `deck`, `deckId`, parent `hero`/`heroRef`, `ruleDoc`, `reason`, `readNext` pointers and optional `warnings`. A null `deckId` names a proposed deck; check for a duplicate name before any approved creation.
+- Without `--about`, `mode` is `audit` and `table` contains compact `card`, `deck`, `hero`, `reason` rows with inclusive `at: path:from-to` pointers. Long audits disclose omitted findings in `warnings`.
+- With `--about` (1–300 characters), `mode: placement` includes `about`, `card`, `deck`, `deckId`, parent `hero`/`heroRef`, `ruleDoc`, `reason`, `readNext` pointers and optional `warnings`; several things in one `--about` return `mode: placements` with one such object each in `placements`. A null `deckId` names a proposed deck; check for a duplicate name before any approved creation.
 - These are catalog heuristics, not writes or automatic fixes. See [layout rules](../layout-rules.md) and the [organize workflow](../workflows/organize.md).
 
 ## Common options

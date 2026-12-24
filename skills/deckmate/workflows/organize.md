@@ -8,7 +8,7 @@ Run the MCP tool `organize` with `{}`, or:
 
 `deckmate project organize --data <project> --read-only`
 
-The compact `table` rows are `card → deck → Hero → reason`; `at` is the inclusive `path:from-to` source pointer for each finding. The heuristics report duplicate deck names within one space, Heroes outside their entity area, game content in a tool deck, Hero Sub Cards outside discipline decks, and rule text stored in a Hero. A finding is a review cue, not permission to change files. Read the cited source before proposing a fix.
+The compact `table` rows are `card → deck → Hero → reason`; `at` is the inclusive `path:from-to` source pointer for each finding. The heuristics report duplicate deck names within one space, Heroes outside their entity area, game content in a tool deck, Tasks outside discipline decks, and rule text stored in a Hero. A finding is a review cue, not permission to change files. Read the cited source before proposing a fix.
 
 Read `mode` before interpreting the response: `audit` uses `table`, `placement` uses the top-level recommendation, and `placements` uses `placements[]`. Inspect `warnings` for omitted findings or shortened output, follow the cited `at`/`readNext` ranges, and never report a truncated audit as complete.
 

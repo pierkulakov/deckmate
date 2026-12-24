@@ -2,13 +2,13 @@
 name: deckmate
 description: "Use when a person asks to start or profile a Deckmate project, plan cards or milestones, work or ask about a card, review or audit results, organize the board, analyze a game or software area, write a GDD, run a Journey, run a playtest, or set up a team. Also handles /deckmate start | profile | plan | milestone | work | ask | review | audit | organize | analyze | gdd | journey | playtest | team."
 metadata:
-  version: "2026-12-07"
+  version: "2026-12-24"
 argument-hint: "[start · profile · plan [c-ref] · milestone · work <member|c-ref> · ask <c-ref> · review <c-ref> · audit <deck|p-ref|project> · organize [about] · analyze <area> · gdd · journey [p-ref] · playtest · team]"
 ---
 # Deckmate — router
 
 Choose one case: honor an explicit `/deckmate` subcommand when it matches the requested action, and otherwise choose by the intended outcome, not a verb alone. If multiple cases remain plausible, ask one disambiguating question and perform no writes or launches; for sequential intents, confirm the order and finish one workflow before entering the next. If no case fits, answer normally without invoking Deckmate or requesting a project path — a code review, test, engine name, GDD term, or agent team alone does not imply work on a Deckmate board. For an existing project, use the current folder or nearest ancestor containing `tasks/deckmate.md` (legacy `tasks/freetion.md`); if none exists, ask for the project path. `start` can instead create a project.
-Use an explicit absolute project path: `deckmate project … --data <project>`, `npx deckmate project … --data <project>`, or `npm run project -- … --data <project>` in a Deckmate source checkout. Project commands need Node.js 26+ and can run offline; guarded writes find the running server of this project and otherwise write the files, so a different project on the port no longer blocks them ([Common options](references/cli.md#common-options)). An MCP client gets the same operations as tools through `deckmate mcp`, registered by `deckmate skills install`.
+Use an explicit absolute project path: `deckmate project … --data <project>`, `npx deckmate project … --data <project>`, or `npm run project -- … --data <project>` in a Deckmate source checkout. Project commands need Node.js 26+ and can run offline; guarded writes find the running server of this project and otherwise write the files, so a different project on the port no longer blocks them ([Common options](references/cli.md#common-options)). An MCP client gets the same operations as tools through `deckmate mcp`; `deckmate skills install` registers it or prints the line to add by hand.
 Read skill files relative to this file, not from `deckmateHome` in the manifest. Command details: [CLI](references/cli.md); native cards: [card format](references/cards.md#card-file-format); actions without a command or tool: [HTTP](references/api.md).
 
 ## If the person wants… → open

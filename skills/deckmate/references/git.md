@@ -13,13 +13,13 @@ Commit shared project data. Where an existing legacy `tasks/freetion-*` counterp
 | `tasks/deckmate.md` | Yes | Merge YAML by hand: keep one value for each changed setting and combine distinct Spaces, Decks, Tracks, members and order entries. Do not concatenate documents; run `map`. |
 | `tasks/deckmate-card-options.md` | Yes | Merge YAML by hand under the single `cards:` map, keeping both sides' distinct card IDs and combining fields within a shared ID. Run `map` afterwards. |
 | `tasks/deckmate-tags.md` | Yes | Merge the `tags:` map by hand and keep one appearance per exact tag name; run `map`. |
-| `tasks/deckmate-runs.md`, `tasks/deckmate-milestones.md` | Yes | Merge YAML records by ID without duplicate IDs or dates that contradict the agreed plan; run `map` and inspect Timeline. |
+| `tasks/deckmate-runs.md`, `tasks/deckmate-milestones.md` | Yes | Merge YAML records by ID without duplicate IDs or dates that contradict the agreed plan. `map` does not read these files: open the board and check Timeline and the warnings. |
 | `tasks/deckmate-planning-history.md` | Yes | Use `merge=union`: observations are append-only lines, and a repeated plan+date is read as one observation. Do not edit the observations into another format. |
 | `tasks/deckmate-notifications.md` | Optional | Ignore it when seen/dismiss marks and Watching lists may stay local. An absent file reads as empty state and is recreated on the next notification write. Commit and merge its YAML by hand if Watching must be shared. |
 | `tasks/deckmate-activity/<timestamp>-<uuid>.md` | Yes | Keep the immutable event files. Unique names normally avoid conflicts; for a collision, retain one complete valid event rather than combining fragments. |
 | `tasks/journeys/<uuid>/index.md`, `steps/*.md` | Yes | Merge YAML and instructions together, preserving step IDs, references and dependencies; run `map` and inspect the Journey. |
 | `tasks/journey-templates/<uuid>/index.md`, `steps/*.md` | Yes | Merge as a Journey template, preserving its step list and IDs; run `map`. Existing Journey instances do not change. |
-| `tasks/journeys/<uuid>/.deckmate-operation.json` | Not in a finished state | Do not ignore this recovery journal. Resume the Journey through a writing action or use **Abandon operation** with its current hash; confirm the journal is gone before committing. Never hand-merge its before/after payload. |
+| `tasks/journeys/<uuid>/.deckmate-operation.json` | Not in a finished state | Do not ignore this recovery journal. Resume the Journey through a writing action or choose **Stop saving** in the UI (HTTP `abandon-journey-operation` with its current `journalHash`); confirm the journal is gone before committing. Never hand-merge its before/after payload. |
 | `boards/<uuid>.excalidraw` | Yes | Treat the scene as structured JSON, not text for union merging. Choose a coherent scene and reapply the other side's edits in Vision, then save and review it. |
 | `tasks/deckmate-assets/cards/<key>/attachments.md` and adjacent uploads | Yes | Merge the registry YAML by hand. Uploaded UUID filenames do not need textual merging; keep the referenced binary files and check the attachments panel. |
 | `tasks/deckmate-assets/covers/*` | Yes | Keep the intended binary image and the manifest, Run, Milestone or Vision reference to it; binary contents are not line-merged. Replacing a cover does not remove the old file. |
@@ -35,7 +35,7 @@ SQLite indexes, server registration and coordination files live outside the data
 After a pull that changes the board:
 
 1. Resolve every conflict using the table; in particular, hand-merge `tasks/deckmate.md` and `tasks/deckmate-card-options.md` as YAML rather than choosing whole sides.
-2. Run `npx deckmate project map --read-only --data .` and require no warnings. Read errors and unresolved conflict markers must be fixed before continuing.
+2. Run `npx deckmate project map --read-only --data .` and require no warnings. `map` does not read the Run, Milestone and planning-history files, so also look for leftover conflict markers with `git grep -nE '^(<{7}|>{7}) ' -- tasks cards`. Read errors and unresolved conflict markers must be fixed before continuing.
 3. Reopen the affected card, Journey or Timeline and verify the merged behavior before new writes.
 
 ## Git settings
@@ -154,7 +154,7 @@ Preview the CSV in the UI, select a Task/Mixed deck, then apply. Reusing these e
 
 ## Check the board in CI
 
-Run the check for changes to board sources. `--read-only` prevents housekeeping writes; `--strict` makes any `map` warning produce a nonzero exit code, while read errors already fail:
+Run the check for changes to board sources. `map` only reads; `--strict` makes any `map` warning produce a nonzero exit code, while read errors already fail:
 
 ```yaml
 name: board
@@ -174,4 +174,4 @@ jobs:
       - run: npx deckmate project map --read-only --strict --data .
 ```
 
-Keep ordinary `map` output available in the CI log to identify every warning. This check validates the catalog; it does not replace the project's code tests or visual review.
+Keep ordinary `map` output available in the CI log to identify every warning. This check validates the catalog, not the Run, Milestone and planning-history files; it does not replace the project's code tests or visual review.

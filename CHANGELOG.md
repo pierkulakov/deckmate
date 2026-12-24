@@ -8,6 +8,16 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 - **A clean edge on the card's section column.** Properties, Sub Cards, Attachments, Dependencies, Questions and History open in a column that stands on the divider beside the card. The divider's line is now the column's left edge, without a second line beside it, and the corners that meet the header and the divider are square; the corner that curved into a hook next to the straight line is gone. Sub Cards now hangs from the card like the other sections: its column reaches the header exactly as History does, where the header used to cover its top edge and the divider stuck out above it. A press on the dimmed cards closes it and returns focus to its button on the rail, as it does for the other sections; its column no longer shows a scroll bar of its own; and while New Card is open, S and Shift+C wait for the card to return.
 
+### Agents
+
+- **The skill matches the commands again.** The `/deckmate` skill was checked against the code of the CLI, the MCP tools and the HTTP actions. `answer` and `apply` are shown with the `--rev` they require and `create` and `update` with the acting member. Its workflows pass the card text when they create a card, where a title alone left the card empty, and deleting a Hero or a scheduled Run lists everything that goes with it. The references also cover card tags, zones, moving decks, changing who a question waits for, saving a Journey as a template and a live card on a Vision board. `deckmate skills install` updates the copies in a project.
+- **Owners by member ID.** `--owner` in the CLI, `owner` in the MCP tools and the Owner column of a CSV import take a member's ID as well as the label or an alias. An ID used to be saved as plain text that named nobody; cards already saved that way now show their member. `find`, `track` and `search` accept the same names. A full name also wins over a shorter one it starts with: with both Build and Build Agent on the team, a card of Build Agent is recognized as its own, and it cannot accept that work itself.
+
+### Reliability
+
+- **A read-only Vision board stays as it is.** A save over HTTP that did not name the board's access unlocked a board set to **Read only** and replaced its drawing. Now only a save that names another access, as the board's menu does, switches it.
+- **No Journeys that cannot be opened.** A request over HTTP could create a Journey with a step in a zone the Journey does not have, and the board could not load it afterwards. Such a request is now refused before anything is written.
+
 ## [1.0.0] - 2026-12-07
 
 ### Cards

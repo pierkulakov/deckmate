@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectToHeadlessBrowser, openHeadlessBrowser, startSharedHeadlessBrowser } from '../tools/headless-browser.ts';
+import { connectToHeadlessBrowser, openHeadlessBrowser, startSharedHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { entranceTileStep } from '../client/useDeckEntrance.ts';
 import { browserFixtureUrl } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
@@ -33,6 +33,21 @@ async function traceLayouts(url: URL, exercise: () => Promise<void>) {
     await end;
     return events;
   } finally { socket.close(); }
+}
+
+/** The 216-card deck at rest with its summary collapsed by a real press. Returns the press of a mouse. */
+async function collapsedLargeDeck(page: HeadlessPage) {
+  await page.send('Page.navigate', { url: browserFixtureUrl('initial-load') + '?view=deck&catalogSource=sandbox&deck=world&large=1&parallel=1' });
+  await untilMotionReady(page, `document.querySelector('.first-screen[data-state="ready"] [data-virtual-card-grid] .deck-card-open')`);
+  await waitForLayout(page.evaluate, '.catalog-results');
+  const press = async (point: { x: number; y: number }) => {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+  };
+  await press(await page.evaluate(`(() => { const box = document.querySelector('.deck-overview-collapse').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`));
+  await untilMotionReady(page, `!document.querySelector('.deck-overview-collapse')`);
+  await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+  return press;
 }
 
 const browserPath = requireBrowser();
@@ -209,16 +224,7 @@ describe.skipIf(!browserPath)('deck input layout budget (browser)', () => {
       try {
         url.pathname = '/devtools/page/' + (await page.send('Target.getTargetInfo')).result.targetInfo.targetId;
         await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-        await page.send('Page.navigate', { url: browserFixtureUrl('initial-load') + '?view=deck&catalogSource=sandbox&deck=world&large=1&parallel=1' });
-        await untilMotionReady(page, `document.querySelector('.first-screen[data-state="ready"] [data-virtual-card-grid] .deck-card-open')`);
-        await waitForLayout(page.evaluate, '.catalog-results');
-        const press = async (point: { x: number; y: number }) => {
-          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-          for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
-        };
-        await press(await page.evaluate(`(() => { const box = document.querySelector('.deck-overview-collapse').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`));
-        await untilMotionReady(page, `!document.querySelector('.deck-overview-collapse')`);
-        await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+        const press = await collapsedLargeDeck(page);
         await page.evaluate(`(() => {
           const port = document.querySelector('.workspace-main');
           const probe = window.reflowProbe = { shifts: [], sideways: 0, heights: [], narrowest: Infinity, moving: 0, travels: 0, jump: 0, arrived: 0 };
@@ -318,4 +324,34 @@ describe.skipIf(!browserPath)('deck input layout budget (browser)', () => {
       } finally { await page.close(); }
     } finally { await browser.close(); }
   }, 45_000);
+
+  // 2026-12-24: a press that is not about a card, such as New Card, holds the first row in view: the person goes on
+  // looking at the cards they were looking at, both when the form takes its column and when it gives it back.
+  it('keeps the first row in view in place while New Card opens beside a collapsed summary and closes', async () => {
+    const page = await openHeadlessBrowser({ width: 1440, height: 900, scale: 1 });
+    try {
+      const press = await collapsedLargeDeck(page);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 900, y: 600, deltaX: 0, deltaY: 1100 });
+      await untilMotionReady(page, `document.querySelector('.workspace-main').scrollTop >= 1100`);
+      await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+      type Row = { id: string; top: number };
+      const firstRow = () => page.evaluate(`(() => {
+        const header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+        const cell = [...document.querySelectorAll('[data-virtual-card-cell]')].find(cell => cell.getBoundingClientRect().bottom > header + 4);
+        return { id: cell.dataset.virtualCardCell, top: cell.getBoundingClientRect().top };
+      })()`) as Promise<Row>;
+      const topOf = (id: string) => page.callFunction(`id => document.querySelector('[data-virtual-card-cell="' + CSS.escape(id) + '"]')?.getBoundingClientRect().top ?? null`, id) as Promise<number | null>;
+      const opening = await firstRow();
+      await press(await page.evaluate(`(() => { const box = document.querySelector('.deck-action-rail button').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`));
+      await untilMotionReady(page, `document.querySelector('.card-composer')`);
+      await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+      expect(Math.abs((await topOf(opening.id) ?? Infinity) - opening.top), 'after New Card opened').toBeLessThanOrEqual(1);
+      const closing = await firstRow();
+      for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await untilMotionReady(page, `!document.querySelector('.card-composer')`);
+      await waitForLayout(page.evaluate, '.catalog-results, [data-virtual-card-cell]');
+      expect(Math.abs((await topOf(closing.id) ?? Infinity) - closing.top), 'after New Card closed').toBeLessThanOrEqual(1);
+      expect(page.consoleErrors).toEqual([]);
+    } finally { await page.close(); }
+  }, 30_000);
 });

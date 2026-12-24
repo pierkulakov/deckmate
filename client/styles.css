@@ -483,6 +483,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
 @media (min-width: 761px) {
   .catalog-content-layout.has-preview > .catalog-preview-slot { z-index: 1; }
   .catalog-content-layout.has-preview > .catalog-preview-slot::before { content: ''; position: absolute; z-index: -1; inset: 0 -8px 0 0; background: var(--ground); }
+  /* 2026-12-24: Overview, Ordering, Tags and Activity open in the empty column over the cards as well; without a ground
+     and a place above them the cards travelled across the panel's text. A panel scrolls, so its ground lies on the
+     panel itself, under the glass face, and a flat shadow carries it over the gap to the divider. */
+  .catalog-content-layout > :is(.deck-overview, .deck-summary) { z-index: 1; background: var(--ground); box-shadow: 8px 0 0 var(--ground); }
+  .catalog-content-layout > .deck-overview { background: var(--glass-face), var(--ground); box-shadow: var(--glass-rim), var(--glass-lift), 8px 0 0 var(--ground); }
   .catalog-content-layout.has-preview.is-landing { grid-template-columns: minmax(0, 1fr); }
   .catalog-content-layout.has-preview.is-landing > :is(.catalog-preview-slot, .catalog-results) { grid-area: 1 / 1; }
   .catalog-content-layout.has-preview.is-landing > .catalog-preview-slot { justify-self: start; width: max(min(420px, 100%), min(var(--left-panel-width, 503px), 62%)); }

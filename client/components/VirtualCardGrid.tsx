@@ -101,6 +101,29 @@ function outsideWindowPlace(index: number, grid: GridMetrics): CSSProperties {
 }
 const flowingCell: CSSProperties = { minWidth: 0 };
 
+/** One cell of a windowed grid: a card that wraps with the others, an empty cell in a card's stead, or a card placed by its own row. */
+export interface GridFlowCell { index: number; place: 'wraps' | 'gap' | 'apart' }
+
+/**
+ * The cells of the drawn cards, in order. Cells wrap by themselves, so a card lands in its column only if every place
+ * before it in the rows the window draws is taken. A window kept through a reflow can start or end inside a row: empty
+ * cells stand there for the cards that are not drawn. 2026-12-24: a card kept outside the window wraps as well when it
+ * lies in such a row. Placed by its row like the others it took the row's whole width, and the window's cards of that
+ * row moved to the next one.
+ */
+export function gridFlow(drawn: readonly number[], { start, end, columns }: { start: number; end: number; columns: number }): GridFlowCell[] {
+  const first = Math.floor(start / columns) * columns, last = Math.ceil(end / columns) * columns;
+  const cells: GridFlowCell[] = [];
+  let next = first;
+  for (const index of drawn) {
+    if (index < first || index >= last) { cells.push({ index, place: 'apart' }); continue; }
+    for (; next < index; next += 1) cells.push({ index: next, place: 'gap' });
+    cells.push({ index, place: 'wraps' });
+    next = index + 1;
+  }
+  return cells;
+}
+
 /**
  * 2026-12-07: a change of column count sends every card to another place, and the layout motion carries the cards
  * there (useCardLayoutMotion). For as long as it runs the cells drawn before the change stay drawn, wherever they now
@@ -143,8 +166,9 @@ function laidOutTop(grid: HTMLElement, port: HTMLElement | null, drawnTop: numbe
   return drawnTop;
 }
 
-interface HeldRow { root: HTMLElement; cell: HTMLElement; top: number; scroller: HTMLElement; expires: number }
+interface HeldRow { root: HTMLElement; cell: HTMLElement; top: number; scroller: HTMLElement; expires: number; until: AbortController }
 let heldRow: HeldRow | null = null;
+function releaseHeldRow() { heldRow?.until.abort(); heldRow = null; }
 
 /**
  * What is drawn in the scrollport beside the cards: for each sibling of the root and of its ancestors, the part of it
@@ -178,7 +202,7 @@ function sameDrawn(before: Map<HTMLElement, string>, after: Map<HTMLElement, str
  * Returns whether the row held is the card's own, which it is while the card is in view.
  */
 export function holdCardGridRow(root: HTMLElement, cardId?: string): boolean {
-  heldRow = null;
+  releaseHeldRow();
   const scroller = scrollOwner(root);
   if (!scroller) return false;
   const top = scroller.getBoundingClientRect().top + scroller.clientTop, bottom = top + scroller.clientHeight;
@@ -191,8 +215,13 @@ export function holdCardGridRow(root: HTMLElement, cardId?: string): boolean {
     if (!found || own) found = { cell, top: rect.top };
     if (!cardId || own) break;
   }
-  // A change that never arrives must not move the scrollport under a later, unrelated one.
-  if (found) heldRow = { ...found, root, scroller, expires: performance.now() + 2000 };
+  if (!found) return own;
+  // A change that never arrives must not move the scrollport under a later, unrelated one. 2026-12-24: nor does the row
+  // outlive the press it was held for. A wheel step made before a slow change lands is the person's own scroll, and the
+  // row would take it back; the next press holds a row of its own.
+  const until = new AbortController();
+  for (const type of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(type, releaseHeldRow, { capture: true, passive: true, signal: until.signal });
+  heldRow = { ...found, root, scroller, expires: performance.now() + 2000, until };
   return own;
 }
 
@@ -205,11 +234,11 @@ export function holdCardGridRow(root: HTMLElement, cardId?: string): boolean {
  */
 export function settleCardGridRow(rewrapped: boolean): void {
   const held = heldRow;
-  heldRow = null;
-  if (!held || performance.now() > held.expires) return;
+  releaseHeldRow();
+  if (!held || !rewrapped || performance.now() > held.expires || !held.cell.isConnected) return;
   const { scroller } = held;
   const rect = held.cell.getBoundingClientRect();
-  if (!rewrapped || !held.cell.isConnected || !rect.height) return;
+  if (!rect.height) return;
   const before = scroller.scrollTop;
   const beside = drawnBesideCards(held.root, scroller);
   scroller.scrollTop = before + rect.top - held.top;
@@ -251,7 +280,8 @@ function scheduleMeasure(measure: Measure) {
   if (!windowFrame) windowFrame = requestAnimationFrame(() => {
     windowFrame = 0; const pending = [...pendingMeasures]; pendingMeasures.clear();
     const clips: FrameClips = new Map();
-    const step: FrameStep = { cells: reflowStep };
+    // 2026-12-24: with reduced motion nothing travels between the steps; a grid filled in pieces only flickered.
+    const step: FrameStep = { cells: matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : reflowStep };
     for (const read of pending) read(clips, step);
   });
 }
@@ -444,19 +474,18 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
     gridAutoRows: measured.tileHeight,
     alignContent: 'start',
   } : undefined;
-  // One element holds every whole row above the window and the cells that follow wrap by themselves. A window kept
-  // through a reflow can start inside a row: single empty cells, which wrap like the rest, stand for the cards before it.
+  // One element holds every whole row above the window; the cells that follow wrap by themselves (gridFlow).
   const rowsAbove = measured ? Math.floor(start / measured.columns) : 0;
-  const cellsBefore = measured ? start % measured.columns : 0;
+  const cells = gridFlow(drawn, { start, end, columns: measured?.columns ?? 1 });
+  const reservedFrom = fill === undefined ? undefined : drawn[fill];
   return <div ref={element} className="deck-grid catalog-card-grid" data-virtual-card-grid={measured ? '' : undefined}
     data-card-window={measured ? [measured.start, measured.end, measured.columns, ...pinned].join(':') : undefined} style={style}>
     {rowsAbove > 0 && <div aria-hidden="true" style={{ gridRow: `1 / span ${rowsAbove}`, gridColumn: '1 / -1' }} />}
-    {Array.from({ length: cellsBefore }, (_, position) => <div key={'virtual-gap:' + position} aria-hidden="true" />)}
-    {drawn.map((index, position) => {
+    {cells.map(({ index, place }) => {
+      if (place === 'gap') return <div key={'virtual-gap:' + index} aria-hidden="true" />;
       const card = cards[index];
-      const outside = measured && (index < start || index >= end);
-      return <div key={card.id} data-virtual-card-cell={card.id} style={outside ? outsideWindowPlace(index, measured) : flowingCell}>
-        {children(card, fill !== undefined && position >= fill)}</div>;
+      return <div key={card.id} data-virtual-card-cell={card.id} style={measured && place === 'apart' ? outsideWindowPlace(index, measured) : flowingCell}>
+        {children(card, reservedFrom !== undefined && index >= reservedFrom)}</div>;
     })}
   </div>;
 }

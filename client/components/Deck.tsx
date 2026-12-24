@@ -1956,7 +1956,9 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const remeasureCardGrids = useCallback(() => { if (resultsRoot.current) measureCardGrids(resultsRoot.current); }, []);
   const cardMotion = useCardLayoutMotion<HTMLDivElement>({
     layoutKey: JSON.stringify(tableGroups.map(group => [group.key, group.cards.map(card => card.id)])),
-    resetKey: JSON.stringify([snapshot.source, scope, resolvedView, showFamily]),
+    // 2026-12-24: Sub Cards lies over the cards beside the deck and leaves their places alone; only on a phone does it
+    // take their place (card-preview.css). A reset for it cut the travel of a card closed from Sub Cards.
+    resetKey: JSON.stringify([snapshot.source, scope, resolvedView, showFamily && matchMedia('(max-width: 760px)').matches]),
     // 2026-12-07: how much of the workbench the left column takes from the cards. A card that opens while the column
     // is empty, or closes back to an empty one, gives the cards another width; they travel to their new places instead
     // of jumping there. A card that takes the summary's place leaves the cards as they are.
@@ -2463,11 +2465,14 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     // 2026-11-08: no deck and no Inbox no longer blocks New Card — the composer opens on the automatic
     // choice and saves with deckId null (the server leaves the card without a deck).
     // 2026-11-12: retain the current panel until the editor chunk and its styles can paint together.
-    prepareSurface(composerResource, current => !target || current.decks.some(deck => deck.id === target.id), () => startTransition(() => {
-      closeInlinePanels();
-      resetFamilyContext();
-      setComposer({ deckId: target?.id ?? '', parentId, priority, zoneId }); selection.clear();
-    }));
+    prepareSurface(composerResource, current => !target || current.decks.some(deck => deck.id === target.id), () => {
+      if (resultsRoot.current) holdCardGridRow(resultsRoot.current);
+      startTransition(() => {
+        closeInlinePanels();
+        resetFamilyContext();
+        setComposer({ deckId: target?.id ?? '', parentId, priority, zoneId }); selection.clear();
+      });
+    });
   }
   function createGroupCard(group: CardGroup) {
     if (group.key.startsWith('zone:')) {
@@ -2515,7 +2520,11 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     setZoneDeletion(null);
     if (emptyZoneIds.has(zoneId)) void applyDeckZones(currentZones().filter(zone => zone.id !== zoneId));
   }
-  function closeComposer() { cancelSurface(); setComposer(null); setMembershipDirty(false); }
+  function closeComposer() {
+    cancelSurface();
+    if (resultsRoot.current) holdCardGridRow(resultsRoot.current);
+    setComposer(null); setMembershipDirty(false);
+  }
   function openCreation(form: Creation, opener?: HTMLElement) {
     if (!catalog) return;
     cancelSurface();
@@ -2821,13 +2830,16 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     if (saved) { selection.clear(); setBulkFocusPending(true); }
     return saved;
   }
+  /** Where focus returns when the open card closes: a Hero's own tile, otherwise the one the reader was opened from. */
+  function returnTile() {
+    const heroId = selectedCard?.kind === 'hero' && orderedCards.some(card => card.id === selectedCard.id) ? selectedCard.id : null;
+    const button = heroId ? cardOpenButton(heroId) : lastOpenedButton.current;
+    return { heroId, button: button?.isConnected ? button : null };
+  }
   function restoreCardFocus({ preventScroll = false }: { preventScroll?: boolean } = {}) {
-    if (selectedCard?.kind === 'hero' && orderedCards.some(card => card.id === selectedCard.id)) {
-      const button = cardOpenButton(selectedCard.id);
-      if (button && !button.closest('[inert]')) { lastOpenedButton.current = button; focusCardOpener(button, preventScroll); }
-      else startTransition(() => setRequestedCardFocus({ id: selectedCard.id, rememberOpener: true }));
-    }
-    else if (lastOpenedButton.current?.isConnected) focusCardOpener(lastOpenedButton.current, preventScroll);
+    const { heroId, button } = returnTile();
+    if (heroId && (!button || button.closest('[inert]'))) startTransition(() => setRequestedCardFocus({ id: heroId, rememberOpener: true }));
+    else if (button) { lastOpenedButton.current = button; focusCardOpener(button, preventScroll); }
     else moveFocus(searchField.current);
   }
   // 2026-12-07: cancelling a changed editor returns focus while its draft still locks the tiles; a disabled
@@ -2842,8 +2854,10 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     // 2026-12-07: when closing gives the cards another width, a card in view travels with them to its new row. Focus
     // returns to its tile without the scroll that would first bring the tile into view: that scroll moved the page
     // under the cards just before they set off. A card out of view is still scrolled to, and its row held after that.
+    // 2026-12-24: so is the tile the reader was opened from, once a link inside it has led to another card.
     const results = resultsRoot.current;
-    const travels = hasPreview && leftColumn !== columnOf(deckPanel) && Boolean(results && holdCardGridRow(results, openedCardId));
+    const ownTile = returnTile().button?.closest<HTMLElement>('[data-virtual-card-cell]')?.dataset.virtualCardCell === openedCardId;
+    const travels = ownTile && hasPreview && leftColumn !== columnOf(deckPanel) && Boolean(results && holdCardGridRow(results, openedCardId));
     if (restoreFocus) restoreCardFocus({ preventScroll: travels });
     if (results && !travels) holdCardGridRow(results, openedCardId);
     startTransition(() => {

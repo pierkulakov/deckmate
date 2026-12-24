@@ -255,9 +255,13 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       return;
     }
     const measured = measure();
+    // 2026-12-24: a card drawn while the others travel has no place to come from and rides its lane. It fades in as a
+    // new card does; at full strength it stood among the travelling cards from one frame to the next.
+    const arrived = performance.now() < reflowEnds ? [...measured.positions].filter(([id, { visible }]) => visible && !positions.has(id)) : [];
     positions = measured.positions;
     containerWidth = measured.bounds.width;
     rootOffset = measured.root;
+    if (tokens) for (const [id, { element }] of arrived) animate(id, element, [{ opacity: 0 }, { opacity: 1 }], tokens.feedback);
   }
 
   // 2026-11-26: a new root or column needs a baseline, not a FLIP. Its first resize delivery comes
@@ -272,6 +276,7 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     stopAll();
     clearLeaving();
     rowsOnly = false;
+    reflowEnds = 0;
     // 2026-11-18: reduced motion needs no snapshots; rebase only on return to animated mode.
     if (reducedMotion.matches) {
       cancelAnimationFrame(fallbackFrame); baselineObserver?.disconnect(); landingObserver.disconnect(); rebasePending = false;
@@ -346,6 +351,9 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     captureOnRelease = Boolean(options.dragging && options.settleDrag);
     const steady = initialized && previousReset === options.resetKey && !options.dragging;
     const reflow = steady && previousReflow !== options.reflowKey;
+    // 2026-12-24: a width that changes together with the view carries nothing over. What was held for it is let go here,
+    // or the next change of width would answer for it.
+    if (!reflow && previousReflow !== options.reflowKey) options.settleReflow?.(false);
     const mayAnimate = steady && previousKey !== options.layoutKey && !reducedMotion.matches && !rebasePending;
     previousKey = options.layoutKey;
     previousReset = options.resetKey;

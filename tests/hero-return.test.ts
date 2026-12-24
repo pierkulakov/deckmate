@@ -616,6 +616,90 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
   });
 
   // 2026-11-10: the running Journey is pinned in the dock above the band, over the row with the reading footer.
+  // 2026-12-24: the cards travel out from under whatever opens in the empty left column. Boxes and DOM order do not show
+  // what is painted on top, so in every frame of a travel the page is asked which element lies at points across the panel.
+  it('keeps every opening deck panel above the cards that travel out from under it', async () => {
+    await evaluate(`(() => {
+      const seen = window.panelCover = { frames: 0, cards: [] };
+      const look = () => {
+        const panel = document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)');
+        if (panel && document.querySelector('.catalog-results[data-card-layout-moving]')) {
+          const box = panel.getBoundingClientRect();
+          seen.frames += 1;
+          for (let x = box.left + 8; x < box.right - 8; x += 24) for (let y = box.top + 8; y < Math.min(box.bottom, innerHeight) - 8; y += 24) {
+            const card = document.elementFromPoint(x, y)?.closest('.catalog-results [data-card-id]');
+            if (card && !seen.cards.includes(card.dataset.cardId)) seen.cards.push(card.dataset.cardId);
+          }
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    })()`);
+    const rail = (panel: number) => `.deck-action-rail button[aria-pressed]:nth-child(${panel} of [aria-pressed])`;
+    for (const [index, name] of ['Info', 'Ordering', 'Tags', 'Activity'].entries()) {
+      await evaluate(`Object.assign(window.panelCover, { frames: 0, cards: [] })`);
+      await click(rail(index + 1));
+      await until(`document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)')`);
+      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+      const cover = await evaluate('window.panelCover') as { frames: number; cards: string[] };
+      expect(cover.frames, name + ': the cards travelled').toBeGreaterThan(0);
+      expect(cover.cards, name + ': cards painted over the panel').toEqual([]);
+      await click(rail(index + 1));
+      await until(`!document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)')`);
+      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    }
+  });
+
+  // 2026-12-24: Sub Cards lies over the cards beside the deck, so a card closed from it gives them back their width as a
+  // card closed from its text does.
+  it('carries the cards to their places when the card closes with Sub Cards open', async () => {
+    await click(tile('hero'));
+    await until(selected('hero'));
+    await click('.card-preview-action-rail [data-card-family]');
+    await until(`document.querySelector('.card-family-slot .card-family-panel')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-section-column');
+    await evaluate(`(() => {
+      const seen = window.closing = { shift: 0, frames: 0 };
+      new PerformanceObserver(list => { for (const entry of list.getEntries()) seen.shift += entry.value; }).observe({ type: 'layout-shift' });
+      const look = () => { if (document.querySelector('.catalog-results[data-card-layout-moving]')) seen.frames += 1; requestAnimationFrame(look); };
+      requestAnimationFrame(look);
+    })()`);
+    await click('.card-preview-tools button');
+    await expectClosed();
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    const closing = await evaluate('window.closing') as { shift: number; frames: number };
+    expect(closing.frames).toBeGreaterThan(0);
+    expect(closing.shift).toBeLessThanOrEqual(0.00001);
+  });
+
+  // 2026-12-24: a card in view travels to its new row without a scroll, but the tile that takes focus back may be another
+  // one, left out of view when a link was followed inside the card.
+  it('scrolls to the tile the reader was opened from when a link has led to another card', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 460, deviceScaleFactor: 1, mobile: false });
+    await render({ family: true });
+    const box = (id: string) => evaluate(`(() => { const box = document.querySelector(${JSON.stringify(tile(id))}).getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, header: document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom }; })()`) as Promise<{ top: number; bottom: number; header: number }>;
+    await click(tile('build'));
+    await until(`${selected('build')} && document.querySelector('.card-preview-document .card-reference-chip')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    await evaluate(`(() => { const port = document.querySelector('.workspace-main'), header = document.querySelector('.deck-open-toolbar');
+      port.scrollTop += document.querySelector(${JSON.stringify(tile('review'))}).getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8; })()`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    await evaluate(`document.querySelector('.card-preview-document .card-reference-chip').scrollIntoView({ block: 'nearest' })`);
+    await click('.card-preview-document .card-reference-chip');
+    await until(`${selected('review')} && document.querySelector('.card-preview-panel .card-preview-title')?.textContent === 'Review Hero'`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    const [left, open] = [await box('build'), await box('review')];
+    expect(left.bottom, 'the opener is out of view').toBeLessThan(left.header);
+    expect(open.top, 'the open card is in view').toBeGreaterThanOrEqual(open.header - 1);
+    await key('Escape');
+    await expectClosed(tile('build'));
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    const returned = await box('build');
+    expect(returned.top).toBeGreaterThanOrEqual(returned.header - 1);
+    expect(returned.bottom).toBeLessThanOrEqual(460);
+  });
+
   it('pins a running Journey in the dock above the reading footer and opens it from the title menu', async () => {
     await openHero();
     expect(await evaluate(`Boolean(document.querySelector('.card-content-reading .card-preview-journey-progress'))`)).toBe(false);

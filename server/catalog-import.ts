@@ -116,7 +116,10 @@ export async function importCards(root: string, edit: CatalogImportEdit): Promis
       state: state === null ? null : writeCardState(state, catalog.formatLanguage), owner, deckId: edit.deckId, trackIds: [], parentId: null };
     if (row.effort !== null) metadata.effort = row.effort;
     if (row.priority !== null) metadata.priority = row.priority;
-    const cardId = row.cardId ?? derivedCardId({ kind: row.kind, title, markdown: row.markdown, owner, effort: row.effort, priority: row.priority, state: row.state, tags: row.tags });
+    const identity = (value: string | null) => derivedCardId({ kind: row.kind, title, markdown: row.markdown, owner: value, effort: row.effort, priority: row.priority, state: row.state, tags: row.tags });
+    // 2026-12-24: a card imported before its Owner text named a member keeps the ID derived from that text.
+    const written = identity(row.owner?.trim() ?? null);
+    const cardId = row.cardId ?? (byId.has(written) ? written : identity(owner));
     metadata.id = cardId.slice(5);
     validateNativeCardMetadata(metadata, metadata.id);
     if (plannedIds.has(cardId)) { skip(serverText(importText).duplicateRow); continue; }

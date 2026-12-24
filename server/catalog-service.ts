@@ -21,6 +21,7 @@ import type { BulkOutcome } from '../src/bulk-contracts.ts';
 import { assertWritable, containedFile, WriteAccessError, type ServerConfig } from './config.ts';
 import { isMechanicPath } from '../src/markdown.ts';
 import type { CatalogCard, CatalogEdit, CatalogQuery, CatalogView } from '../src/catalog-contracts.ts';
+import { resolveMember } from '../src/members.ts';
 import { resolveReference } from '../src/references.ts';
 import { localIsoDate } from '../src/catalog-hand.ts';
 import type { DeckActivityEvent } from '../src/activity-contracts.ts';
@@ -412,11 +413,13 @@ export class CatalogService {
   async search(source: DataSource, query: CatalogQuery, options: { hits: true }): Promise<SearchCard[]>;
   async search(source: DataSource, query: CatalogQuery, options?: { hits?: boolean }): Promise<(CatalogCard & { hits?: SearchHit[] })[]>;
   async search(source: DataSource, query: CatalogQuery, options: { hits?: boolean } = {}): Promise<(CatalogCard & { hits?: SearchHit[] })[]> {
-    await this.get(source);
+    const { members } = await this.get(source);
     const index = this.entry(source).index!;
-    const cards = index.search(query);
+    // 2026-12-24: the index stores Owner labels, while callers may name the member by ID or alias.
+    const resolved = { ...query, owner: resolveMember(query.owner, members ?? []) ?? query.owner };
+    const cards = index.search(resolved);
     if (!options.hits) return cards;
-    try { return await attachSearchHits(this.root(source), cards, index.searchSnippets(query, cards.map(card => card.id))); }
+    try { return await attachSearchHits(this.root(source), cards, index.searchSnippets(resolved, cards.map(card => card.id))); }
     catch (error) {
       if (error instanceof SearchSourceChangedError) throw new CatalogError(409, error.message);
       throw error;

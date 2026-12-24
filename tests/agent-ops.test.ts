@@ -31,6 +31,7 @@ beforeEach(async () => {
     { id: 'agent', label: 'Agent', kind: 'agent', aliases: ['test-client'] },
     { id: 'other', label: 'Other', kind: 'agent', aliases: [] },
     { id: 'human', label: 'Human', kind: 'human', aliases: [] },
+    { id: 'builder', label: 'Build Agent', kind: 'agent', aliases: ['Crew'] },
   ];
   await writeFile(path.join(root, 'tasks/deckmate.md'), renderCatalogManifest(manifest));
   await createManagedMarkdown(root, `cards/${existingId.slice(5)}.md`, {
@@ -106,6 +107,28 @@ it('updates deck and owner, then rejects a stale rev with a recovery step', asyn
   expect(failure).toBeInstanceOf(AgentToolError);
   expect(failure.message).toBe('card changed since rev');
   expect(failure.next).toContain(`call brief with since=${rev}`);
+});
+
+it('assigns and finds a card by the member ID, label or alias', async () => {
+  const filename = path.join(root, `cards/${existingId.slice(5)}.md`);
+  for (const owner of ['builder', 'Build Agent', 'crew']) {
+    await callAgentTool(project, 'update_card', { ref: existingId, owner: null, member: 'agent' });
+    const updated = await callAgentTool(project, 'update_card', { ref: existingId, owner, member: 'agent' });
+    expect(updated.card.owner, owner).toBe('Build Agent');
+    expect(await readFile(filename, 'utf8'), owner).toMatch(/^owner: "?Build Agent"?$/mu);
+    expect((await callAgentTool(project, 'search', { owner })).hits.map(hit => hit.title), owner).toEqual(['Searchable existing']);
+  }
+  expect((await callAgentTool(project, 'search', { owner: 'other' })).hits).toEqual([]);
+});
+
+it('shows the member on a card whose file holds a bare member ID', async () => {
+  const id = 'card:22222222-2222-4222-8222-222222222222';
+  await createManagedMarkdown(root, `cards/${id.slice(5)}.md`, {
+    deckmate: 'card', schema: 1, id: id.slice(5), kind: 'task', title: 'Assigned by ID', state: 'not-started',
+    owner: 'builder', deckId: 'inbox', trackIds: [], parentId: null,
+  }, 'Body.\n');
+  expect((await readProjectCatalog(root)).cards.find(card => card.id === id)).toMatchObject({ owner: 'Build Agent', ownerNote: 'builder' });
+  expect((await callAgentTool(project, 'search', { owner: 'builder' })).hits.map(hit => hit.title)).toEqual(['Assigned by ID']);
 });
 
 it('does not let a combined owner reset and done accept the agents own unreported work', async () => {

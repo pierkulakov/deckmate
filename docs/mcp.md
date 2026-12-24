@@ -61,8 +61,8 @@ next, empty  {"card":null,"next":"No allowed card. Ask the project owner for wor
 next, decision {"decision":{"card":"c-58gsp6mfu4","index":0,"rev":"0123456789ab","question":"Which target FPS?","answer":"60 FPS","by":"maya","target":"features/audio.md:12-18","next":"edit the target, then apply_decision"}}
 brief        {"card":{"ref":"c-58gsp6mfu4","title":"Plan sound for Tidekeeper Ferry","state":"started","deck":"Production","rev":"0123456789ab"},"brief":"…","truncated":false,"readNext":["cards/3c83da5b-a6b4-4b29-9b20-0aace7b274ab.md:1-30"],"changes":{"changed":true,"events":[{"at":"2026-11-11T09:20:11.512Z","by":"maya","what":"state review → done"}]}}
 create_cards {"created":[{"ref":"c-1a2b3c4d5e","title":"Check audio","rev":"001122334455"}],"existing":[],"failed":[]}
-update_card  {"card":{"ref":"c-1a2b3c4d5e","title":"Check audio","state":"started","owner":"builder","deck":"Production","rev":"001122334455"},"changed":["owner","state"]}
-report       {"card":{"ref":"c-1a2b3c4d5e","title":"Check audio","state":"review","owner":"builder","rev":"001122334455"}}
+update_card  {"card":{"ref":"c-1a2b3c4d5e","title":"Check audio","state":"started","owner":"Build Agent","deck":"Production","rev":"001122334455"},"changed":["owner","state"]}
+report       {"card":{"ref":"c-1a2b3c4d5e","title":"Check audio","state":"review","owner":"Build Agent","rev":"001122334455"}}
 ask          {"question":"Which target FPS?","card":"c-58gsp6mfu4","assignee":"maya","target":"c-58gsp6mfu4#Performance","existing":false}
 question     {"rev":"0123456789ab","question":"Which target FPS?","card":{"ref":"c-58gsp6mfu4","title":"Plan sound"},"assignee":"maya","target":"features/audio.md:12-18","decisions":[]}
 answer       {"card":"c-58gsp6mfu4","index":0,"target":"c-58gsp6mfu4#Performance"}

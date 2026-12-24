@@ -195,7 +195,7 @@ The browser store's `edit` remains `Promise<boolean>`: HTTP 200 retains the exis
 | `set-deck-guardians` | `deckId`, `guardianIds`: only these members accept cards of the deck |
 | `set-deck-automation` | `deckId`, `autoTag`, `autoTagKeep`, `templateMarkdown`, `templateOwner`, `templateEffort`, `templatePriority` |
 | `apply-project-template` | `templateId`, `templateHash`, `samples` |
-| `create-journey` | `deckId`, `title`, `steps` |
+| `create-journey` | `deckId`, `title`, `steps`; a new Journey has no zones, so a step `zoneId` other than `default` is refused |
 | `apply-journey` | `cardId`, `journeyId`, `journeyHash`, `stepIds`, `deckAssignments`, `sourceHash` |
 | `update-journey` | `journeyId`, `journeyHash`, `title`, `description`, `zones`, `steps` |
 | `abandon-journey-operation` | `journeyId`, `journalHash` (deletes only the observed journal, no rollback) |
@@ -259,7 +259,7 @@ On a transition into `done`, `set-card-state`, bulk state changes and `add-card-
 |---|---|
 | `POST /api/catalog-batch` | Catalog edits in order, used by the CLI: `{ source: "sandbox", edits: [1..1000] }` → `{ catalog, outcomes }`. Each edit uses the catalog action fields and hash guards; the server supplies `source` and the current `manifestHash`. Each outcome is `{ ok: true, warnings }` or `{ ok: false, status, message, saved }`. Edits are not atomic: a failure is reported per item and later edits can still run. Attachment actions are rejected per item with status 400; use `POST /api/catalog` for them. |
 | `POST /api/catalog-import` | CSV import (one row → one native card). `{ source: "sandbox", manifestHash, optionsHash, deckId, cards[1..5000] }` → report `{ created, unchanged, skipped, warnings }`. |
-| `POST /api/boards` | `{ source, id?, title, hash, scene }` → saved `BoardDocument` with the new `hash`. Scene ≤ 5000 elements / 20 MB. |
+| `POST /api/boards` | `{ source, id?, title, hash, scene }` → saved `BoardDocument` with the new `hash`. Scene ≤ 5000 elements / 20 MB. A `locked` board refuses every save, a `readonly` one every save that does not name another `scene.appState.deckmateAccess` (403). |
 | `POST /api/planning` | `{ source: "sandbox", action, … }`: `update-run`, `save-run-configuration`, `finish-run`, `delete-run`, `resume-runs`, `create-milestone`, `update-milestone`, `delete-milestone`, `pin-milestone`, guarded by `runsHash` / `milestonesHash` (plus `optionsHash` / `manifestHash` where cards or the manifest change) → updated `CatalogView`. Fields: `server/planning-schema.ts`. |
 | `POST /api/notifications/dismiss` | `{ source, memberId, at, cardId? \| stack?: "owned" \| "watching" }`; writes `tasks/deckmate-notifications.md`. |
 | `POST /api/notifications/watch` | `{ source, memberId, cardId, watching, watchHash }` watches or unwatches one card in the same file. |

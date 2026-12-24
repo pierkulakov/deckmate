@@ -200,6 +200,15 @@ it('rejects cyclic, missing, duplicate and traversal step identities before crea
   expect(await readdir(path.join(root, 'tasks'))).toEqual(['deckmate.md']);
 });
 
+it('refuses a new Journey whose step names an undeclared zone before writing a file', async () => {
+  const root = await fixture();
+  await expect(create(root, steps.map(step => ({ ...step, zoneId: 'ghost' })))).rejects.toThrow('Unknown Journey step zone: ghost');
+  expect(await readdir(path.join(root, 'tasks'))).toEqual(['deckmate.md']);
+  // The editor sends every new step in the default zone.
+  const journey = await create(root, steps.map(step => ({ ...step, zoneId: 'default' })));
+  expect(journey.steps.map(step => step.zoneId)).toEqual(['default', 'default', 'default']);
+});
+
 it('requires current source hashes for native metadata and preserves body bytes despite stale central membership', async () => {
   const root = await fixture();
   await create(root);

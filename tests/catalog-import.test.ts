@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { CatalogImportEdit, CatalogImportRow } from '../src/catalog-contracts.ts';
-import { emptyManifest, readProjectCatalog, renderCatalogManifest } from '../server/catalog.ts';
+import { editProjectCatalog, emptyManifest, readProjectCatalog, renderCatalogManifest } from '../server/catalog.ts';
 import { importCards } from '../server/catalog-import.ts';
 import { prepareCardOptionsPatch, readCardOptions } from '../server/card-options.ts';
 import { createManagedMarkdown, type NativeCardMetadata } from '../server/native-cards.ts';
@@ -77,6 +77,19 @@ it('reimporting the same rows creates no duplicates, by derived and explicit IDs
   expect(await readdir(path.join(root, 'cards'))).toHaveLength(3);
   expect(await Promise.all(['tasks/deckmate.md', 'tasks/deckmate-card-options.md'].map(
     relative => readFile(path.join(root, relative))))).toEqual(before);
+});
+
+it('recognizes a row imported before its Owner named a member', async () => {
+  const root = await fixture();
+  const rows = [row({ title: 'Check the export', markdown: 'Body.\n', owner: 'nova' })];
+  const first = await importCards(root, await edit(root, rows));
+  expect(first.created).toHaveLength(1);
+  const catalog = await readProjectCatalog(root);
+  await editProjectCatalog(root, { action: 'configure-members', manifestHash: catalog.manifestHash,
+    members: [...catalog.members!, { id: 'nova', label: 'Nova Agent', kind: 'agent', aliases: [] }] });
+  const second = await importCards(root, await edit(root, rows));
+  expect(second).toMatchObject({ created: [], skipped: [], unchanged: first.created });
+  expect((await readProjectCatalog(root)).cards.map(card => card.owner)).toEqual(['Nova Agent']);
 });
 
 it('never overwrites an occupied card ID and reports duplicate rows within one file', async () => {

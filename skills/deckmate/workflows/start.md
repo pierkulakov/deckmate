@@ -10,7 +10,7 @@ Run commands from the project folder with `deckmate project <command> … --data
 1. List the starters — `deckmate project init --data <project>`
    → each entry has `id`, `title`, `description`, `decks`, `journeys`; pick the closest game template — for a software product, a software starter, keeping `genre` empty and engine `none` unless the person names an applicable engine.
 2. Preview it — `deckmate project init <template> --dry --samples --data <project>`
-   → `items` lists every Space, Deck, Journey, and sample card with `status: create`; nothing is written. Without `--samples` the preview omits the sample cards.
+   → `items` lists every Space, Deck, Journey, tag and sample card with its status, `create` in an empty project; nothing is written. Without `--samples` the preview omits the sample cards.
 3. Apply the approved starter — `deckmate project init <template> --samples --member <id> --data <project>`; its guarded write finds the project's running server or writes the files ([common options](../references/cli.md#common-options)).
    → works in an empty folder without a manifest; Journeys come with the template either way, `--samples` adds example Heroes with their Tasks; the board lands with the manifest at `tasks/deckmate.md`. For a quick look at a filled board instead, run `deckmate init <folder>` (demo project, not a starter).
 4. Install this skill after initialization — `deckmate skills install --project <project>`; it needs the manifest.
@@ -19,7 +19,7 @@ Run commands from the project folder with `deckmate project <command> … --data
 6. Write the project profile — `workflows/profile.md` → `tasks/deckmate-project.md`; its `genre` key selects the genre guide.
 7. Read `genres/<key>.md` and `engines/<engine>.md` for the first playable and its checks; if the board is separate from the engine project, use the engine the person names, not failed file detection.
 8. Propose the first playable: one Hero for the core hypothesis with 3–5 child Tasks, each with one verifiable result (`references/cards.md#task`); get the person's approval of the exact list.
-9. Create the approved cards with `deckmate project create "<title>" --kind <task|hero|doc> --deck <deck-id> --parent <hero-c-ref> --member <you>` ([create](../references/cli.md#create); MCP `create_cards` is the same step); never write card files by hand.
+9. Create the approved cards with `deckmate project create "<title>" --kind <task|hero|doc> --deck <deck-id> --parent <hero-c-ref> --body-file <card.md> --member <you>` ([create](../references/cli.md#create); MCP `create_cards` is the same step); never write card files by hand.
    → Check `map` warnings first, then `find <title> --fields brief` for the saved cards and c-refs.
 10. Put the first Tasks in the builder's Hand — UI drag or HTTP Hand membership (`references/api.md`).
     → `hand <member>` lists them; `next <member>` returns the first ready one.

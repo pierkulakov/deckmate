@@ -767,6 +767,8 @@ export async function createJourney(root: string, catalog: CatalogView, edit: Cr
   if (!validText(edit.title, 120)) throw new Error(serverText(messages).invalidJourneyTitle);
   requireSourceDeck(catalog, edit.deckId);
   orderedSteps(edit.steps);
+  // 2026-12-24: a new Journey declares no Zones; a step naming one would be written but could never be read back.
+  validateStepZones(edit.steps, []);
   for (const step of edit.steps) requireTaskDeck(catalog, step.deckId);
   await assertManifestHash(root, catalog);
   await publishJourney(root, () => assertManifestHash(root, catalog), { id: randomUUID(), version: 1, title: edit.title.trim(),

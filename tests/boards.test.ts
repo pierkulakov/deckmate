@@ -52,6 +52,23 @@ it('rejects stale saves and preserves the actual board', async () => {
   expect((await boards.read('sandbox', first.id)).title).toBe('Новый');
 });
 
+it('keeps a read-only board until a save names another access', async () => {
+  const { root, boards } = await fixture();
+  const drawn: BoardScene = { ...empty, elements: [{ id: 'note', type: 'rectangle' }], appState: { deckmateAccess: 'readonly' } };
+  const board = await boards.save('sandbox', { title: 'Plan', hash: '', scene: drawn });
+  const bytes = await readFile(path.join(root, board.path));
+  // A missing, unknown or legacy field does not ask to unlock the board.
+  for (const appState of [{}, { deckmateAccess: 'open' }, { freetionAccess: 'editable' }, { deckmateAccess: 'readonly' }]) {
+    await expect(boards.save('sandbox', { id: board.id, title: 'Replaced', hash: board.hash, scene: { ...empty, appState } }), JSON.stringify(appState))
+      .rejects.toMatchObject({ status: 403 });
+  }
+  expect((await readFile(path.join(root, board.path))).equals(bytes)).toBe(true);
+  const unlocked = await boards.save('sandbox', { id: board.id, title: board.title, hash: board.hash, scene: { ...drawn, appState: { deckmateAccess: 'editable' } } });
+  expect(unlocked.access).toBe('editable');
+  const edited = await boards.save('sandbox', { id: board.id, title: 'Edited', hash: unlocked.hash, scene: { ...drawn, appState: {} } });
+  expect(edited).toMatchObject({ title: 'Edited', access: 'editable' });
+});
+
 it('flushes the board bytes to disk before the temporary file replaces the board', async () => {
   const { root, boards } = await fixture();
   const probe = await open(path.join(root, '.git', 'HEAD'), 'r');

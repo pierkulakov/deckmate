@@ -69,7 +69,7 @@ const commandSpecs: Record<string, CommandSpec> = {
 /** Placeholders shown in help; a missing hint means the option is a valueless switch. */
 const optionHints: Record<string, string> = {
   source: '<live|sandbox>', data: '<project>', text: '<text>', deck: '<id>', track: '<id>', kind: '<task|hero|doc>',
-  state: '<state>', owner: '<id>', limit: '<n>', fields: '<brief>', lines: '<a-b>', budget: '<tokens>',
+  state: '<state>', owner: '<id|name>', limit: '<n>', fields: '<brief>', lines: '<a-b>', budget: '<tokens>',
   member: '<id>', since: '<timestamp|sourceHash>', 'stale-hours': '<hours>', to: '<id>', target: '<c-ref[#section]>',
   as: '<human-id>', note: '<text>', file: '<path>', reason: '<text>',
   priority: '<high|medium|low>', effort: '<n>', parent: '<c-ref>', key: '<key>', 'body-file': '<path>', tracks: '<a,b>', rev: '<rev>',

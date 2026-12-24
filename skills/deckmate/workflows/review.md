@@ -43,7 +43,7 @@ Not checked: <check and reason, or none>.
 - An agent never accepts its own work; the human project owner accepts — or a configured deck guardian on a guarded deck — in the UI or with `state <c-ref> done --member <id>`.
 - A solo person may accept their own card after a separate self-check against the card's Done criteria.
 - Whether acceptance must stay human-only is a project decision, recorded in the project profile or the team setup.
-- Deckmate enforces the first rule: `done` from an agent that owns the card or wrote its report is refused with 422 ("An agent cannot accept its own work…") through `state`, `report --state done` and bulk changes. A human may accept their own card; an independent agent reviewer can technically accept, so the project decision above still applies.
+- Deckmate enforces the first rule: `done` from an agent that owns or owned the card, or wrote its report, is refused with 422 ("An agent cannot accept its own work…") through `state`, `report --state done` and bulk changes. A human may accept their own card; an independent agent reviewer can technically accept, so the project decision above still applies.
 
 ## Done when
 

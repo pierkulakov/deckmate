@@ -33,7 +33,7 @@ This format is a reference for reading existing cards, not instructions to creat
 
 A native card is one UTF-8 file at `cards/<uuid>.md`; the filename UUID must exactly match frontmatter `id`. Its canonical ID is `card:<uuid>`; UUIDv4 and deterministic UUIDv8 are supported. Commands accept that full ID or the c-ref they print, but file links use full canonical IDs.
 
-Required frontmatter keys are `deckmate: card`, `schema: 1`, `id`, `kind: task | hero | doc`, single-line `title`, `state`, `owner`, `deckId`, `trackIds`, and `parentId`. YAML strings are quoted, especially titles containing colons; unset state/owner/deck/parent use explicit `null`, and no Tracks uses `[]`. Optional keys are `iteration` (nonnegative integer or null), `dependsOn` (unique canonical card IDs), `effort` (finite number ≥ 0 or null), `priority` (`high | medium | low` or null), and Journey provenance managed by Deckmate. Markdown after the closing `---` is the card body. New Tasks start `not-started`; change an existing card's state with `deckmate project state`, which records the transition and its reason.
+Required frontmatter keys are `deckmate: card` (legacy `freetion: card`), `schema: 1`, `id`, `kind: task | hero | doc`, single-line `title`, `state`, `owner`, `deckId`, `trackIds`, and `parentId`. YAML strings are quoted, especially titles containing colons; unset state/owner/deck/parent use explicit `null`, and no Tracks uses `[]`. Optional keys are `iteration` (nonnegative integer or null), `dependsOn` (unique canonical card IDs), `effort` (finite number ≥ 0 or null), `priority` (`high | medium | low` or null), and Journey provenance managed by Deckmate. Markdown after the closing `---` is the card body. New Tasks start `not-started`; a project whose manifest has no `formatLanguage: en` stores the state in Russian: `план` not-started, `обсуждаем` discussing, `итерация` in-iteration, `в работе` started, `приёмка` review, `принято` done, `не делаем` wont-do. Commands use the English ids in both. Change an existing card's state with `deckmate project state`, which records the transition and its reason.
 
 Example dependent Task:
 
@@ -66,7 +66,7 @@ The route is visible at 1280×720 from the ferry to the gate; run the harbor pla
 
 Manifest `members` is the team registry (`id`, `label`, `kind`, `aliases`); `membership` holds deck links/overrides for imported cards. Use a registered `kind: agent` entry's `id` for agent commands; register one with approval as described in [team setup](../workflows/team.md). When the person names someone missing from the registry, ask whether to act as an existing id or to register the new one; never act under an unregistered id.
 
-Choose `deckId`, Track IDs and parent IDs from `map`/`show`; do not add native cards to manifest `membership`. `owner` accepts a person/agent label or explicit alias and does not manage Hand membership. Deck compatibility is strict:
+Choose `deckId`, Track IDs and parent IDs from `map`/`show`; do not add native cards to manifest `membership`. `owner` accepts a person/agent label, explicit alias or member ID and does not manage Hand membership. Deck compatibility is strict:
 
 | Deck kind | Accepted card kinds |
 |---|---|
@@ -133,7 +133,7 @@ Keep one top-level list item per question in the concerned card's Open questions
 
 - `ask` stores the question on that card with an optional human `@member` addressee and an optional target (`c-ref` or `c-ref#section`; the same card by default); it does not create a separate Task.
 - `question <c-ref#N>` returns the chat package and exact target range; discuss it with the addressee, which may be null if no human is registered.
-- `answer <c-ref#N> … --as <human>` records the approved answer in `## Decided` (legacy `## Решено`) and removes the open item.
-- All unapplied decisions form the pool returned by `next` before ordinary Tasks; any Task with an open question waits in `next`, even if no addressee is named.
-- Edit the supplied target, then `apply <c-ref> <index>` / MCP `apply_decision` with its zero-based decision index; the brief shows open questions and decisions still to apply.
+- `answer <c-ref#N> "<answer>" --as <human> --member <you> --rev <rev>` records the approved answer in the card's Decided section (legacy `Решено`) and removes the open item; `rev` comes from `question`.
+- `next` returns unapplied decisions one at a time, before any Task, and skips a Task with an open question even if no addressee is named.
+- Edit the supplied target, then `apply <c-ref> <index> --rev <rev>` / MCP `apply_decision` with the zero-based `index` and the `rev` from `next`; the brief shows open questions and decisions still to apply.
 - Match saved question text exactly. Question punctuation is Markdown-escaped in the file (for example, `\?`, `\,`), while commands return plain text.

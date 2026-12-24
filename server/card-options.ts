@@ -198,7 +198,7 @@ export async function readCardOptions(root: string): Promise<CardOptionsSource> 
 
 export function previousOwnerPatch(card: CatalogCard, members: CatalogMember[], nextOwner: string | null): Pick<CardOptions, 'previousOwnerIds'> | null {
   if (card.owner === nextOwner) return null;
-  const ownerId = memberIdForOwner(card.owner, members) ?? members.find(member => member.id === card.owner)?.id;
+  const ownerId = memberIdForOwner(card.owner, members);
   if (!ownerId || card.previousOwnerIds?.includes(ownerId)) return null;
   return { previousOwnerIds: [...card.previousOwnerIds ?? [], ownerId] };
 }

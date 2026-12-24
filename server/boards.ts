@@ -7,7 +7,7 @@ import { CatalogError } from './catalog-service.ts';
 import { appendActivity, describeBoardSave } from './activity.ts';
 import { projectLanguage } from './project-language.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
-import { boardAccessOf, boardCardIdOf, type BoardAccess, type BoardDocument, type BoardScene, type BoardSummary } from '../src/board-contracts.ts';
+import { BOARD_ACCESS_KEY, boardAccessOf, boardCardIdOf, type BoardAccess, type BoardDocument, type BoardScene, type BoardSummary } from '../src/board-contracts.ts';
 import { assertCatalogCoverFile, decodeCatalogCover, storeCatalogCover } from './catalog-covers.ts';
 import { withinRoot, writeDurably } from './guarded-files.ts';
 import { BoardSceneSafetyError, boardImageMimeTypes, boardSafetyText, maximumBoardBytes, maximumBoardImageBytes, sanitizeBoardScene, type BoardSafetyIssue } from '../src/board-scene-safety.ts';
@@ -156,8 +156,10 @@ export class Boards {
       // but a save that switches the state stays open — the «…» menu is the unlock path.
       const storedAccess: BoardAccess = current ? boardAccessOf(JSON.parse(current.toString('utf8')) as BoardScene) : 'editable';
       const nextAccess = boardAccessOf(scene);
+      // 2026-12-24: only the current field asks for a switch; a scene without it leaves a Read Only board closed.
+      const requestedAccess = scene.appState[BOARD_ACCESS_KEY] ?? 'readonly';
       if (storedAccess === 'locked') throw new CatalogError(403, serverText(messages).boardLocked);
-      if (storedAccess === 'readonly' && nextAccess === 'readonly') throw new CatalogError(403, serverText(messages).boardReadOnly);
+      if (storedAccess === 'readonly' && requestedAccess === 'readonly') throw new CatalogError(403, serverText(messages).boardReadOnly);
       const temporary = `${filename}.${randomUUID()}.tmp`;
       let renamed = false;
       let savedHash = '';

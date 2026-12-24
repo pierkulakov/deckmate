@@ -195,7 +195,7 @@ The browser store's `edit` remains `Promise<boolean>`: HTTP 200 retains the exis
 | `set-deck-guardians` | `deckId`, `guardianIds`: only these members accept cards of the deck |
 | `set-deck-automation` | `deckId`, `autoTag`, `autoTagKeep`, `templateMarkdown`, `templateOwner`, `templateEffort`, `templatePriority` |
 | `apply-project-template` | `templateId`, `templateHash`, `samples` |
-| `create-journey` | `deckId`, `title`, `steps` |
+| `create-journey` | `deckId`, `title`, `steps`; a new Journey has no zones, so a step `zoneId` other than `default` is refused |
 | `apply-journey` | `cardId`, `journeyId`, `journeyHash`, `stepIds`, `deckAssignments`, `sourceHash` |
 | `update-journey` | `journeyId`, `journeyHash`, `title`, `description`, `zones`, `steps` |
 | `abandon-journey-operation` | `journeyId`, `journalHash` (deletes only the observed journal, no rollback) |

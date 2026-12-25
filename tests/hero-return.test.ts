@@ -689,10 +689,10 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await click(opener);
     await until(`${selected('hero')} && document.querySelector('.card-title-edit:not(:disabled)')`);
     await waitForLayout(evaluate, '.catalog-results, .card-preview');
-    const shown = () => evaluate(`(() => { const box = document.querySelector(${JSON.stringify(opener)}).getBoundingClientRect(), header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
-      return (Math.min(box.bottom, innerHeight) - Math.max(box.top, header)) / box.height; })()`) as Promise<number>;
+    const shown = () => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(), header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+      return (Math.min(box.bottom, innerHeight) - Math.max(box.top, header)) / box.height; }`, opener) as Promise<number>;
     // Five rows further down, where the pinned header stays pinned whichever row is kept.
-    await evaluate(`(() => { const port = document.querySelector('.workspace-main'); port.scrollTop += document.querySelector(${JSON.stringify(opener)}).getBoundingClientRect().bottom + 5 * 163 - innerHeight / 2; })()`);
+    await callFunction(`selector => { document.querySelector('.workspace-main').scrollTop += document.querySelector(selector).getBoundingClientRect().bottom + 5 * 163 - innerHeight / 2; }`, opener);
     await waitForLayout(evaluate, '.catalog-results, .card-preview');
     expect(await shown(), 'the Hero is out of view').toBeLessThanOrEqual(0);
     await click('.card-preview-action-rail [data-card-family]');
@@ -709,8 +709,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
   it('scrolls to the tile the reader was opened from when a link has led to another card', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 460, deviceScaleFactor: 1, mobile: false });
     await render({ family: true });
-    const box = (id: string) => evaluate(`(() => { const box = document.querySelector(${JSON.stringify(tile(id))}).getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom, header: document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom }; })()`) as Promise<{ top: number; bottom: number; header: number }>;
+    const box = (id: string) => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, header: document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom }; }`, tile(id)) as Promise<{ top: number; bottom: number; header: number }>;
     await click(tile('build'));
     await until(`${selected('build')} && document.querySelector('.card-preview-document .card-reference-chip')`);
     await waitForLayout(evaluate, '.catalog-results, .card-preview');

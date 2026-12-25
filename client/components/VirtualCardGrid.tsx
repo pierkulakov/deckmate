@@ -71,7 +71,6 @@ function gridMetrics(grid: HTMLElement): GridMetrics {
   const tileWidth = tracks[0] ?? cssPixels(style.getPropertyValue('--tile-width'));
   const tileHeight = cssPixels(style.getPropertyValue('--tile-height'));
   const contentWidth = grid.clientWidth - cssPixels(style.paddingLeft) - cssPixels(style.paddingRight);
-  // Old cell column positions can create implicit tracks during resize; count only tracks that fit the new width.
   const columns = Math.max(1, Math.floor((contentWidth + columnGap + .5) / (tileWidth + columnGap)));
   return { columns, tileWidth, tileHeight, columnWidth: tileWidth + columnGap, rowHeight: tileHeight + rowGap,
     insetLeft: cssPixels(style.borderLeftWidth) + cssPixels(style.paddingLeft),
@@ -135,6 +134,8 @@ const reflowStep = 8;
 type CellRange = { start: number; end: number };
 /** The window after a change of column count: `travelling` keeps the drawn cells that the view no longer needs. */
 function reflowWindow(drawn: CellRange, wanted: CellRange, step: number, travelling: boolean, rowHeld: boolean): CellRange {
+  // 2026-12-25: a lane that ends up out of view wants no cells, but the ones a person sees still travel off the screen.
+  if (travelling && wanted.end <= wanted.start) return drawn;
   // The view has left the drawn cells, so none of them can travel into it. With a row held, the scroll that puts it
   // back is still to come and will bring the view to these very cells.
   if (drawn.end <= wanted.start || drawn.start >= wanted.end) return rowHeld ? drawn : wanted;
@@ -147,6 +148,10 @@ function reflowWindow(drawn: CellRange, wanted: CellRange, step: number, travell
 }
 /** What the lanes measured in one frame may draw anew between them while a reflow fills in. */
 type FrameStep = { cells: number };
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 2026-12-24: with reduced motion nothing travels between the steps, and a grid filled in pieces only flickers. The rows
+// in view are then drawn at once, in the frame of the change as well.
+const frameStep = (): FrameStep => ({ cells: reducedMotion() ? Infinity : reflowStep });
 
 /** The workspace's scroll owner, which positions everything it scrolls. */
 const scrollOwner = (element: HTMLElement) => element.closest<HTMLElement>('.workspace-main');
@@ -169,6 +174,9 @@ function laidOutTop(grid: HTMLElement, port: HTMLElement | null, drawnTop: numbe
 interface HeldRow { root: HTMLElement; cell: HTMLElement; top: number; scroller: HTMLElement; expires: number; until: AbortController }
 let heldRow: HeldRow | null = null;
 function releaseHeldRow() { heldRow?.until.abort(); heldRow = null; }
+// 2026-12-25: the card that last stood for the first row in view. At another width a row starts with another card, and
+// closing a panel with that one held left the page a row away from where it stood when the panel opened.
+let firstRowCard: string | undefined;
 
 /**
  * What is drawn in the scrollport beside the cards: for each sibling of the root and of its ancestors, the part of it
@@ -199,30 +207,41 @@ function sameDrawn(before: Map<HTMLElement, string>, after: Map<HTMLElement, str
  * Fewer or more cards fit in a row afterwards, so every card below the first row lands elsewhere. The row of the card
  * the change is about keeps its place on the screen, or the first row in view when there is no such card: the person
  * goes on looking at the cards they were looking at. settleCardGridRow restores the row once the change is laid out.
- * Returns whether the row held is the card's own, which it is while the card is in view.
+ * 2026-12-25: the pinned header and the selection bar cover the top of the scrollport. A row behind them is not in view,
+ * and the first row in view is the first that shows at least half of itself: held for its last few pixels, a row would
+ * let the one a person reads move away.
+ * Returns whether the card itself shows at least half, so that focus can return to it where it stands.
  */
 export function holdCardGridRow(root: HTMLElement, cardId?: string): boolean {
   releaseHeldRow();
   const scroller = scrollOwner(root);
   if (!scroller) return false;
-  const top = scroller.getBoundingClientRect().top + scroller.clientTop, bottom = top + scroller.clientHeight;
+  const edge = scroller.getBoundingClientRect().top + scroller.clientTop, bottom = edge + scroller.clientHeight;
+  const top = edge + cssPixels(getComputedStyle(root).getPropertyValue('--catalog-content-offset'));
   let found: { cell: HTMLElement; top: number } | null = null;
-  let own = false;
+  let ownShows = false;
   for (const cell of root.querySelectorAll<HTMLElement>('[data-virtual-card-cell]')) {
-    const rect = cell.getBoundingClientRect();
-    if (!rect.height || rect.bottom <= top || rect.top >= bottom) continue;
-    own = Boolean(cardId) && cell.dataset.virtualCardCell === cardId;
-    if (!found || own) found = { cell, top: rect.top };
-    if (!cardId || own) break;
+    const rect = cell.getBoundingClientRect(), id = cell.dataset.virtualCardCell;
+    const shown = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+    if (!rect.height || shown <= 0) continue;
+    const half = shown >= rect.height / 2;
+    if (cardId) {
+      if (id === cardId) { found = { cell, top: rect.top }; ownShows = half; break; }
+      if (!found && half) found = { cell, top: rect.top };
+      continue;
+    }
+    if (found && Math.abs(rect.top - found.top) >= 1) break;
+    if (half && (!found || id === firstRowCard)) found = { cell, top: rect.top };
   }
-  if (!found) return own;
-  // A change that never arrives must not move the scrollport under a later, unrelated one. 2026-12-24: nor does the row
-  // outlive the press it was held for. A wheel step made before a slow change lands is the person's own scroll, and the
-  // row would take it back; the next press holds a row of its own.
-  const until = new AbortController();
-  for (const type of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(type, releaseHeldRow, { capture: true, passive: true, signal: until.signal });
+  if (!found) return false;
+  if (!cardId) firstRowCard = found.cell.dataset.virtualCardCell;
+  // A change that never arrives must not move the scrollport under a later, unrelated one. 2026-12-25: a scroll made
+  // before a slow change lands is the person's own, by wheel, finger, key or scrollbar, and the row would take it back.
+  // The event of a scroll made just before the hold arrives after it and finds the page where the hold found it.
+  const until = new AbortController(), heldAt = scroller.scrollTop;
+  scroller.addEventListener('scroll', () => { if (scroller.scrollTop !== heldAt) releaseHeldRow(); }, { passive: true, signal: until.signal });
   heldRow = { ...found, root, scroller, expires: performance.now() + 2000, until };
-  return own;
+  return ownShows;
 }
 
 /**
@@ -243,6 +262,12 @@ export function settleCardGridRow(rewrapped: boolean): void {
   const beside = drawnBesideCards(held.root, scroller);
   scroller.scrollTop = before + rect.top - held.top;
   if (!sameDrawn(beside, drawnBesideCards(held.root, scroller))) scroller.scrollTop = before;
+  // The rows this scroll brings into view are drawn on the next frame, among the travelling cards. With reduced motion
+  // nothing travels and that frame would show empty places, so they are drawn before it is painted.
+  if (reducedMotion()) flushSync(() => {
+    const clips: FrameClips = new Map();
+    for (const [grid, entry] of resizedGrids) if (held.root.contains(grid)) entry.measure(clips);
+  });
 }
 
 /**
@@ -252,11 +277,11 @@ export function settleCardGridRow(rewrapped: boolean): void {
  */
 export function measureCardGrids(root: HTMLElement): void {
   const clips: FrameClips = new Map();
-  for (const [grid, entry] of resizedGrids) if (root.contains(grid) && entry.columnsChanged()) entry.measure(clips);
+  for (const [grid, entry] of resizedGrids) if (root.contains(grid) && entry.columnsChanged()) entry.measure(clips, true);
 }
 
 type FrameClips = Map<HTMLElement, Clip>;
-type Measure = (clips?: FrameClips, step?: FrameStep) => void;
+type Measure = (clips?: FrameClips, step?: FrameStep, announced?: boolean) => void;
 
 function visibleBounds(ancestor: HTMLElement | null, clips: FrameClips): Clip {
   if (!ancestor) return { top: 0, bottom: window.innerHeight };
@@ -279,9 +304,7 @@ function scheduleMeasure(measure: Measure) {
   pendingMeasures.add(measure);
   if (!windowFrame) windowFrame = requestAnimationFrame(() => {
     windowFrame = 0; const pending = [...pendingMeasures]; pendingMeasures.clear();
-    const clips: FrameClips = new Map();
-    // 2026-12-24: with reduced motion nothing travels between the steps; a grid filled in pieces only flickered.
-    const step: FrameStep = { cells: matchMedia('(prefers-reduced-motion: reduce)').matches ? Infinity : reflowStep };
+    const clips: FrameClips = new Map(), step = frameStep();
     for (const read of pending) read(clips, step);
   });
 }
@@ -298,7 +321,7 @@ function cancelMeasure(measure: Measure) {
 // Only a changed column count commits at once: a synchronous commit also runs the effects that were left for after the
 // paint, and a deck that is still arriving resizes its grids with every batch of tiles. A change of width that its
 // owner announces is measured earlier still, in the commit that makes it (measureCardGrids).
-type ResizedGrid = { columnsChanged: () => boolean; measure: Measure; schedule: () => void };
+type ResizedGrid = { columnsChanged: () => boolean; measure: (clips: FrameClips, announced?: boolean) => void; schedule: () => void };
 const resizedGrids = new Map<Element, ResizedGrid>();
 let resizeObserver: ResizeObserver | null = null;
 function observeResize(grid: HTMLElement, resized: ResizedGrid): () => void {
@@ -371,7 +394,7 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
     let trim = 0;
     const port = scrollOwner(grid);
     const schedule = () => { if (active) scheduleMeasure(measure); };
-    const measure = (clips: FrameClips = new Map(), step: FrameStep = { cells: reflowStep }) => {
+    const measure = (clips: FrameClips = new Map(), step = frameStep(), announced = false) => {
       if (!active) return;
       // 2026-11-26: the cover flies on its own surface. The workbench only fades, so its layout is already final.
       const bounds = grid.getBoundingClientRect();
@@ -392,11 +415,13 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
       const drawn = drawnWindow.current;
       const now = performance.now();
       const reflowed = Boolean(drawn && drawn.columns !== metrics.columns);
-      if (reflowed) {
+      // 2026-12-25: only an announced change is a travel to fill in behind. When the window or a panel is resized the
+      // cards are at their new places at once, and the whole window is drawn with them.
+      if (reflowed) filling = announced;
+      if (reflowed && announced) {
         // The cards travel for --motion-material; the cells that end outside the window leave a little after that.
         const hold = readDurationMs('--motion-material') + readDurationMs('--motion-feedback');
         travelEnds = now + hold;
-        filling = true;
         window.clearTimeout(trim);
         trim = window.setTimeout(schedule, hold);
       }
@@ -408,9 +433,11 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
         // drawn riding the travelling container, through the view and out of it; it is added once the travel ends.
         const travelling = now < travelEnds;
         const target = travelling ? rowsInView(0) : wanted;
-        range = reflowWindow(kept, target, reflowed ? 0 : Math.max(0, step.cells), travelling, reflowed && Boolean(heldRow && now <= heldRow.expires));
+        const budget = reflowed && step.cells !== Infinity ? 0 : Math.max(0, step.cells);
+        const rowHeld = reflowed && heldRow !== null && now <= heldRow.expires;
+        range = reflowWindow(kept, target, budget, travelling, rowHeld);
         step.cells -= Math.max(0, kept.start - range.start) + Math.max(0, range.end - kept.end);
-        if (range.start > target.start || range.end < target.end) schedule();
+        if (target.start < target.end && (range.start > target.start || range.end < target.end)) schedule();
         else if (!travelling) filling = false;
       }
       const next: GridWindow = { ...metrics, ...range, interactionIds: interactionIds(grid) };
@@ -424,7 +451,7 @@ export function VirtualCardGrid({ cards, enabled, pinnedIds, fill, onReserved, c
     measure();
     const unobserve = observeResize(grid, {
       columnsChanged: () => gridMetrics(grid).columns !== (drawnWindow.current?.columns ?? 0),
-      measure: clips => { cancelMeasure(measure); measure(clips); },
+      measure: (clips, announced) => { cancelMeasure(measure); measure(clips, frameStep(), announced); },
       schedule,
     });
     const onScroll = (event: Event) => { if (event.target === document || (event.target instanceof Element && event.target.contains(grid))) schedule(); };

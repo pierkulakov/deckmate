@@ -255,13 +255,21 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
       return;
     }
     const measured = measure();
-    // 2026-12-24: a card drawn while the others travel has no place to come from and rides its lane. It fades in as a
-    // new card does; at full strength it stood among the travelling cards from one frame to the next.
-    const arrived = performance.now() < reflowEnds ? [...measured.positions].filter(([id, { visible }]) => visible && !positions.has(id)) : [];
+    const arrived = performance.now() < reflowEnds ? [...measured.positions].filter(([id]) => !id.startsWith('group:') && !positions.has(id)) : [];
     positions = measured.positions;
     containerWidth = measured.bounds.width;
     rootOffset = measured.root;
-    if (tokens) for (const [id, { element }] of arrived) animate(id, element, [{ opacity: 0 }, { opacity: 1 }], tokens.feedback);
+    for (const [, { element }] of arrived) fadeIn(element);
+  }
+
+  /**
+   * 2026-12-24: a card drawn while the others travel has no place to come from and rides its lane. It fades in as a new
+   * card does; at full strength it stood among the travelling cards from one frame to the next. The fade is no part of
+   * the travel: a press that turns the cards back, a scroll or the end of the travel lets it finish. A card still out of
+   * view fades as well, because its lane may carry it in before the frame is painted.
+   */
+  function fadeIn(element: HTMLElement) {
+    if (tokens && typeof element.animate === 'function') trackMotion(element.animate([{ opacity: 0 }, { opacity: 1 }], tokens.feedback));
   }
 
   // 2026-11-26: a new root or column needs a baseline, not a FLIP. Its first resize delivery comes
@@ -335,12 +343,14 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
    */
   function land(settle: CardLayoutMotionOptions['settleReflow'], animate: boolean) {
     landingQueued = false;
-    const rewrapped = Math.abs(container.getBoundingClientRect().width - containerWidth) >= 1;
+    const { width } = container.getBoundingClientRect();
+    const rewrapped = Math.abs(width - containerWidth) >= 1;
     // A travel that is still under way stops here, so the held row is put back in the layout as it stands.
     const halted = haltMotion();
     settle?.(rewrapped);
     // With the same width the panel only took the place of another one and no card has anywhere to travel.
-    if (!rewrapped || !animate) { scheduleRebase(); return; }
+    // The width is kept for the next press, which can come before the observer delivers it.
+    if (!rewrapped || !animate) { containerWidth = width; scheduleRebase(); return; }
     travel(true, halted);
     // The rows the grids drew for the new width have just been read.
     windowObserver.takeRecords();
@@ -447,7 +457,8 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     const carriedIntoView = (position: CardPosition, by: Offset) => Boolean(by.left || by.top)
       && inWindow(position.x + by.left, position.y + by.top, position.width, position.height);
     if (reflow) {
-      reflowEnds = performance.now() + move.duration;
+      // The grids go on filling in for as long (VirtualCardGrid), on a slow processor past the landing.
+      reflowEnds = performance.now() + move.duration + feedback.duration;
       rootTravel = { left: previousRoot.left + drift.left - next.root.left, top: previousRoot.top + drift.top - next.root.top };
       const slide = (id: string, element: HTMLElement, left: number, top: number) => {
         if (Math.abs(left) < .5 && Math.abs(top) < .5) return;
@@ -472,7 +483,9 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
     const followerExit = { duration: move.duration * followerHidden, easing: feedback.easing };
     // Reads above, animation writes below; never alternate layout reads and
     // writes per card. Only visible, stable-size cards need spatial motion.
-    for (const [id, position] of previous) {
+    // 2026-12-25: a fading copy is placed in the window, and in a reflow its lane and container are on their way
+    // themselves and would carry it along. Cards that leave together with the change of width are gone at once.
+    if (!reflow) for (const [id, position] of previous) {
       if (id.startsWith('group:')) continue;
       if (!next.positions.has(id) && wasVisible(position) && !position.element.isConnected) {
         fadeOut(position, shift, id.startsWith('follow:') ? followerExit : move);
@@ -513,7 +526,10 @@ function createLayoutMotion(container: HTMLElement): LayoutMotionController {
   }
 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
-    if (!reducedMotion.matches && Math.abs(entry.borderBoxSize[0].inlineSize - containerWidth) >= 1) scheduleRebase();
+    const width = entry.borderBoxSize[0].inlineSize;
+    // With reduced motion no baseline is read, but a reflow still asks whether the cards got another width.
+    if (reducedMotion.matches) containerWidth = width;
+    else if (Math.abs(width - containerWidth) >= 1) scheduleRebase();
   }) : null;
   observer?.observe(container);
   // 2026-11-05: virtual rows commit after the scroll callback; rebase on that commit, never animate windowing.

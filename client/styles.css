@@ -485,10 +485,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; text-a
   .catalog-content-layout.has-preview > .catalog-preview-slot::before { content: ''; position: absolute; z-index: -1; inset: 0 -8px 0 0; background: var(--ground); }
   /* 2026-12-24: Overview, Ordering, Tags and Activity open in the empty column over the cards as well; without a ground
      and a place above them the cards travelled across the panel's text. A panel scrolls, so its ground lies on the
-     panel itself, under the glass face, and a flat shadow carries it over the gap to the divider. */
-  .catalog-content-layout > :is(.deck-overview, .deck-summary) { z-index: 1; background: var(--ground); box-shadow: 8px 0 0 var(--ground); }
-  .catalog-content-layout > .deck-overview { background: var(--glass-face), var(--ground); box-shadow: var(--glass-rim), var(--glass-lift), 8px 0 0 var(--ground); }
-  .catalog-content-layout.has-preview.is-landing { grid-template-columns: minmax(0, 1fr); }
+     panel itself, under the glass face, and flat shadows carry it over the gap to the divider and over the 12px that a
+     full panel leaves at the bottom of the window. */
+  .catalog-content-layout > :is(.deck-overview, .deck-summary) { --panel-ground: 8px 0 0 var(--ground), 0 12px 0 var(--ground), 8px 12px 0 var(--ground); z-index: 1; background: var(--ground); box-shadow: var(--panel-ground); }
+  .catalog-content-layout > .deck-overview.glass-sheet { background: var(--glass-face), var(--ground); box-shadow: var(--glass-rim), var(--glass-lift), var(--panel-ground); }
+  /* The ring of the pressed card would stand out to the left of the sheet that has just covered it. */
+  .catalog-content-layout.has-preview.is-landing { grid-template-columns: minmax(0, 1fr); overflow-x: clip; }
   .catalog-content-layout.has-preview.is-landing > :is(.catalog-preview-slot, .catalog-results) { grid-area: 1 / 1; }
   .catalog-content-layout.has-preview.is-landing > .catalog-preview-slot { justify-self: start; width: max(min(420px, 100%), min(var(--left-panel-width, 503px), 62%)); }
   .catalog-content-layout.has-preview.is-landing > .catalog-resize-handle { display: none; }

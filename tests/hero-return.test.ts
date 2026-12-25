@@ -615,39 +615,45 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await state()).toEqual({ offset: null, top: null, dimmed: false, inert: false, cardLive: true });
   });
 
-  // 2026-11-10: the running Journey is pinned in the dock above the band, over the row with the reading footer.
   // 2026-12-24: the cards travel out from under whatever opens in the empty left column. Boxes and DOM order do not show
-  // what is painted on top, so in every frame of a travel the page is asked which element lies at points across the panel.
+  // what is painted on top, so in every frame of a travel the page is asked which element lies where a card and the panel
+  // meet, and the panel's ground has to be opaque for the card not to show through.
   it('keeps every opening deck panel above the cards that travel out from under it', async () => {
+    const panel = '.catalog-content-layout > :is(.deck-overview, .deck-summary)';
+    const rail = (index: number) => `.deck-action-rail button[aria-pressed]:nth-child(${index} of [aria-pressed])`;
     await evaluate(`(() => {
-      const seen = window.panelCover = { frames: 0, cards: [] };
+      const seen = window.panelCover = { met: 0, above: [], ground: '', stop: () => cancelAnimationFrame(next) };
       const look = () => {
-        const panel = document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)');
-        if (panel && document.querySelector('.catalog-results[data-card-layout-moving]')) {
-          const box = panel.getBoundingClientRect();
-          seen.frames += 1;
-          for (let x = box.left + 8; x < box.right - 8; x += 24) for (let y = box.top + 8; y < Math.min(box.bottom, innerHeight) - 8; y += 24) {
-            const card = document.elementFromPoint(x, y)?.closest('.catalog-results [data-card-id]');
-            if (card && !seen.cards.includes(card.dataset.cardId)) seen.cards.push(card.dataset.cardId);
-          }
+        next = requestAnimationFrame(look);
+        const panel = document.querySelector(${JSON.stringify(panel)});
+        if (!panel || !document.querySelector('.catalog-results[data-card-layout-moving]')) return;
+        const box = panel.getBoundingClientRect();
+        seen.ground = getComputedStyle(panel).backgroundColor;
+        for (const card of document.querySelectorAll('.catalog-results [data-card-id]')) {
+          const rect = card.getBoundingClientRect();
+          const left = Math.max(rect.left, box.left), right = Math.min(rect.right, box.right), top = Math.max(rect.top, box.top), bottom = Math.min(rect.bottom, box.bottom, innerHeight);
+          if (right - left < 4 || bottom - top < 4) continue;
+          seen.met += 1;
+          if (!panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) seen.above.push(card.dataset.cardId);
         }
-        requestAnimationFrame(look);
       };
-      requestAnimationFrame(look);
+      let next = requestAnimationFrame(look);
     })()`);
-    const rail = (panel: number) => `.deck-action-rail button[aria-pressed]:nth-child(${panel} of [aria-pressed])`;
-    for (const [index, name] of ['Info', 'Ordering', 'Tags', 'Activity'].entries()) {
-      await evaluate(`Object.assign(window.panelCover, { frames: 0, cards: [] })`);
-      await click(rail(index + 1));
-      await until(`document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)')`);
-      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
-      const cover = await evaluate('window.panelCover') as { frames: number; cards: string[] };
-      expect(cover.frames, name + ': the cards travelled').toBeGreaterThan(0);
-      expect(cover.cards, name + ': cards painted over the panel').toEqual([]);
-      await click(rail(index + 1));
-      await until(`!document.querySelector('.catalog-content-layout > :is(.deck-overview, .deck-summary)')`);
-      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
-    }
+    try {
+      for (const [index, name] of ['Info', 'Ordering', 'Tags', 'Activity'].entries()) {
+        await evaluate(`Object.assign(window.panelCover, { met: 0, above: [], ground: '' })`);
+        await click(rail(index + 1));
+        await until(`document.querySelector(${JSON.stringify(panel)})`);
+        await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+        const cover = await evaluate('({ ...window.panelCover, stop: undefined })') as { met: number; above: string[]; ground: string };
+        expect(cover.met, name + ': cards met the panel on their way').toBeGreaterThan(0);
+        expect(cover.above, name + ': cards painted over the panel').toEqual([]);
+        expect(cover.ground, name + ': an opaque ground').toMatch(/^rgb\(/u);
+        await click(rail(index + 1));
+        await until(`!document.querySelector(${JSON.stringify(panel)})`);
+        await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+      }
+    } finally { await evaluate('window.panelCover.stop()'); }
   });
 
   // 2026-12-24: Sub Cards lies over the cards beside the deck, so a card closed from it gives them back their width as a
@@ -659,17 +665,43 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await until(`document.querySelector('.card-family-slot .card-family-panel')`);
     await waitForLayout(evaluate, '.catalog-results, .card-section-column');
     await evaluate(`(() => {
-      const seen = window.closing = { shift: 0, frames: 0 };
-      new PerformanceObserver(list => { for (const entry of list.getEntries()) seen.shift += entry.value; }).observe({ type: 'layout-shift' });
-      const look = () => { if (document.querySelector('.catalog-results[data-card-layout-moving]')) seen.frames += 1; requestAnimationFrame(look); };
-      requestAnimationFrame(look);
+      const shifts = new PerformanceObserver(list => { for (const entry of list.getEntries()) seen.shift += entry.value; });
+      const seen = window.closing = { shift: 0, frames: 0, stop: () => { cancelAnimationFrame(next); shifts.disconnect(); } };
+      shifts.observe({ type: 'layout-shift' });
+      const look = () => { next = requestAnimationFrame(look); if (document.querySelector('.catalog-results[data-card-layout-moving]')) seen.frames += 1; };
+      let next = requestAnimationFrame(look);
     })()`);
+    try {
+      await click('.card-preview-tools button');
+      await expectClosed();
+      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+      const closing = await evaluate('({ ...window.closing, stop: undefined })') as { shift: number; frames: number };
+      expect(closing.frames).toBeGreaterThan(0);
+      expect(closing.shift).toBeLessThanOrEqual(0.00001);
+    } finally { await evaluate('window.closing.stop()'); }
+  });
+
+  // 2026-12-25: Sub Cards makes the cards inert, so the Hero's tile takes focus only in the commit that closes the card.
+  // The scroll that shows it has to come before that commit, or the row held for the change of width takes it back.
+  it.each(['cards', 'table'])('shows the Hero that takes focus when the card closes from Sub Cards with its place in the %s out of view', async layout => {
+    const opener = layout === 'cards' ? tile('hero') : '.catalog-results [data-card-id="card:hero"] .catalog-table-title';
+    await evaluate(`window.heroReturnTest.render({ family: true, crowd: 200, query: 'view=deck&deck=mixed&catalogSource=sandbox&layout=${layout}&order=title' })`);
+    await click(opener);
+    await until(`${selected('hero')} && document.querySelector('.card-title-edit:not(:disabled)')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    const shown = () => evaluate(`(() => { const box = document.querySelector(${JSON.stringify(opener)}).getBoundingClientRect(), header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+      return (Math.min(box.bottom, innerHeight) - Math.max(box.top, header)) / box.height; })()`) as Promise<number>;
+    // Five rows further down, where the pinned header stays pinned whichever row is kept.
+    await evaluate(`(() => { const port = document.querySelector('.workspace-main'); port.scrollTop += document.querySelector(${JSON.stringify(opener)}).getBoundingClientRect().bottom + 5 * 163 - innerHeight / 2; })()`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    expect(await shown(), 'the Hero is out of view').toBeLessThanOrEqual(0);
+    await click('.card-preview-action-rail [data-card-family]');
+    await until(`document.querySelector('.card-family-slot .card-family-panel')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-section-column');
     await click('.card-preview-tools button');
-    await expectClosed();
+    await expectClosed(opener);
     await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
-    const closing = await evaluate('window.closing') as { shift: number; frames: number };
-    expect(closing.frames).toBeGreaterThan(0);
-    expect(closing.shift).toBeLessThanOrEqual(0.00001);
+    expect(await shown(), 'the focused place shows at least half').toBeGreaterThanOrEqual(.5);
   });
 
   // 2026-12-24: a card in view travels to its new row without a scroll, but the tile that takes focus back may be another
@@ -700,6 +732,7 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(returned.bottom).toBeLessThanOrEqual(460);
   });
 
+  // 2026-11-10: the running Journey is pinned in the dock above the band, over the row with the reading footer.
   it('pins a running Journey in the dock above the reading footer and opens it from the title menu', async () => {
     await openHero();
     expect(await evaluate(`Boolean(document.querySelector('.card-content-reading .card-preview-journey-progress'))`)).toBe(false);

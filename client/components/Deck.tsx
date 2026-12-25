@@ -2395,8 +2395,10 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
         const root = sticky.root.current;
         readerFit.current = matchMedia('(max-width: 760px)').matches ? '' : root?.querySelector<HTMLElement>('.deck-action-rail')?.style.getPropertyValue('--reader-fit') ?? '';
         summaryHeight.current = root?.querySelector('.deck-overview, .deck-activity-sidebar')?.getBoundingClientRect().height;
-        if (resultsRoot.current) holdCardGridRow(resultsRoot.current, card.id);
       } else if (card.id !== openedCardId) beforeReaderSwitch.current?.();
+      // Beside the summary the cards keep their width. While a sheet lands they are still to set off, and a second press
+      // is about a row of its own.
+      if (leftColumn !== 'wide' && resultsRoot.current) holdCardGridRow(resultsRoot.current, card.id);
       if (button) lastOpenedButton.current = button;
       const lands = !hasPreview && leftColumn === 'none';
       startTransition(() => {
@@ -2520,10 +2522,12 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     setZoneDeletion(null);
     if (emptyZoneIds.has(zoneId)) void applyDeckZones(currentZones().filter(zone => zone.id !== zoneId));
   }
+  function dropComposer() { cancelSurface(); setComposer(null); setMembershipDirty(false); }
+  // 2026-12-24: only the form's own close is a press about no card. Where a card or a panel takes over, that press has
+  // already held the row it is about, and a second hold would replace it with the first row in view.
   function closeComposer() {
-    cancelSurface();
     if (resultsRoot.current) holdCardGridRow(resultsRoot.current);
-    setComposer(null); setMembershipDirty(false);
+    dropComposer();
   }
   function openCreation(form: Creation, opener?: HTMLElement) {
     if (!catalog) return;
@@ -2546,7 +2550,7 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   function closeInlinePanels() {
     setHeroReturn(null);
     restoreHeroView.current = null;
-    closeComposer();
+    dropComposer();
     closeCreation();
     setParentPicker(null);
   }
@@ -2856,8 +2860,13 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     // under the cards just before they set off. A card out of view is still scrolled to, and its row held after that.
     // 2026-12-24: so is the tile the reader was opened from, once a link inside it has led to another card.
     const results = resultsRoot.current;
-    const ownTile = returnTile().button?.closest<HTMLElement>('[data-virtual-card-cell]')?.dataset.virtualCardCell === openedCardId;
-    const travels = ownTile && hasPreview && leftColumn !== columnOf(deckPanel) && Boolean(results && holdCardGridRow(results, openedCardId));
+    const { button } = returnTile();
+    const ownTile = button?.closest<HTMLElement>('[data-virtual-card-cell]')?.dataset.virtualCardCell === openedCardId;
+    const rewraps = hasPreview && leftColumn !== columnOf(deckPanel);
+    const travels = rewraps && ownTile && results !== null && holdCardGridRow(results, openedCardId);
+    // 2026-12-25: an open section makes the cards inert, and the tile takes focus only in the commit that frees them.
+    // The row held for that commit would undo the scroll that focus makes there, so the tile comes into view first.
+    if (restoreFocus && rewraps && ownTile && !travels && button?.closest('[inert]')) button.scrollIntoView({ block: 'center' });
     if (restoreFocus) restoreCardFocus({ preventScroll: travels });
     if (results && !travels) holdCardGridRow(results, openedCardId);
     startTransition(() => {

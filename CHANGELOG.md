@@ -22,6 +22,7 @@ Notable changes are grouped by version using [Keep a Changelog](https://keepacha
 
 - **A read-only Vision board stays as it is.** A save over HTTP that did not name the board's access unlocked a board set to **Read only** and replaced its drawing. Now only a save that names another access, as the board's menu does, switches it.
 - **No Journeys that cannot be opened.** A request over HTTP could create a Journey with a step in a zone the Journey does not have, and the board could not load it afterwards. Such a request is now refused before anything is written.
+- **Live updates withstand a flood of pings.** The library behind the live connection to the board, `ws`, is now 8.23.4. A client that kept sending pings without reading the answers could fill the server's memory until it stopped (GHSA-37g9-w4hg-h9qr).
 
 ## [1.0.0] - 2026-12-07
 

@@ -92,6 +92,9 @@
 .catalog-cover-settings:hover:not(:disabled) { background: rgb(18 16 26 / .78); }
 .catalog-cover-item:focus-within .catalog-cover-settings { opacity: 1; }
 @media (hover: hover) { .catalog-cover-item:hover .catalog-cover-settings { opacity: 1; } }
+/* 2026-12-07: the gallery copy of a first run's material sample (material-sample.tsx) has no pointer: its cover takes
+   the whole hover look by this class. The copies a flight freezes carry their pencil's own opacity. */
+.catalog-cover-item.is-transition-hover .catalog-cover-settings { opacity: 1; }
 @media (hover: none) { .catalog-cover-settings { opacity: 1; } }
 @media (pointer: coarse) { .catalog-cover-settings { width: var(--control-target-touch); height: var(--control-target-touch); } }
 

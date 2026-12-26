@@ -26,6 +26,12 @@ function stickyLayoutProps(layout: StickyLayout | undefined): { style?: Record<s
 }
 
 /**
+ * 2026-12-07: what the first open of a deck is drawn with, before a deck has been measured. The material sample of a
+ * first run (material-sample.tsx) wears the same, so its open deck and card take the places the real ones will.
+ */
+export function firstDeckStickyLayout() { return stickyLayoutProps(expectedStickyLayout(true, false)); }
+
+/**
  * The measured sticky offsets of the catalog page, drawn on its root before the first style pass: where the header and
  * the selection dock are pinned, and how tall the scrollport is.
  */

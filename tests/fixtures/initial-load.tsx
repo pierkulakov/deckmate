@@ -20,6 +20,7 @@ const failure = new URLSearchParams(location.search).get('failure');
 const empty = new URLSearchParams(location.search).has('empty');
 const parallel = new URLSearchParams(location.search).has('parallel');
 const large = new URLSearchParams(location.search).has('large');
+const mixed = new URLSearchParams(location.search).has('mixed');
 const catalog: CatalogView = large ? largeCatalog() : {
   rootIdentity: 'initial-load', formatLanguage: 'en', manifestHash: 'manifest', optionsHash: 'options',
   configured: true, indexedAt: '', documents: [], warnings: [], members: [], runs: [], milestones: [], tracks: [],
@@ -52,6 +53,13 @@ function largeCatalog(): CatalogView {
       sourceHash: `hash-${index}`, range: { start: 0, end: 0 }, deckId, trackIds: [], parentId: null, effort: 1 + index % 5,
       priority: priorities[index % priorities.length], tags: index % 7 ? [] : ['Load'], createdAt: '2026-11-27T10:00:00.000Z', updatedAt: '2026-11-27T10:00:00.000Z' };
   });
+  // `mixed` makes the first cards of the largest deck a Hero, a Task that follows a Journey under it, and a Doc.
+  const journey = { journeyId: 'asset', version: 1, instanceId: 'run-1', stepId: 'model' };
+  if (mixed) {
+    Object.assign(cards[0], { kind: 'hero', state: undefined, title: 'Load hero' });
+    Object.assign(cards[1], { parentId: cards[0].id, journey });
+    Object.assign(cards[2], { kind: 'doc', state: undefined, effort: undefined, priority: undefined, title: 'Load notes' });
+  }
   const step = (template: number, index: number) => ({ id: `step-${index}`, title: `Step ${index} of template ${template}: %PARENT_TITLE%`,
     markdown: '\nDefine the threat and how the player recognizes a safe response.\n\n- [ ] List ranges and cooldown targets\n- [ ] Specify a visible tell\n- [ ] Describe the counter\n',
     roleId: 'design', dependsOn: index ? [`step-${index - 1}`] : [], effort: 3, priority: null, zoneId: 'production' });
@@ -60,6 +68,8 @@ function largeCatalog(): CatalogView {
     roles: [{ id: 'design', title: 'Game Design' }], zones: [{ id: 'production', title: 'Production' }], steps: Array.from({ length: 5 }, (_, index) => step(template, index)) }));
   return { rootIdentity: 'initial-load-large', formatLanguage: 'en', manifestHash: 'manifest', optionsHash: 'options',
     configured: true, indexedAt: '', warnings: [], members, runs: [], milestones: [], tracks: [],
+    journeys: mixed ? [{ id: journey.journeyId, title: 'Asset', version: journey.version, deckId: 'world', path: 'journeys/asset/index.md', fileHash: 'journey',
+      steps: [{ id: journey.stepId, title: 'Model', markdown: '', roleId: 'art', dependsOn: [], effort: 1, priority: null }] }] as unknown as CatalogView['journeys'] : undefined,
     spaces: [{ id: 'studio', title: 'Studio / Студия' }],
     decks: decks.map(id => ({ id, title: id + ' / Колода', kind: 'task', spaceId: 'studio', description: 'Places and objects that make the world feel like home.', color: '#607d98', icon: 'box',
       ...(location.search.includes('art=1') ? { style: 'artwork', cover: `covers/${id}.webp` } as const : {}) })),
@@ -152,5 +162,14 @@ const milliseconds = (name: string) => {
   const value = new URLSearchParams(location.search).get(name);
   return value === null ? undefined : Number(value);
 };
+// 2026-12-07: the browser tests draw in software, where no material is prepared. `materials=cold` stands for a
+// profile whose GPU has not drawn them under this engine build; the mark is recorded on the window. `silent` stands for
+// an engine that never names its build.
+const profile = new URLSearchParams(location.search).get('materials');
+const coldMaterials = () => async () => () => { Object.assign(window, { materialsPrepared: true }); };
+const silentEngine = () => () => new Promise<null>(() => {});
+let materials: typeof coldMaterials | typeof silentEngine | undefined;
+if (profile === 'cold') materials = coldMaterials;
+else if (profile === 'silent') materials = silentEngine;
 // 2026-11-27: mounted like the board's entry, so the opening contract is checked on the same first render.
-renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} />);
+renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} materials={materials} />);

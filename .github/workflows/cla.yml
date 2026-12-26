@@ -1,14 +1,17 @@
 name: CLA
 
 # Contributors sign CLA.md once with a comment on their first pull request; signatures live on the cla-signatures branch.
+# Both events take this file and the script from the default branch, also for a fork, so the write permissions below
+# never meet a pull request's own code. GitHub blocks pull_request_target in public repositories by default (2026-12-25).
 on:
+  workflow_run:
+    workflows: [CI]
+    # `requested` answers as soon as commits arrive; GitHub does not send it when CI is run again, `completed` covers that.
+    types: [requested, completed]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened, closed, synchronize]
 
 permissions:
-  actions: write
   contents: write
   pull-requests: write
   statuses: write
@@ -16,14 +19,27 @@ permissions:
 jobs:
   cla:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request_target' || github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'
+    timeout-minutes: 5
+    # `hereby` stands for the signing sentence: one word cannot be split by a line break in the comment.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' ||
+      (github.event.issue.pull_request &&
+      (contains(github.event.comment.body, 'hereby') || contains(github.event.comment.body, 'recheck')))
+    # One check at a time: two at once could post an outdated status or a second comment. `max` lets the checks of
+    # other pull requests wait; by default a newer one would replace them.
+    concurrency:
+      group: cla
+      queue: max
     steps:
-      # Runs only the pinned action; the pull request's own code is never checked out here.
-      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The default branch, never the pull request: do not add `ref` or `repository` here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path-to-document: https://github.com/pierkulakov/deckmate/blob/main/CLA.md
-          path-to-signatures: signatures/version1/cla.json
-          branch: cla-signatures
-          allowlist: pierkulakov,dependabot[bot]
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - run: node tools/cla-check.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Account ids of pierkulakov and dependabot[bot]; a login can be renamed and then taken by somebody else.
+          CLA_ALLOWLIST: '90445734,49699333'

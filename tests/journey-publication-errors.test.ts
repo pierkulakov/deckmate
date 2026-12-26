@@ -129,6 +129,13 @@ it.each(['journey', 'template'] as const)('preserves written paths and non-Error
   expect(written).toEqual(['steps/second.md', 'steps/first.md', 'index.md']);
 });
 
+// 2026-12-08: the type allows two subjects, but a value taken from a request is not checked at run time. Any other
+// value must still report the failure in a known wording instead of naming a property to call.
+it.each(['constructor', 'toString', 'unknown'])('keeps the reason and a known wording for the subject "%s"', subject => {
+  expect(() => throwJourneyPublicationError('I/O failure', ['index.md'], 'directory', subject as 'journey'))
+    .toThrow('Journey partly saved. Written: index.md; retry with the current catalog to finish saving in directory. I/O failure');
+});
+
 it('uses the current request language and preserves both subject-specific messages', async () => {
   const app = Fastify();
   registerRequestLang(app);

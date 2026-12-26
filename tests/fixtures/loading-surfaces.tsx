@@ -49,7 +49,10 @@ const loaders = {
 };
 const resource = preparedResource(async () => {
   await code;
-  return loaders[screen as keyof typeof loaders]();
+  // 2026-12-08: the loader is named by a key of the table itself, so a query value outside the table names no method.
+  const name = (Object.keys(loaders) as (keyof typeof loaders)[]).find(key => key === screen);
+  if (!name) throw new Error('The screen parameter names no loader.');
+  return loaders[name]();
 });
 const Screen = lazy(resource.load);
 function Probe() {

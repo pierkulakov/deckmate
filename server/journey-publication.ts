@@ -13,5 +13,8 @@ export function throwJourneyPublicationError(error: unknown, written: readonly s
   // 2026-11-10: a file can land before its writer returns, so an incoming saved flag also confirms partial publication.
   if (written.length === 0 && !(error as { saved?: boolean } | null | undefined)?.saved) throw error;
   const reason = error instanceof Error ? error.message : String(error);
-  throw Object.assign(new Error(serverText(messages)[subject](written.join(', '), directory, reason)), { saved: true });
+  const text = serverText(messages);
+  // 2026-12-08: the wording is picked by comparison, so no other subject value can name a property to call.
+  const message = subject === 'template' ? text.template : text.journey;
+  throw Object.assign(new Error(message(written.join(', '), directory, reason)), { saved: true });
 }

@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Component, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import type { CatalogCard, CatalogView } from '../src/catalog-contracts.ts';
 import type { DataSource } from '../src/workspace-contracts.ts';
@@ -136,6 +136,21 @@ function halfPointed(cover: HTMLElement) {
   for (const motion of transitions(cover)) { motion.pause(); motion.currentTime = Number(motion.effect!.getComputedTiming().endTime) / 2; }
 }
 
+interface MaterialSampleProps { source: DataSource; settle: () => Promise<void>; onDrawn: (whole: boolean) => void }
+
+/** 2026-12-26: a fault in the sample ends the sample, not the board it is drawn behind. */
+class SampleBoundary extends Component<{ children: ReactNode; onFault: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFault(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+/** A sample with a fault counts as drawn: the same project would bring the fault back on every start. */
+export function MaterialSample(props: MaterialSampleProps) {
+  return <SampleBoundary onFault={() => props.onDrawn(true)}><SampleSteps {...props} /></SampleBoundary>;
+}
+
 /**
  * 2026-12-07: on a first run the GPU compiles a program for every material the first time it is drawn, and an opening
  * deck or card that draws them first freezes its motion for hundreds of milliseconds. Behind the opening scene the
@@ -144,7 +159,7 @@ function halfPointed(cover: HTMLElement) {
  * arriving under its stage in the wrappers of an open deck, the pointer on a tile, and the sheet of an open card
  * (CardSheet.tsx). `settle` lets each step reach the screen; `onDrawn` tells whether there was a deck to draw.
  */
-export function MaterialSample({ source, settle, onDrawn }: { source: DataSource; settle: () => Promise<void>; onDrawn: (whole: boolean) => void }) {
+function SampleSteps({ source, settle, onDrawn }: MaterialSampleProps) {
   const [sample] = useState(() => {
     const catalog = catalogStore(source).getSnapshot().catalog;
     const main = document.querySelector<HTMLElement>('.first-screen .workspace-main');

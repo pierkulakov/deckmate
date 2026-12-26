@@ -14,7 +14,7 @@ type Attributes<Tag extends keyof JSX.IntrinsicElements> = ComponentProps<Tag> &
 
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
-export interface CardSheetProps {
+interface CardSheetProps {
   /** The frame of the card; its class names follow the material's own. */
   frame: Attributes<'aside'>;
   mainClassName?: string;

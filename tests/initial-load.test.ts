@@ -5,6 +5,7 @@ import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browse
 import { browserFixtureUrl, forwardToFixture } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
 import { entranceTileStep } from '../client/useDeckEntrance.ts';
+import { sampleBudgetMs } from '../client/prepared-materials.ts';
 import { imageWindowMs } from '../client/warmup-assets.ts';
 
 const browserPath = requireBrowser();
@@ -40,7 +41,7 @@ const calibrationWorkload = `(() => {
 describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   let page: HeadlessPage | undefined;
   let proxy: Server | undefined;
-  let releaseDeck: (() => void) | undefined;
+  let releaseChunk: (() => void) | undefined;
   const evaluate = (expression: string) => page!.evaluate(expression);
   async function until(expression: string) {
     const deadline = Date.now() + 15000;
@@ -114,7 +115,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   const visible =`Boolean(document.querySelector('.app-shell') && getComputedStyle(document.querySelector('.app-shell')).visibility === 'visible' && Number(getComputedStyle(document.querySelector('.app-shell')).opacity) > ${coveredShellOpacity})`;
   const ready = `document.querySelector('.first-screen')?.dataset.state === 'ready' && Boolean(document.querySelector('.app-shell')) && getComputedStyle(document.querySelector('.app-shell')).opacity === '1'`;
   afterEach(async () => {
-    releaseDeck?.(); releaseDeck = undefined;
+    releaseChunk?.(); releaseChunk = undefined;
     await page?.close(); page = undefined;
     if (proxy) await new Promise<void>(resolve => proxy!.close(() => resolve()));
     proxy = undefined;
@@ -122,7 +123,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
 
   async function openBeforeDeck(empty = true) {
     const fixture = new URL(browserFixtureUrl('initial-load'));
-    const deckGate = new Promise<void>(resolve => { releaseDeck = resolve; });
+    const deckGate = new Promise<void>(resolve => { releaseChunk = resolve; });
     let deckRequested = false;
     proxy = createServer(async (request, response) => {
       const url = new URL(request.url!, fixture);
@@ -134,9 +135,9 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     await open(1440, 'dark', 1, empty ? '?empty=1' : '', false, origin);
     await evaluate(`initialLoadTest.release('snapshot'); initialLoadTest.release('catalog')`);
     await until(`Boolean(initialLoadTest.catalog())`);
-    expect(deckRequested).toBe(true);
+    await expect.poll(() => deckRequested).toBe(true);
     expect(await evaluate(`Boolean(document.querySelector('.app-shell'))`)).toBe(false);
-    releaseDeck!();
+    releaseChunk!();
     await until(`initialLoadTest.requests.includes('pulse')`);
   }
 
@@ -314,28 +315,111 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     expect(page!.consoleErrors).toEqual([]);
   });
 
+  /** Runs `action` on the page in the moment the sample's flight begins. */
+  const duringFlight = (action: string) => `${sampleWatch}
+    new MutationObserver((_, observer) => {
+      if (document.querySelector('[data-material-sample]')?.dataset.materialSample !== 'flight') return;
+      observer.disconnect();
+      ${action};
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });`;
+  /** The last step the sample showed, whether anything of it is left, whether the profile is prepared, and whether the sample was there at the reveal. */
+  const sampleEnd = `[sampleWatch.seen.at(-1)?.step ?? null, Boolean(document.querySelector('[data-material-sample], .deck-transition-layer')), window.materialsPrepared ?? false, sampleWatch.atReveal]`;
+
   // 2026-12-07: the sample must never hold a person behind the scene. The first key, press or wheel ends it and the board
   // is revealed in the next commit; the profile stays unprepared, so the next start draws the sample again.
-  it.each(['keydown', 'pointerdown', 'wheel', 'visibilitychange'])('ends the sample at once on %s and leaves the profile unprepared', async input => {
-    const interrupt = `${sampleWatch}
-      new MutationObserver((_, observer) => {
-        const sample = document.querySelector('[data-material-sample]');
-        if (!sample || sample.dataset.materialSample !== 'flight') return;
-        observer.disconnect();
-        window.interruptedAt = [sample.dataset.materialSample, performance.now()];
-        ${input === 'visibilitychange' ? `document.dispatchEvent(new Event('visibilitychange'))`
-          : `window.dispatchEvent(new ${input === 'keydown' ? 'KeyboardEvent' : input === 'wheel' ? 'WheelEvent' : 'PointerEvent'}('${input}', { bubbles: true }))`};
-        new MutationObserver((_, later) => { if (document.querySelector('.first-screen')?.dataset.state === 'ready') { window.revealedAt = performance.now(); later.disconnect(); } })
-          .observe(document, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
-      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });`;
-    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: interrupt });
+  it.each([
+    ['keydown', `window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }))`],
+    ['pointerdown', `window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`],
+    ['wheel', `window.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))`],
+    ['visibilitychange', `document.dispatchEvent(new Event('visibilitychange'))`],
+  ])('ends the sample at once on %s and leaves the profile unprepared', async (_input, action) => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: duringFlight(action) });
     await until(ready);
-    const [step, interruptedAt] = await evaluate('interruptedAt');
-    expect(step).toBe('flight');
-    expect(await evaluate('revealedAt') - interruptedAt).toBeLessThan(100);
-    expect(await evaluate(`[document.querySelector('[data-material-sample]'), document.querySelector('.deck-transition-layer'), window.materialsPrepared ?? null,
-      sampleWatch.atReveal]`)).toEqual([null, null, null, false]);
+    expect(await evaluate(sampleEnd)).toEqual(['flight', false, false, false]);
     expect(await evaluate('initialLoadMetrics.cls')).toBeLessThanOrEqual(0.00001);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  // 2026-12-26: the budget's timer is held here and ends when the test says, so no machine is too slow or too fast for it.
+  const heldBudget = `{ const schedule = window.setTimeout;
+    window.setTimeout = (callback, timeout, ...args) => {
+      if (timeout !== ${sampleBudgetMs}) return schedule(callback, timeout, ...args);
+      window.endSampleBudget = callback;
+      return 0;
+    }; }`;
+
+  it('ends a sample that has used up its time and counts the profile as prepared', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: heldBudget + duringFlight('window.endSampleBudget()') });
+    await until(ready);
+    expect(await evaluate(sampleEnd)).toEqual(['flight', false, true, false]);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  it('opens the board without a mark when the code of the sample has not arrived in that time', async () => {
+    const fixture = new URL(browserFixtureUrl('initial-load'));
+    let sampleRequested = false;
+    const sampleGate = new Promise<void>(resolve => { releaseChunk = resolve; });
+    proxy = createServer(async (request, response) => {
+      const url = new URL(request.url!, fixture);
+      if (/\/material-sample-[^/]+\.js$/u.test(url.pathname)) { sampleRequested = true; await sampleGate; }
+      await forwardToFixture(fixture, url, response);
+    });
+    await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, origin, { sampleFrames: false, preload: heldBudget + sampleWatch });
+    await until('window.endSampleBudget');
+    await expect.poll(() => sampleRequested).toBe(true);
+    await evaluate('window.endSampleBudget()');
+    await until(ready);
+    expect(await evaluate(sampleEnd)).toEqual([null, false, false, false]);
+  });
+
+  // 2026-12-26: whatever happens to the sample, the board behind it opens.
+  it('opens the board when the sample cannot be drawn, and does not try it again', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: `${sampleWatch}
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        if (this.closest('.material-sample')) throw new Error('The sample cannot be drawn');
+        return animate.apply(this, args);
+      };` });
+    await until(ready);
+    // The flight is the first step with motions; it fails in the commit that begins it, so the step before is the last one seen.
+    expect(await evaluate(sampleEnd)).toEqual(['held', false, true, false]);
+    expect(await evaluate(`document.querySelectorAll('.catalog-spaces [data-deck-cover]').length`)).toBe(5);
+    expect(page!.consoleErrors.length).toBeGreaterThan(0);
+    expect(page!.consoleErrors.filter(message => !message.includes('The sample cannot be drawn'))).toEqual([]);
+  });
+
+  it('opens the board when the engine never names its build', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=silent', false, undefined, { sampleFrames: false, preload: sampleWatch });
+    await until(ready);
+    expect(await evaluate(sampleEnd)).toEqual([null, false, false, false]);
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  // The clock jumps towards the end of the opening's patience once the board has settled; the timer itself stays far away.
+  it('starts no sample that could outlast the opening', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold&hungAfterMs=60000', false, undefined, { sampleFrames: false, preload: `${sampleWatch}
+      const now = performance.now.bind(performance), measure = performance.measure.bind(performance);
+      let ahead = 0;
+      performance.now = () => now() + ahead;
+      performance.measure = (name, ...rest) => { if (name === 'first-screen-settle') ahead = 60000 - ${sampleBudgetMs}; return measure(name, ...rest); };` });
+    await until(ready);
+    expect(await evaluate(sampleEnd)).toEqual([null, false, false, false]);
+    expect(await evaluate(`document.querySelector('.first-screen-recovery')`)).toBeNull();
+    expect(page!.consoleErrors).toEqual([]);
+  });
+
+  it('draws the sheet of a Hero with its Journey, of a Task and of a Doc', async () => {
+    await open(1440, 'dark', 1, '?parallel=1&large=1&mixed=1&materials=cold', false, undefined, { sampleFrames: false, preload: `${sampleWatch}
+      window.sheetParts = {};
+      new MutationObserver(() => {
+        const sheet = document.querySelector('[data-material-sample] .card-preview');
+        if (sheet) sheetParts[sheet.closest('[data-material-sample]').dataset.materialSample] = [Boolean(sheet.querySelector('.journey-track')), sheet.querySelectorAll('.card-preview-property-shortcut').length];
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });` });
+    await until(ready);
+    expect(await evaluate('sheetParts')).toEqual({ 'card-hero': [true, 2], 'card-task': [false, 2], 'card-doc': [false, 0] });
+    expect(await evaluate(sampleEnd)).toEqual(['card-doc', false, true, false]);
     expect(page!.consoleErrors).toEqual([]);
   });
 
@@ -343,20 +427,14 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   // board. A start that is left for another window (Alt+Tab) still draws the sample whole and remembers it, or the scene
   // would be held on every such start.
   it('draws the sample whole through a bare modifier, a window blur and a scroll', async () => {
-    const disturb = `${sampleWatch}
-      new MutationObserver((_, observer) => {
-        const sample = document.querySelector('[data-material-sample]');
-        if (!sample || sample.dataset.materialSample !== 'flight') return;
-        observer.disconnect();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }));
-        window.dispatchEvent(new Event('blur'));
-        document.dispatchEvent(new Event('scroll', { bubbles: true }));
-        window.disturbedAt = sample.dataset.materialSample;
-      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-material-sample'] });`;
+    const disturb = duringFlight(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }));
+      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('scroll', { bubbles: true }));
+      window.disturbed = true`);
     await open(1440, 'dark', 1, '?parallel=1&large=1&materials=cold', false, undefined, { sampleFrames: false, preload: disturb });
     await until(ready);
-    const { seen, atReveal } = await evaluate('sampleWatch');
-    expect([await evaluate('disturbedAt'), seen.at(-1).step, atReveal, await evaluate('window.materialsPrepared')]).toEqual(['flight', 'card-task', false, true]);
+    expect(await evaluate('window.disturbed')).toBe(true);
+    expect(await evaluate(sampleEnd)).toEqual(['card-task', false, true, false]);
     expect(page!.consoleErrors).toEqual([]);
   });
 

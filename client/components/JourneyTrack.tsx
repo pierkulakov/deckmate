@@ -139,7 +139,6 @@ function JourneyTrackList({ steps, label, disabled, onOpen }: {
   </ol>;
 }
 
-/** Journey execution on a Hero preview: the template with an accepted counter and the run's step track. */
 /** The Journey run that a Hero's Sub Cards follow: its reference, its definition and the cards of that very run, in order. */
 export function heroJourneyRun(children: readonly CatalogCard[], journeys: readonly CatalogJourney[] | undefined) {
   const reference = children.find(child => child.journey)?.journey;
@@ -149,6 +148,7 @@ export function heroJourneyRun(children: readonly CatalogCard[], journeys: reado
       && child.journey.instanceId === reference.instanceId) };
 }
 
+/** Journey execution on a Hero preview: the template with an accepted counter and the run's step track. */
 export function JourneyTrack({ title, version, description, members, cards, steps, cardsById, disabled = false, onOpen, onOpenJourney }: {
   title: string; version: number; description?: string; members?: CatalogMember[];
   cards: CatalogCard[]; steps: CatalogJourneyStep[];

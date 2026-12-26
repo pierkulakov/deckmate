@@ -7,7 +7,7 @@ import { defineText, useText } from './i18n.ts';
 import { ErrorState } from './components/ErrorState.tsx';
 import { OpeningScreen } from './OpeningScreen.tsx';
 import { rasterSettled } from './raster-settled.ts';
-import { materialsToPrepare } from './prepared-materials.ts';
+import { materialsToPrepare, sampleBudgetMs } from './prepared-materials.ts';
 import { InitialScreenHold, InitialScreenOpen, InitialScreenReady, type InitialPartHold } from './opening-ready.ts';
 import './first-screen.css';
 
@@ -42,13 +42,8 @@ function initialPartSequence(holds: { current: number }, settled: () => void): I
 const sampleEnders = ['pointerdown', 'keydown', 'wheel'];
 /** A modifier pressed alone begins a shortcut or leaves for another window (Alt+Tab); it is not yet an input to the board. */
 const bareModifiers = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
-/**
- * 2026-12-07: the sample plays for about a second and a half on a first run of the GPU, most of it the compilation
- * it is there for. One that has not finished within this budget is ended, and the board opens. The profile still
- * counts as prepared: what the sample compiled stays, and a machine this slow must not be held behind the scene on
- * every start.
- */
-const sampleBudgetMs = 4000;
+/** How long the finished board waits for the engine to name its build. Without an answer nothing is prepared. */
+const engineAnswerMs = 500;
 
 export function FirstScreen({ children, projectName, source, navigationStart, hungAfterMs = 30_000, materials = materialsToPrepare }: {
   children: ReactNode; projectName?: string; source?: DataSource; navigationStart: number; hungAfterMs?: number; materials?: typeof materialsToPrepare;
@@ -114,7 +109,8 @@ export function FirstScreen({ children, projectName, source, navigationStart, hu
         // engine draws them now, behind the scene, and then remembers the build. A sample that an input or a hidden
         // page cut short leaves no mark and is drawn again on the next start.
         const from = sampleSource.current;
-        const prepared = from && !document.hidden ? await unprepared() : null;
+        const noAnswer = new Promise<null>(resolve => { setTimeout(resolve, engineAnswerMs, null); });
+        const prepared = from && !document.hidden ? await Promise.race([unprepared(), noAnswer]) : null;
         if (prepared && active && await sampleMaterials(from!, settleStep)) prepared();
       }).then(partsIn).then(() => {
         if (!active || !root.current) return;
@@ -128,10 +124,12 @@ export function FirstScreen({ children, projectName, source, navigationStart, hu
     // any sign of the person, a scroll or a window that loses focus included, and a sample that is cut short is drawn
     // again on the next start: a person who starts the board and turns to another window would wait for it every time.
     // Only a press, a key that is not a bare modifier, the wheel or a hidden page ends the sample, also while it still
-    // waits for its turn; the reveal follows at once. The hung timer stays armed until the reveal. Resolves to whether the profile is now
-    // prepared: the sample was drawn whole, or it used up its time.
+    // waits for its turn; the reveal follows at once. The hung timer stays armed until the reveal, so a sample that
+    // could outlast it does not begin: the finished board would give way to the recovery screen. Resolves to whether the
+    // profile is now prepared: the sample was drawn whole, or it used up its time on the screen.
     const sampleMaterials = (from: DataSource, settleStep: (step: number) => void) => new Promise<boolean>(done => {
-      if (!queue.allowed()) { done(false); return; }
+      if (!queue.allowed() || performance.now() + sampleBudgetMs > navigationStart + hungAfterMs) { done(false); return; }
+      let mounted = false;
       const ended = new AbortController();
       const leaveQueue = queue.add({ key: 'material-sample', priority: -1, run: async () => {
         let whole = false;
@@ -139,6 +137,7 @@ export function FirstScreen({ children, projectName, source, navigationStart, hu
           const { MaterialSample } = await materialSampleResource.load();
           if (ended.signal.aborted || !active) return;
           performance.mark(sampleMark);
+          mounted = true;
           whole = await new Promise<boolean>(drawn => {
             ended.signal.addEventListener('abort', () => drawn(false), { once: true });
             setSample(<MaterialSample source={from} settle={() => rasterSettled(settleStep, ended.signal)} onDrawn={drawn} />);
@@ -153,7 +152,7 @@ export function FirstScreen({ children, projectName, source, navigationStart, hu
       };
       for (const name of sampleEnders) window.addEventListener(name, giveUp, { capture: true, passive: true, signal: waits.signal });
       document.addEventListener('visibilitychange', giveUp, { signal: waits.signal });
-      const budget = setTimeout(() => { removeSample(); done(true); }, sampleBudgetMs);
+      const budget = setTimeout(() => { removeSample(); done(mounted); }, sampleBudgetMs);
       waits.signal.addEventListener('abort', () => clearTimeout(budget), { once: true });
     });
     // 2026-11-26: a shell that commits after the budget gives its first viewport one frame and the image window too;

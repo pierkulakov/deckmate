@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openHeadlessBrowser, type HeadlessPage } from '../tools/headless-browser.ts';
 import { browserFixtureUrl, forwardToFixture } from './browser-fixture.ts';
 import { requireBrowser } from './browser-environment.ts';
+import { imageWindowMs } from '../client/warmup-assets.ts';
 
 const browserPath = requireBrowser();
 const themeScript = readFileSync(new URL('../client/theme.js', import.meta.url), 'utf8');
@@ -49,7 +50,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     throw new Error(expression + '\n' + JSON.stringify(await evaluate('window.initialLoadMetrics')) + '\n' + page!.consoleErrors.join('\n'));
   }
   async function open(width = 1440, theme = 'dark', cpu = 1, query = '', reduced = false, origin = browserFixtureUrl('initial-load'),
-    { sampleFrames = true, calibrate = false } = {}) {
+    { sampleFrames = true, calibrate = false, endlessImageWindow = false } = {}) {
     page = await openHeadlessBrowser({ width, height: 900, scale: 1 });
     await page.send('Network.enable');
     await page.send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -103,6 +104,10 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
         if (!metrics.done) requestAnimationFrame(sample);
       };
       if (${sampleFrames}) requestAnimationFrame(sample);
+    ` });
+    if (endlessImageWindow) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const schedule = window.setTimeout;
+      window.setTimeout = (callback, timeout, ...args) => timeout === ${imageWindowMs} ? 0 : schedule(callback, timeout, ...args);
     ` });
     await page.send('Page.navigate', { url: origin + query });
     await until(`window.initialLoadTest?.requests.includes('snapshot')`);
@@ -198,7 +203,7 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   // within 1500 ms of the gesture. Shifts right after input count as well, since the board moving under the pointer is
   // the jump this guards against. Frame durations of these steps are not asserted: on a busy machine their rendering
   // step grows with load that the script workload above does not measure, and the 100 ms deck budget failed three runs
-  // in ten even with three fresh pages.
+  // in ten even with three fresh pages. For the same reason each gesture is first given the time to show its result.
   it('opens the 216-card deck and a card on it at CPU ×4 with real input and no layout shift', async () => {
     const press = async (selector: string) => {
       const point = await page!.callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }`, selector);
@@ -222,9 +227,10 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     await until(`document.querySelectorAll('.is-deck-open .deck-card-open').length > 0 && !document.querySelector('.deck-transition-layer')`);
     await settle(deckAt);
     const cardAt = await press('.is-deck-open .deck-card-open');
+    await until(`document.querySelector('.card-preview-panel .card-preview-title')?.textContent === 'Load check 0'`);
     await settle(cardAt);
-    expect(await evaluate(`document.querySelector('.card-preview-panel .card-preview-title')?.textContent`)).toBe('Load check 0');
     const closeAt = await escape();
+    await until(`!document.querySelector('.card-preview')`);
     await settle(closeAt);
     expect(await evaluate(`[Boolean(document.querySelector('.card-preview')), document.querySelectorAll('.is-deck-open .deck-card-open').length > 0]`)).toEqual([false, true]);
     const shifts: [number, number][] = await evaluate('gestureShifts');
@@ -233,14 +239,18 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
   }, 45000);
 
   // 2026-11-28: the covers are the last deferred part of the gallery, and the gallery reports ready before they mount.
-  // With the fonts applied first, that report is the last thing the opening waits for. Art that arrives within the
-  // image window must still be decoded at the reveal instead of staying a quiet placeholder.
+  // With the fonts applied first, that report is the last thing the opening waits for. The image window must still open
+  // after the covers and wait for their art, instead of leaving it a quiet placeholder.
+  // 2026-12-26: this is about order, not speed. The art arrives once the window waits for it, and neither the window nor
+  // the opening budget ends by time: on a slow machine those deadlines, right for a reader, used to decide the test.
   it('gives covers that mount last the image window before the reveal', async () => {
     const fixture = new URL(browserFixtureUrl('initial-load'));
+    let sendArt!: () => void;
+    const art = new Promise<void>(resolve => { sendArt = resolve; });
     proxy = createServer(async (request, response) => {
       const url = new URL(request.url!, fixture);
       if (url.pathname === '/api/file') {
-        await delay(150);
+        await art;
         response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
         response.end('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="indigo"/></svg>');
         return;
@@ -249,10 +259,14 @@ describe.skipIf(!browserPath)('cold first screen (browser)', () => {
     });
     await new Promise<void>(resolve => proxy!.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(proxy.address() as { port: number }).port}${fixture.pathname}`;
-    await open(1440, 'dark', 4, '?art=1', false, origin, { sampleFrames: false });
+    await open(1440, 'dark', 4, '?art=1&navigationStart=60000', false, origin, { sampleFrames: false, endlessImageWindow: true });
     await evaluate(`initialLoadTest.release('fonts')`);
     await until(`initialLoadTest.fontsLoaded === 6`);
+    // Slow enough for the covers to take several frames, so an image window that did not wait for them would miss them.
+    await page!.send('Emulation.setCPUThrottlingRate', { rate: 16 });
     await evaluate(`['snapshot', 'catalog', 'pulse'].forEach(initialLoadTest.release)`);
+    await until(`document.querySelectorAll('.first-screen[data-state="loading"] [data-deck-cover] img[data-initial-image]').length === 3`);
+    sendArt();
     await until(`document.querySelector('.first-screen')?.dataset.state === 'ready'`);
     expect(await evaluate(`[document.querySelectorAll('.catalog-spaces [data-deck-cover]').length, document.querySelectorAll('.first-screen [data-initial-placeholder]').length]`)).toEqual([3, 0]);
     expect(page!.consoleErrors).toEqual([]);

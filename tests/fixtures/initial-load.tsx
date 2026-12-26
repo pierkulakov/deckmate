@@ -148,6 +148,9 @@ Object.assign(window, { initialLoadTest: {
   release: (stage: Stage) => releases.get(stage)!(),
   releaseAll: () => releases.forEach(release => release()),
 } });
-const deadline = new URLSearchParams(location.search).get('hungAfterMs');
+const milliseconds = (name: string) => {
+  const value = new URLSearchParams(location.search).get(name);
+  return value === null ? undefined : Number(value);
+};
 // 2026-11-27: mounted like the board's entry, so the opening contract is checked on the same first render.
-renderBoard(document.getElementById('root')!, <App hungAfterMs={deadline === null ? undefined : Number(deadline)} />);
+renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} />);

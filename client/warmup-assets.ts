@@ -42,6 +42,9 @@ function workspaceImages(root: HTMLElement) {
   return images;
 }
 
+/** How long the opening waits for the images in view once every part of the screen is in place. */
+export const imageWindowMs = 250;
+
 export async function prepareInitialImages(root: HTMLElement) {
   const pending = workspaceImages(root).filter(item => item.visible).map(({ image, url }) => {
     image.dataset.initialImage = '';
@@ -50,7 +53,7 @@ export async function prepareInitialImages(root: HTMLElement) {
   });
   if (!pending.length) return;
   let timer: ReturnType<typeof setTimeout>;
-  await Promise.race([Promise.allSettled(pending), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
+  await Promise.race([Promise.allSettled(pending), new Promise(resolve => { timer = setTimeout(resolve, imageWindowMs); })]);
   clearTimeout(timer!);
 }
 

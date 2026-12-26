@@ -165,9 +165,11 @@ const milliseconds = (name: string) => {
 // 2026-12-07: the browser tests draw in software, where no material is prepared. `materials=cold` stands for a
 // profile whose GPU has not drawn them under this engine build; the mark is recorded on the window. `silent` stands for
 // an engine that never names its build.
-const materials = {
-  cold: () => async () => () => { Object.assign(window, { materialsPrepared: true }); },
-  silent: () => () => new Promise<null>(() => {}),
-}[new URLSearchParams(location.search).get('materials') ?? ''];
+const profile = new URLSearchParams(location.search).get('materials');
+const coldMaterials = () => async () => () => { Object.assign(window, { materialsPrepared: true }); };
+const silentEngine = () => () => new Promise<null>(() => {});
+let materials: typeof coldMaterials | typeof silentEngine | undefined;
+if (profile === 'cold') materials = coldMaterials;
+else if (profile === 'silent') materials = silentEngine;
 // 2026-11-27: mounted like the board's entry, so the opening contract is checked on the same first render.
 renderBoard(document.getElementById('root')!, <App navigationStart={milliseconds('navigationStart')} hungAfterMs={milliseconds('hungAfterMs')} materials={materials} />);

@@ -20,7 +20,9 @@ export async function waitForLayout(evaluate: Evaluate, selector: string, timeou
         const box = element.getBoundingClientRect();
         return [box.x, box.y, box.width, box.height, element.scrollLeft, element.scrollTop, element.scrollWidth, element.scrollHeight];
       }));
-      const animating = document.getAnimations().some(animation => animation.playState === 'running'
+      // 2026-12-25: a card that opens beside an empty column lands over the others first, and they set off on a later
+      // frame. Nothing moves in between, on a slow machine for longer than the frames counted here.
+      const animating = Boolean(document.querySelector('.is-landing')) || document.getAnimations().some(animation => animation.playState === 'running'
         && animation.effect?.getComputedTiming().iterations !== Infinity);
       stable = elements.length && document.fonts.status === 'loaded' && !animating && geometry === previous ? stable + 1 : 0;
       previous = geometry;
@@ -46,7 +48,7 @@ export async function restingPoint(evaluate: Evaluate, selector: string, timeout
       if (element && element !== shown) { element.scrollIntoView({ block: 'nearest' }); shown = element; }
       const box = element?.getBoundingClientRect();
       const geometry = box ? [box.x, box.y, box.width, box.height].join() : '';
-      const moving = Boolean(element) && document.getAnimations().some(animation => animation.playState === 'running'
+      const moving = Boolean(document.querySelector('.is-landing')) || Boolean(element) && document.getAnimations().some(animation => animation.playState === 'running'
         && animation.effect?.getComputedTiming().iterations !== Infinity && animation.effect.target?.contains(element));
       stable = element && !moving && geometry === previous ? stable + 1 : 0;
       previous = geometry;

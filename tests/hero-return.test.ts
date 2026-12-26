@@ -218,6 +218,8 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await evaluate(`Boolean(document.querySelector('.card-preview-parent kbd'))`)).toBe(false);
     await key('Escape');
     await until(`!document.querySelector('.card-preview')`);
+    // The closed card's column goes and the tiles travel back to the full width before the Hero is aimed at.
+    await waitForLayout(evaluate, '[data-card-id]');
     await openHero();
     await click('.card-preview-document a');
     await until(selected('design'));
@@ -611,6 +613,123 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await evaluate(selected('hero'))).toBe(true);
     expect(await evaluate(`document.activeElement === document.querySelector('.card-preview-action-rail [data-card-family]')`)).toBe(true);
     expect(await state()).toEqual({ offset: null, top: null, dimmed: false, inert: false, cardLive: true });
+  });
+
+  // 2026-12-24: the cards travel out from under whatever opens in the empty left column. Boxes and DOM order do not show
+  // what is painted on top, so in every frame of a travel the page is asked which element lies where a card and the panel
+  // meet, and the panel's ground has to be opaque for the card not to show through.
+  it('keeps every opening deck panel above the cards that travel out from under it', async () => {
+    const panel = '.catalog-content-layout > :is(.deck-overview, .deck-summary)';
+    const rail = (index: number) => `.deck-action-rail button[aria-pressed]:nth-child(${index} of [aria-pressed])`;
+    await evaluate(`(() => {
+      const seen = window.panelCover = { met: 0, above: [], ground: '', stop: () => cancelAnimationFrame(next) };
+      const look = () => {
+        next = requestAnimationFrame(look);
+        const panel = document.querySelector(${JSON.stringify(panel)});
+        if (!panel || !document.querySelector('.catalog-results[data-card-layout-moving]')) return;
+        const box = panel.getBoundingClientRect();
+        seen.ground = getComputedStyle(panel).backgroundColor;
+        for (const card of document.querySelectorAll('.catalog-results [data-card-id]')) {
+          const rect = card.getBoundingClientRect();
+          const left = Math.max(rect.left, box.left), right = Math.min(rect.right, box.right), top = Math.max(rect.top, box.top), bottom = Math.min(rect.bottom, box.bottom, innerHeight);
+          if (right - left < 4 || bottom - top < 4) continue;
+          seen.met += 1;
+          if (!panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) seen.above.push(card.dataset.cardId);
+        }
+      };
+      let next = requestAnimationFrame(look);
+    })()`);
+    try {
+      for (const [index, name] of ['Info', 'Ordering', 'Tags', 'Activity'].entries()) {
+        await evaluate(`Object.assign(window.panelCover, { met: 0, above: [], ground: '' })`);
+        await click(rail(index + 1));
+        await until(`document.querySelector(${JSON.stringify(panel)})`);
+        await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+        const cover = await evaluate('({ ...window.panelCover, stop: undefined })') as { met: number; above: string[]; ground: string };
+        expect(cover.met, name + ': cards met the panel on their way').toBeGreaterThan(0);
+        expect(cover.above, name + ': cards painted over the panel').toEqual([]);
+        expect(cover.ground, name + ': an opaque ground').toMatch(/^rgb\(/u);
+        await click(rail(index + 1));
+        await until(`!document.querySelector(${JSON.stringify(panel)})`);
+        await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+      }
+    } finally { await evaluate('window.panelCover.stop()'); }
+  });
+
+  // 2026-12-24: Sub Cards lies over the cards beside the deck, so a card closed from it gives them back their width as a
+  // card closed from its text does.
+  it('carries the cards to their places when the card closes with Sub Cards open', async () => {
+    await click(tile('hero'));
+    await until(selected('hero'));
+    await click('.card-preview-action-rail [data-card-family]');
+    await until(`document.querySelector('.card-family-slot .card-family-panel')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-section-column');
+    await evaluate(`(() => {
+      const shifts = new PerformanceObserver(list => { for (const entry of list.getEntries()) seen.shift += entry.value; });
+      const seen = window.closing = { shift: 0, frames: 0, stop: () => { cancelAnimationFrame(next); shifts.disconnect(); } };
+      shifts.observe({ type: 'layout-shift' });
+      const look = () => { next = requestAnimationFrame(look); if (document.querySelector('.catalog-results[data-card-layout-moving]')) seen.frames += 1; };
+      let next = requestAnimationFrame(look);
+    })()`);
+    try {
+      await click('.card-preview-tools button');
+      await expectClosed();
+      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+      const closing = await evaluate('({ ...window.closing, stop: undefined })') as { shift: number; frames: number };
+      expect(closing.frames).toBeGreaterThan(0);
+      expect(closing.shift).toBeLessThanOrEqual(0.00001);
+    } finally { await evaluate('window.closing.stop()'); }
+  });
+
+  // 2026-12-25: Sub Cards makes the cards inert, so the Hero's tile takes focus only in the commit that closes the card.
+  // The scroll that shows it has to come before that commit, or the row held for the change of width takes it back.
+  it.each(['cards', 'table'])('shows the Hero that takes focus when the card closes from Sub Cards with its place in the %s out of view', async layout => {
+    const opener = layout === 'cards' ? tile('hero') : '.catalog-results [data-card-id="card:hero"] .catalog-table-title';
+    await evaluate(`window.heroReturnTest.render({ family: true, crowd: 200, query: 'view=deck&deck=mixed&catalogSource=sandbox&layout=${layout}&order=title' })`);
+    await click(opener);
+    await until(`${selected('hero')} && document.querySelector('.card-title-edit:not(:disabled)')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    const shown = () => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(), header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+      return (Math.min(box.bottom, innerHeight) - Math.max(box.top, header)) / box.height; }`, opener) as Promise<number>;
+    // Five rows further down, where the pinned header stays pinned whichever row is kept.
+    await callFunction(`selector => { document.querySelector('.workspace-main').scrollTop += document.querySelector(selector).getBoundingClientRect().bottom + 5 * 163 - innerHeight / 2; }`, opener);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    expect(await shown(), 'the Hero is out of view').toBeLessThanOrEqual(0);
+    await click('.card-preview-action-rail [data-card-family]');
+    await until(`document.querySelector('.card-family-slot .card-family-panel')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-section-column');
+    await click('.card-preview-tools button');
+    await expectClosed(opener);
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    expect(await shown(), 'the focused place shows at least half').toBeGreaterThanOrEqual(.5);
+  });
+
+  // 2026-12-24: a card in view travels to its new row without a scroll, but the tile that takes focus back may be another
+  // one, left out of view when a link was followed inside the card.
+  it('scrolls to the tile the reader was opened from when a link has led to another card', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 460, deviceScaleFactor: 1, mobile: false });
+    await render({ family: true });
+    const box = (id: string) => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, header: document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom }; }`, tile(id)) as Promise<{ top: number; bottom: number; header: number }>;
+    await click(tile('build'));
+    await until(`${selected('build')} && document.querySelector('.card-preview-document .card-reference-chip')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    await evaluate(`(() => { const port = document.querySelector('.workspace-main'), header = document.querySelector('.deck-open-toolbar');
+      port.scrollTop += document.querySelector(${JSON.stringify(tile('review'))}).getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8; })()`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    await evaluate(`document.querySelector('.card-preview-document .card-reference-chip').scrollIntoView({ block: 'nearest' })`);
+    await click('.card-preview-document .card-reference-chip');
+    await until(`${selected('review')} && document.querySelector('.card-preview-panel .card-preview-title')?.textContent === 'Review Hero'`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    const [left, open] = [await box('build'), await box('review')];
+    expect(left.bottom, 'the opener is out of view').toBeLessThan(left.header);
+    expect(open.top, 'the open card is in view').toBeGreaterThanOrEqual(open.header - 1);
+    await key('Escape');
+    await expectClosed(tile('build'));
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    const returned = await box('build');
+    expect(returned.top).toBeGreaterThanOrEqual(returned.header - 1);
+    expect(returned.bottom).toBeLessThanOrEqual(460);
   });
 
   // 2026-11-10: the running Journey is pinned in the dock above the band, over the row with the reading footer.

@@ -61,7 +61,7 @@ window.fetch = async (input, init) => {
 };
 
 async function render(options: { card?: string; query?: string; lang?: 'en' | 'ru'; theme?: 'light' | 'dark'; width?: number; longContent?: boolean;
-  kind?: CatalogCard['kind']; tags?: string[]; withoutJourney?: boolean; review?: boolean; family?: boolean; buildTitle?: string; rejectDependencyOnce?: boolean; historyPage?: CardHistoryPage } = {}) {
+  kind?: CatalogCard['kind']; tags?: string[]; withoutJourney?: boolean; review?: boolean; family?: boolean; crowd?: number; buildTitle?: string; rejectDependencyOnce?: boolean; historyPage?: CardHistoryPage } = {}) {
   requests.length = 0;
   rejectDependencyOnce = options.rejectDependencyOnce === true;
   historyPage = options.historyPage;
@@ -79,6 +79,8 @@ async function render(options: { card?: string; query?: string; lang?: 'en' | 'r
     { ...child('blocked', 'Integrate Arena', 'not-started'), journey: undefined, dependsOn: [children[1].id] },
     { ...child('question', 'Input decisions', null), kind: 'doc', journey: undefined, openQuestions: [{ text: 'Which input?', taskRef: null, assignee: null, target: null }] },
     { ...base, id: 'card:unrelated', title: 'Other Hero', path: 'cards/unrelated.md' },
+    // Sorted by title, from Z, a fifth of the crowd stands before the Hero and the rest after it.
+    ...Array.from({ length: options.crowd ?? 0 }, (_, index): CatalogCard => ({ ...child('crowd-' + index, (index % 5 ? 'Crowd' : 'Zone') + ' card ' + index, 'not-started'), parentId: null, journey: undefined })),
   ];
   children[1].markdown = options.longContent
     ? Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1}: long card text must leave its editor actions visible.`).join('\n\n')

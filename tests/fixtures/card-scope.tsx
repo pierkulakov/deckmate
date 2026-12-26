@@ -37,6 +37,7 @@ if (pulseFixture) {
       tags: index < 2 ? ['подготовка-выпуска-без-сокращений'] : [] };
   });
   catalog.cards.push({ ...card(31, 'Archived task'), state: 'started', archived: true });
+  if (query.has('boundTag')) catalog.projectTags = [{ name: catalog.cards[0].tags![0], color: '#52b7a7', cardId: catalog.cards[0].id }];
   if (query.has('ownerAliases')) {
     catalog.members = [{ id: 'alexandra', label: 'Александра Константинопольская', kind: 'human', aliases: ['Sasha'] }];
     catalog.cards[0].owner = 'alexandra';

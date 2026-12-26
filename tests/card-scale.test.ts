@@ -601,15 +601,17 @@ describe.skipIf(!browserPath)('card proportions in the real workbench', () => {
           await waitForLayout(page.evaluate, '[data-virtual-card-grid], [data-virtual-card-cell]');
         }
         const result = await page.evaluate(`(() => {
-          const grid = ${grid}, columns = Number(grid.dataset.cardWindow.split(':')[2]);
+          const grid = ${grid}, [start, , columns] = grid.dataset.cardWindow.split(':').map(Number);
           const count = Number(grid.closest('.catalog-card-group').querySelector('.catalog-group-count').textContent);
           const origin = grid.getBoundingClientRect();
+          // The window's cells are drawn in card order from its first card; the browser wraps them into the columns.
           const cells = [...grid.querySelectorAll('[data-virtual-card-cell]')];
           return { count: cells.length, total: count, height: origin.height, expectedHeight: Math.ceil(count / columns) * 163 - 16,
-            rowsFit: cells.every(cell => { const card = cell.querySelector('.deck-card').getBoundingClientRect();
+            rowsFit: cells.every((cell, position) => { const card = cell.querySelector('.deck-card').getBoundingClientRect();
+              const index = start + position;
               return card.width === 115 && card.height === 147
-                && Math.abs(card.y - origin.y - (Number(cell.style.gridRowStart) - 1) * 163) < 1
-                && Math.abs(card.x - origin.x - (Number(cell.style.gridColumnStart) - 1) * 131) < 1; }) };
+                && Math.abs(card.y - origin.y - Math.floor(index / columns) * 163) < 1
+                && Math.abs(card.x - origin.x - index % columns * 131) < 1; }) };
         })()`);
         expect(result.count).toBeGreaterThan(0);
         expect(result.count).toBeLessThan(result.total);

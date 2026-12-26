@@ -415,6 +415,26 @@ describe.skipIf(!browserPath)('card scope views', () => {
     await cards(30);
   });
 
+  // 2026-12-25: a tag link inside the open card closes it and filters the deck in one change, so the cards that stay
+  // travel to another width. A fading copy of a card that left would ride along with them, away from its place.
+  it('leaves no copies of the filtered cards when a tag link closes the card', async () => {
+    await open(browserFixtureUrl('card-scope') + '?pulse=1&scope=all&boundTag=1');
+    await cards(30);
+    await pointer('.catalog-results .deck-card-open');
+    await until(`Boolean(document.querySelector('.card-tag-link:not(:disabled)'))`);
+    await waitForLayout(page.evaluate, '.catalog-results, [data-card-id]');
+    await page.evaluate(`(() => {
+      window.fadingCopies = 0;
+      new MutationObserver(records => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.inert && node.style?.position === 'fixed') window.fadingCopies += 1; })
+        .observe(document.querySelector('.catalog-results'), { childList: true, subtree: true });
+    })()`);
+    await pointer('.card-tag-link');
+    await cards(2);
+    await until(`!document.querySelector('.card-preview')`);
+    await waitForLayout(page.evaluate, '.catalog-results, [data-card-id]');
+    expect(await page.evaluate('window.fadingCopies')).toBe(0);
+  });
+
   it('shows My cards in the same row and clears it even when owners use IDs or aliases', async () => {
     await open(browserFixtureUrl('card-scope') + '?pulse=1&scope=all&mine=1&ownerAliases=1');
     await cards(2);
@@ -468,6 +488,8 @@ describe.skipIf(!browserPath)('card scope views', () => {
     await until(`document.querySelectorAll('.card-preview .markdown input[type="checkbox"]:not(:disabled)').length === 3`);
     expect(await page.evaluate(`document.querySelector('.card-preview-owner-shortcut').getAttribute('aria-label')`)).toBe(label(1));
     expect(await rings()).toBe(0);
+    // A card scope has no summary: the card opened a column of its own and the tiles have travelled to make room.
+    await waitForLayout(page.evaluate, '.catalog-results, [data-deck-card]');
     // A save updates both medallions in place: the same elements and the same boxes.
     const saved = await page.evaluate(`new Promise((resolve, reject) => {
       const selectors = [${JSON.stringify(medallion)}, '.card-preview-owner-shortcut'];

@@ -25,7 +25,7 @@ Pushing `main` runs [CI](../.github/workflows/ci.yml) on Ubuntu and Windows; it 
 If repository rules are unavailable before public opening, configure branch protection afterward:
 
 1. Require pull requests and the successful `checks (ubuntu-latest)` and `checks (windows-latest)` status checks for `main`.
-2. Block force pushes and branch deletion. Add the CLA check after its first pull-request run establishes the check name.
+2. Block force pushes and branch deletion. Add the `CLA` status after its first pull-request run establishes the name; pull requests opened earlier have no such status yet, so comment `recheck` on each of them first.
 3. Enable **Private vulnerability reporting** under **Settings → Security**, matching [SECURITY.md](../SECURITY.md).
 4. Enable available secret scanning and push protection.
 
@@ -35,11 +35,13 @@ Changing visibility and publishing the first version are separate maintainer act
 
 ### CLA signature storage
 
-The CLA workflow stores signatures on the separate `cla-signatures` branch. Create that branch before accepting pull requests and leave it writable by the workflow; the `main` branch's protection rules should not cover it. It only needs a README initially. Let the pinned CLA Assistant action create `signatures/version1/cla.json` itself, then maintain that file from contributor signature comments.
+The [CLA workflow](../.github/workflows/cla.yml) stores signatures in `signatures/version1/cla.json` on the separate `cla-signatures` branch. Create that branch before accepting pull requests and leave it writable by the workflow; the `main` branch's protection rules should not cover it. It only needs a README initially: the first signature creates the file.
 
-Verify the workflow on a pull request: a missing branch or a write-permission error is a setup failure, while an unsigned contributor is an expected failing status. A `recheck` comment reruns the check. Do not record signatures on behalf of contributors.
+The workflow runs [cla-check.ts](../tools/cla-check.ts) when CI is requested and completed for a pull request, also while the run of a first-time contributor still waits for approval, and when a comment there contains the signing sentence or `recheck`. Both events use the workflow and the script from `main`, also for a pull request from a fork, so a change to either takes effect only after it is merged. The script has write permissions and reads a pull request only through the API: never add a step that checks out or runs the pull request's code.
 
-The pinned action reports a failing check on the run that first creates the signature file, even when every author is allowlisted. After confirming that the file was created successfully, rerun the check; an allowlisted-only pull request should then pass with no signatures added.
+Each check reads the comments of the pull request, records the signatures it finds there and sets the `CLA` status of the last commit. The account that opened the pull request and the account of every commit must have signed; `CLA_ALLOWLIST` in the workflow holds the ids of the accounts that need no signature, such as bots (`gh api users/<login> --jq .id`). A commit whose email address belongs to no GitHub account fails the check. `Co-authored-by` lines are not checked, and an edited comment does not count as a signature. A signature posted after the merge is recorded as well.
+
+Verify the workflow on a pull request: a failed run (a missing branch, a write-permission error, a damaged signature file) is a setup failure, while an unsigned contributor is an expected failing status from a successful run. Runs are listed under **Actions → CLA** and as a `cla` check on the latest commit of `main`; on the pull request a failed run shows only as a missing or unchanged `CLA` status. After a failed run, a `recheck` comment repeats the check and picks up the signatures left in the comments. It also starts the check of a pull request with merge conflicts, for which GitHub runs no CI. A pull request that changes `.github/workflows/` can switch CI off, and this check with it, or add a job named `CLA`: comment `recheck` on its last commit and read the bot's verdict before merging. Do not record signatures on behalf of contributors.
 
 ### npm access for the first release
 

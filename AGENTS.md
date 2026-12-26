@@ -9,7 +9,7 @@ Deckmate is a local project board over Markdown. The files in the user's project
 | `client/` | React 19 app built with Vite: decks, cards, Hand, Timeline, Vision. |
 | `server/` | Fastify server: catalog, file writes, file watcher, activity log, CLI entry. |
 | `src/` | Contracts and helpers shared by client, server and tools, including `src/i18n.ts`. |
-| `tools/` | Project CLI (`npm run project`), skills installer, agent runner, capture and README screenshot scripts. |
+| `tools/` | Project CLI (`npm run project`), skills installer, agent runner, capture and README screenshot scripts, the CLA check of pull requests. |
 | `bin/deckmate.mjs` | Published command: `deckmate`, `deckmate init <folder>`, and `deckmate project`, `skills`, `agents` — the same functions as the npm scripts of those names. |
 | `skills/deckmate/` | Agent skill in the open Agent Skills format: router, workflows, lenses, genres, engines. |
 | `assets/` | Fonts, logo, deck art, starter project templates and Journey templates. |

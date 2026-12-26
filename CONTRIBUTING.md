@@ -64,11 +64,11 @@ npm run agents -- run <workflow> <area> --project <project> --dry # = npx deckma
 
 ## Contributor License Agreement
 
-Before your first pull request is merged, sign the [Contributor License Agreement](CLA.md) once by commenting on the pull request:
+Before your first pull request is merged, sign the [Contributor License Agreement](CLA.md) once with a new comment on the pull request that contains only this sentence:
 
 > I have read the CLA Document and I hereby sign the CLA
 
-A bot checks the signature and records it; later pull requests need nothing more. You keep the copyright in your work.
+A bot checks the signature and records it; later pull requests need nothing more. The person who opened the pull request and everyone who wrote a commit in it sign, so commit with an email address that is linked to your GitHub account. You keep the copyright in your work.
 
 Why a CLA: it lets the maintainer offer a paid hosted version of Deckmate and commercial licenses alongside the open one. In return, every accepted contribution stays available to everyone under the AGPL permanently; a commercial license is only ever offered in addition to it.
 

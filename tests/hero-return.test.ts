@@ -52,6 +52,11 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await evaluate(`document.querySelector('.card-preview-panels').scrollTop`)).toBeCloseTo(scroll, 0);
     expect(await evaluate(`Boolean(document.querySelector('.card-family-panel'))`)).toBe(familyVisible);
   }
+  async function openSection(section: 'properties' | 'family' | 'attachments' | 'dependencies' | 'questions' | 'history') {
+    await click('.card-preview-action-rail ' + (section === 'family' ? '[data-card-family]' : `[aria-controls$="-${section}"]`));
+    // The cards enter inert after the frame that shows the section.
+    await until(`document.querySelector('.catalog-results').inert`);
+  }
   async function expectClosed(focus = tile('hero')) {
     await until(`!document.querySelector('.card-preview')`);
     expect(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(focus)})`)).toBe(true);
@@ -704,9 +709,89 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     expect(await shown(), 'the focused place shows at least half').toBeGreaterThanOrEqual(.5);
   });
 
+  // 2026-12-30: an open section makes the cards inert, and an inert tile or table row refuses focus. Asked at the press on ×,
+  // the opener of a card that is no Hero left focus on body, and Tab started the page over.
+  // With the summary shown no card changes its place, yet the page moved: × still held focus while the card was removed, and
+  // the browser answered with a layout in the middle of the commit and scrolled by a row or two.
+  it.each([
+    ['cards', 'in view', 'collapsed'], ['cards', 'out of view', 'collapsed'], ['cards', 'in view', 'shown'], ['table', 'in view', 'collapsed'], ['table', 'out of view', 'collapsed'],
+  ])('returns focus to a Task in the %s, %s, the summary %s, when its × closes it with a section open', async (layout, place, summary) => {
+    const opener = layout === 'cards' ? tile('review') : '.catalog-results [data-card-id="card:review"] .catalog-table-title';
+    await evaluate(`window.heroReturnTest.render({ family: true, crowd: 200, query: 'view=deck&deck=mixed&catalogSource=sandbox&layout=${layout}&order=title' })`);
+    if (summary === 'shown') {
+      await click('[data-deck-panel="info"]');
+      await until(`document.querySelector('.deck-overview')`);
+      await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    }
+    await click(opener);
+    await until(`${selected('review')} && document.querySelector('.card-title-edit:not(:disabled)')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    const read = () => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(), header = document.querySelector('.deck-open-toolbar').getBoundingClientRect().bottom;
+      return { top: box.top, shown: (Math.min(box.bottom, innerHeight) - Math.max(box.top, header)) / box.height }; }`, opener) as Promise<{ top: number; shown: number }>;
+    // The middle of the window, or five rows further down; the header is pinned in both places.
+    await callFunction(`(selector, away) => { document.querySelector('.workspace-main').scrollTop += document.querySelector(selector).getBoundingClientRect().bottom + away - innerHeight / 2; }`, opener, place === 'in view' ? 0 : 5 * 163);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    await openSection('properties');
+    const before = await read();
+    if (place === 'in view') expect(before.shown, 'the opener is in view').toBe(1);
+    else expect(before.shown, 'the opener is out of view').toBeLessThanOrEqual(0);
+    await click('.card-preview-tools button');
+    await expectClosed(opener);
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    const after = await read();
+    expect(after.shown, 'the focused place shows at least half').toBeGreaterThanOrEqual(.5);
+    if (place === 'in view') expect(Math.abs(after.top - before.top), 'a place in view stays where it was').toBeLessThanOrEqual(1);
+  });
+
+  // Until the header is pinned the held row is not put back: the page stays, and focus must not scroll it to show the whole tile.
+  it.each(['its text', 'a section'])('leaves the page as it stands when the tile that takes focus back is cut by the edge of the window, closed from %s', async from => {
+    await render({ family: true });
+    // The first tile of the second lane keeps its place at any width: the lane above it holds one card.
+    const edge = await callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect(); return Math.round(box.top + box.height * .7); }`, tile('design'));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1700, height: edge, deviceScaleFactor: 1, mobile: false });
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    // From the keyboard: a press would first scroll the whole tile into view.
+    await evaluate(`document.querySelector(${JSON.stringify(tile('design'))}).focus({ preventScroll: true })`);
+    await key('Enter');
+    await until(`${selected('design')} && document.querySelector('.card-title-edit:not(:disabled)')`);
+    await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    if (from === 'a section') await openSection('properties');
+    const scroll = () => evaluate(`document.querySelector('.workspace-main').scrollTop`);
+    expect(await scroll()).toBe(0);
+    await click('.card-preview-tools button');
+    await expectClosed(tile('design'));
+    await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
+    expect(await scroll()).toBe(0);
+  });
+
+  it.each([['Task', 'review'], ['Doc', 'question']])('returns focus to the tile of a %s from every section', async (_kind, id) => {
+    await render({ family: true });
+    for (const section of ['properties', 'family', 'attachments', 'dependencies', 'questions', 'history'] as const) {
+      await click(tile(id));
+      await until(`${selected(id)} && document.querySelector('.card-title-edit:not(:disabled)')`);
+      await openSection(section);
+      await click('.card-preview-tools button');
+      await until(`!document.querySelector('.card-preview')`);
+      expect(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(tile(id))})`), section).toBe(true);
+    }
+  });
+
+  // The Sub Cards button of one tile opens another card, and focus belongs to that button, not to the tile of the card.
+  it('returns focus to the very button that opened the card, with a section open', async () => {
+    await render({ family: true });
+    const opener = '.catalog-results [data-card-id="card:design"] .card-family-trigger';
+    await click(opener);
+    await click('.card-family-popover-row[data-state="review"]');
+    await until(`${selected('review')} && document.querySelector('.card-title-edit:not(:disabled)')`);
+    await openSection('history');
+    await click('.card-preview-tools button');
+    await expectClosed(opener);
+  });
+
   // 2026-12-24: a card in view travels to its new row without a scroll, but the tile that takes focus back may be another
   // one, left out of view when a link was followed inside the card.
-  it('scrolls to the tile the reader was opened from when a link has led to another card', async () => {
+  // 2026-12-30: with a section open that tile cannot take focus, nor scroll into view by it, before the cards are freed.
+  it.each(['its text', 'a section'])('scrolls to the tile the reader was opened from when a link has led to another card, closed from %s', async from => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 460, deviceScaleFactor: 1, mobile: false });
     await render({ family: true });
     const box = (id: string) => callFunction(`selector => { const box = document.querySelector(selector).getBoundingClientRect();
@@ -721,10 +806,12 @@ describe.skipIf(!browserPath)('one-step Hero return (browser)', () => {
     await click('.card-preview-document .card-reference-chip');
     await until(`${selected('review')} && document.querySelector('.card-preview-panel .card-preview-title')?.textContent === 'Review Hero'`);
     await waitForLayout(evaluate, '.catalog-results, .card-preview');
+    if (from === 'a section') await openSection('properties');
     const [left, open] = [await box('build'), await box('review')];
     expect(left.bottom, 'the opener is out of view').toBeLessThan(left.header);
     expect(open.top, 'the open card is in view').toBeGreaterThanOrEqual(open.header - 1);
-    await key('Escape');
+    if (from === 'a section') await click('.card-preview-tools button');
+    else await key('Escape');
     await expectClosed(tile('build'));
     await waitForLayout(evaluate, '.catalog-results, .catalog-results [data-card-id]');
     const returned = await box('build');

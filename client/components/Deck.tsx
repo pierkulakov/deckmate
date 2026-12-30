@@ -1766,7 +1766,8 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
   const creationOpener = useRef<HTMLElement | null>(null);
   const createSpaceButton = useRef<HTMLButtonElement>(null);
   const [deletedSpace, setDeletedSpace] = useState<{ id: string; index: number } | null>(null);
-  const [requestedCardFocus, setRequestedCardFocus] = useState<{ id: string; rememberOpener: boolean } | null>(null);
+  /** Focus that waits for a commit able to give it: to `opener` while that stays on the page, otherwise to the card's own tile or row. */
+  const [requestedCardFocus, setRequestedCardFocus] = useState<{ id: string; opener?: HTMLButtonElement; preventScroll?: boolean; rememberOpener: boolean } | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const searchFocusPending = useRef(false);
   const pulseReturnFocus = useRef<string | null>(null);
@@ -2023,10 +2024,11 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     .filter((id): id is string => Boolean(id)), [openedCardId, requestedCardFocus, draggedCardId]);
   useLayoutEffect(() => {
     if (!requestedCardFocus || reserveTiles) return;
-    const button = cardOpenButton(requestedCardFocus.id);
+    const { id, opener, preventScroll, rememberOpener } = requestedCardFocus;
+    const button = opener?.isConnected ? opener : cardOpenButton(id);
     if (button) {
-      if (!document.activeElement?.closest('.catalog-preview-slot')) moveFocus(button);
-      if (requestedCardFocus.rememberOpener) lastOpenedButton.current = button;
+      if (!document.activeElement?.closest('.catalog-preview-slot')) moveFocus(button, { preventScroll });
+      if (rememberOpener) lastOpenedButton.current = button;
       // 2026-11-18: keep a previously unmounted destination pinned until the grid has measured the focus and scroll.
       const frame = requestAnimationFrame(() => setRequestedCardFocus(null));
       return () => cancelAnimationFrame(frame);
@@ -2852,9 +2854,14 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     const button = heroId ? cardOpenButton(heroId) : lastOpenedButton.current;
     return { heroId, button: button?.isConnected ? button : null };
   }
+  // 2026-12-30: an open section keeps the cards inert until the commit that closes it, and an inert tile or table row
+  // refuses focus: asked at the press, it left focus on body. The commit that frees the cards hands focus to the very
+  // button the reader was opened from. On a phone the card's shell makes the whole page inert and returns focus to its
+  // opener itself (CardFocusMode); only a Hero, whose own tile can be another one, is asked for there too.
   function restoreCardFocus({ preventScroll = false }: { preventScroll?: boolean } = {}) {
     const { heroId, button } = returnTile();
-    if (heroId && (!button || button.closest('[inert]'))) startTransition(() => setRequestedCardFocus({ id: heroId, rememberOpener: true }));
+    const id = heroId ?? button?.closest<HTMLElement>('.catalog-results[inert] [data-card-id]')?.dataset.cardId;
+    if (id && (!button || button.closest('[inert]'))) startTransition(() => setRequestedCardFocus({ id, opener: button ?? undefined, preventScroll, rememberOpener: true }));
     else if (button) { lastOpenedButton.current = button; focusCardOpener(button, preventScroll); }
     else moveFocus(searchField.current);
   }
@@ -2873,13 +2880,19 @@ export function Deck({ snapshot, refreshKey, onEditing, onImportCsv, onStartFrom
     // 2026-12-24: so is the tile the reader was opened from, once a link inside it has led to another card.
     const results = resultsRoot.current;
     const { button } = returnTile();
-    const ownTile = button?.closest<HTMLElement>('[data-virtual-card-cell]')?.dataset.virtualCardCell === openedCardId;
-    const rewraps = hasPreview && leftColumn !== columnOf(deckPanel);
-    const travels = rewraps && ownTile && results !== null && holdCardGridRow(results, openedCardId);
+    const returnId = button?.closest<HTMLElement>('[data-virtual-card-cell]')?.dataset.virtualCardCell;
+    const rewraps = returnId !== undefined && hasPreview && leftColumn !== columnOf(deckPanel);
+    const shown = rewraps && results !== null && holdCardGridRow(results, returnId);
+    const travels = shown && returnId === openedCardId;
     // 2026-12-25: an open section makes the cards inert, and the tile takes focus only in the commit that frees them.
     // The row held for that commit would undo the scroll that focus makes there, so the tile comes into view first.
-    if (restoreFocus && rewraps && ownTile && !travels && button?.closest('[inert]')) button.scrollIntoView({ block: 'center' });
+    if (restoreFocus && rewraps && !shown && button?.closest('[inert]')) button.scrollIntoView({ block: 'center' });
     if (restoreFocus) restoreCardFocus({ preventScroll: travels });
+    // 2026-12-30: focus that has nowhere to go yet leaves the card at once. Removing a focused element makes Chromium lay
+    // the page out in the middle of the commit: the divider is gone by then, the cards stand in its 8px column, and scroll
+    // anchoring took its anchor there and moved the page by up to 340px, though no card had changed its place.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest('.catalog-preview-slot')) focused.blur();
     if (results && !travels) holdCardGridRow(results, openedCardId);
     startTransition(() => {
       closeInlinePanels(); resetFamilyContext();
